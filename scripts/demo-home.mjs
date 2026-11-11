@@ -184,11 +184,11 @@ function sessions(now) {
     {
       name: 'webshop-06', status: 'idle', startedAt: ago(3 * 24 * 60), statusAt: ago(2 * 24 * 60),
       transcript: (sid) => {
-        const b = 'feature/error-pages';
+        const b = 'feature/gift-wrap';
         return [
-          prompt('Add friendly 404 and 500 pages.', ago(2 * 24 * 60 + 30), b),
-          title(sid, 'Add error pages'),
-          say('msg_0601', 'Both pages are in place and covered by tests.', ago(2 * 24 * 60), b, big(8)),
+          prompt('Let customers add gift wrapping at checkout.', ago(2 * 24 * 60 + 30), b),
+          title(sid, 'Add gift wrapping option'),
+          say('msg_0601', 'Gift wrapping is a checkout option now, priced per item and covered by tests.', ago(2 * 24 * 60), b, big(8)),
         ];
       },
     },
@@ -320,7 +320,7 @@ process.stdout.write([
   `  ${setting}`,
   '',
   'The panel marks a session as new against the moment it first ran. If "Redesign the checkout page"',
-  'shows as Idle, press Enter here to give it a new last message. If "Add error pages" shows as',
+  'shows as Idle, press Enter here to give it a new last message. If "Add gift wrapping option" shows as',
   '"Your turn", click it once.',
   '',
   'Enter: refresh the "Your turn" session.  q + Enter or Ctrl+C: stop and remove the folder.',

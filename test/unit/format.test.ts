@@ -11,13 +11,13 @@ describe('stripControl', () => {
   });
 
   it('removes the bidirectional controls, so a title cannot reorder what follows it', () => {
-    const bidi = '‪‫‬‭‮⁦⁧⁨⁩‎‏؜';
+    const bidi = '\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069\u200E\u200F\u061C';
 
-    expect(stripControl(`webshop${bidi} fix‮evil`)).toBe('webshop fixevil');
+    expect(stripControl(`webshop${bidi} fix\u202Eevil`)).toBe('webshop fixevil');
   });
 
   it('keeps zero-width joiners inside emoji and ordinary non-ASCII text', () => {
-    const family = '👩‍👩‍👧';
+    const family = '👩\u200D👩\u200D👧';
 
     expect(stripControl(`${family} Çalışıyor — ü ß 日本`)).toBe(`${family} Çalışıyor — ü ß 日本`);
   });

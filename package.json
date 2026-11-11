@@ -102,6 +102,7 @@
         "agentRollcall.claudeHome": {
           "type": "string",
           "default": "",
+          "scope": "machine",
           "description": "%config.claudeHome.description%"
         },
         "agentRollcall.previewDelayMs": {

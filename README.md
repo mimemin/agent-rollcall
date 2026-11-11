@@ -97,7 +97,7 @@ extension then asks you before it opens a session that is held elsewhere.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `agentRollcall.viewMode` | `auto` | `auto`, `cards` or `rows`. |
-| `agentRollcall.claudeHome` | empty | Folder that holds Claude Code's data. Empty means `CLAUDE_CONFIG_DIR` when it is set, else `~/.claude`. |
+| `agentRollcall.claudeHome` | empty | Folder that holds Claude Code's data. Empty means `CLAUDE_CONFIG_DIR` when it is set, else `~/.claude`. User settings only: a workspace cannot set it. |
 | `agentRollcall.previewDelayMs` | `350` | Milliseconds the pointer rests on a card before its preview opens. |
 
 ### Commands
@@ -151,8 +151,8 @@ Agent Rollcall reads local files and shows them. Nothing else.
 | Claude Code | File formats observed in Claude Code 2.1.319 and 2.1.322. |
 | Official Claude Code extension | `anthropic.claude-code` 2.1.322; how it opens a session was read from its code, not run. |
 | VS Code | 1.95 or later, desktop. |
-| Windows | Tested (Windows 11). |
-| macOS, Linux | Expected to work (paths come from the home folder, no shell is used), but untested. CI runs the tests on Ubuntu as well as Windows. |
+| Windows | Developed and unit-tested on Windows 11; not yet run in a real VS Code window. |
+| macOS, Linux | Expected to work (paths come from the home folder, no shell is used), but untested in a window. CI runs the unit tests on Ubuntu as well as Windows. |
 
 The extension runs on your local machine. In a remote window (SSH, WSL, a container) it reads the local Claude Code
 folder, and remote sessions cannot be opened from it. This has not been tested.

@@ -10,6 +10,11 @@ describe('extension manifest', () => {
     expect(pkg.activationEvents).toEqual(['onStartupFinished']);
     expect((pkg as { dependencies?: object }).dependencies ?? {}).toEqual({});
   });
+  it('lets only the user, never a workspace, point the panel at a Claude home', () => {
+    const properties = pkg.contributes.configuration.properties as Record<string, { scope?: string }>;
+
+    expect(properties['agentRollcall.claudeHome']?.scope).toBe('machine');
+  });
   it('puts the view mode control in the Sessions view title bar, with an icon', () => {
     const menus = (pkg.contributes as { menus?: Record<string, { command: string; when?: string; group?: string }[]> }).menus ?? {};
     const entry = (menus['view/title'] ?? []).find((m) => m.command === 'agentRollcall.setViewMode');

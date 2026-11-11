@@ -69,13 +69,14 @@ describe('SubagentTracker', () => {
       { id: 'a2', finished: false, background: true, entries: [assistantText('m2', 'Scanning.', at(2))] },
     ]);
     const now = Date.now();
-    await mtimeAgo(join(dir, 'agent-a1.jsonl'), now, SUBAGENT_STALE_MS + 1);
-    await mtimeAgo(join(dir, 'agent-a2.jsonl'), now, SUBAGENT_STALE_MS);
+    // A second either side of the limit: file times may be stored coarser than a millisecond.
+    await mtimeAgo(join(dir, 'agent-a1.jsonl'), now, SUBAGENT_STALE_MS + 1000);
+    await mtimeAgo(join(dir, 'agent-a2.jsonl'), now, SUBAGENT_STALE_MS - 1000);
 
     const info = await new SubagentTracker(dir).refresh(now);
 
     expect(info).toMatchObject({ active: 1, total: 2, blocking: false });
-    expect(info.newestWriteAt).toBeCloseTo(now - SUBAGENT_STALE_MS, -1);
+    expect(info.newestWriteAt).toBeCloseTo(now - SUBAGENT_STALE_MS + 1000, -1);
   });
 
   it('tolerates a missing folder', async () => {

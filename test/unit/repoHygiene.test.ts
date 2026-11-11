@@ -51,6 +51,17 @@ const SECRETS = [
   new RegExp('-----' + 'BEGIN [A-Z ]*' + 'PRIVATE' + ' KEY-----'),
 ];
 
+/**
+ * A raw bidirectional control: embeddings and overrides, isolates, LRM/RLM and the Arabic letter mark.
+ * GitHub warns on a file that holds one, and it can make code read differently from how it runs. Written
+ * with escapes only, so this file passes its own check; code and tests write such characters as `\u` escapes.
+ */
+const BIDI_CONTROL = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/;
+
+/** The 1-based numbers of the lines of `text` that hold a raw bidirectional control. */
+const bidiLines = (text: string): number[] =>
+  text.split('\n').flatMap((line, index) => (BIDI_CONTROL.test(line) ? [index + 1] : []));
+
 /** Every line of `text` that names a real-looking user folder, e-mail address or credential, as `line: match`. */
 function realLookingData(text: string): string[] {
   return text.split('\n').flatMap((line, index) => [
@@ -121,6 +132,21 @@ describe('repository hygiene', () => {
     for (const dotOrBare of ['.gitignore', '.vscodeignore', '.gitattributes', 'LICENSE']) expect(files).toContain(dotOrBare);
     expect(files).not.toContain('media/icon.png');
     expect(files).toContain('docs/superpowers/specs/2026-11-11-agent-rollcall-design.md');
+    expect(found).toEqual([]);
+  });
+
+  it('recognises every raw bidirectional control, and not a zero-width joiner', () => {
+    const controls = [0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069, 0x200e, 0x200f, 0x061c];
+    const text = ['plain', 'zero-width joiner \u200D', ...controls.map((code) => `a${String.fromCharCode(code)}b`)].join('\n');
+
+    expect(bidiLines(text)).toEqual(controls.map((_, index) => index + 3));
+  });
+
+  it('keeps raw bidirectional controls out of every tracked text file', () => {
+    const files = trackedFiles().filter((f) => !isBinary(f));
+    const found = files.flatMap((f) => bidiLines(read(f)).map((line) => `${f}:${line}`));
+
+    expect(files).toContain('src/model/format.ts');
     expect(found).toEqual([]);
   });
 
