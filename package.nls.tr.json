@@ -1,0 +1,9 @@
+{
+  "view.title": "Oturumlar",
+  "command.focus.title": "Oturumları Göster",
+  "command.refresh.title": "Oturumları Yenile",
+  "command.setViewMode.title": "Görünüm Modunu Seç",
+  "config.viewMode.description": "Oturumlar görünümünün düzeni: auto kartları gösterir ve panel kısaldığında tek satırlık listeye geçer; cards ve rows tek bir düzende kalır.",
+  "config.claudeHome.description": "Claude Code verilerinin bulunduğu klasör. Otomatik bulunması için boş bırakın.",
+  "config.previewDelayMs.description": "Önizlemenin açılması için imlecin bir kartın üzerinde beklemesi gereken süre (milisaniye)."
+}

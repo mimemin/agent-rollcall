@@ -1,0 +1,10 @@
+**
+!dist/extension.js
+!dist/webview.js
+!dist/webview.css
+!media/**
+!package.json
+!package.nls.json
+!package.nls.tr.json
+!README.md
+!LICENSE

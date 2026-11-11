@@ -1,0 +1,107 @@
+{
+  "name": "agent-rollcall",
+  "displayName": "Agent Rollcall",
+  "description": "Shows every live Claude Code session as a card in the bottom panel.",
+  "version": "0.1.0",
+  "publisher": "mimemin",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mimemin/agent-rollcall"
+  },
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "panel": [
+        {
+          "id": "agentRollcall",
+          "title": "%view.title%",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "agentRollcall": [
+        {
+          "type": "webview",
+          "id": "agentRollcall.sessions",
+          "name": "%view.title%"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "agentRollcall.focus",
+        "title": "%command.focus.title%",
+        "category": "Agent Rollcall"
+      },
+      {
+        "command": "agentRollcall.refresh",
+        "title": "%command.refresh.title%",
+        "category": "Agent Rollcall"
+      },
+      {
+        "command": "agentRollcall.setViewMode",
+        "title": "%command.setViewMode.title%",
+        "category": "Agent Rollcall"
+      }
+    ],
+    "configuration": {
+      "title": "Agent Rollcall",
+      "properties": {
+        "agentRollcall.viewMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "cards",
+            "rows"
+          ],
+          "default": "auto",
+          "description": "%config.viewMode.description%"
+        },
+        "agentRollcall.claudeHome": {
+          "type": "string",
+          "default": "",
+          "description": "%config.claudeHome.description%"
+        },
+        "agentRollcall.previewDelayMs": {
+          "type": "number",
+          "default": 350,
+          "description": "%config.previewDelayMs.description%"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@types/vscode": "~1.95.0",
+    "@vscode/vsce": "^4.1.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.14.0",
+    "happy-dom": "^21.0.4",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.72.2",
+    "vitest": "^5.1.0"
+  }
+}

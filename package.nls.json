@@ -1,0 +1,9 @@
+{
+  "view.title": "Sessions",
+  "command.focus.title": "Show Sessions",
+  "command.refresh.title": "Refresh Sessions",
+  "command.setViewMode.title": "Choose View Mode",
+  "config.viewMode.description": "How the Sessions view lays out sessions: auto shows cards and switches to one-line rows when the panel is short; cards and rows keep one layout.",
+  "config.claudeHome.description": "Folder that holds Claude Code's data. Leave empty to find it automatically.",
+  "config.previewDelayMs.description": "Milliseconds a pointer rests on a card before its preview opens."
+}
