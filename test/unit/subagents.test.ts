@@ -51,7 +51,7 @@ describe('SubagentTracker', () => {
     ]);
     const tracker = new SubagentTracker(dir);
 
-    expect(await tracker.refresh(Date.now())).toMatchObject({ active: 2, total: 3, blocking: true });
+    expect(await tracker.refresh(Date.now())).toMatchObject({ active: 2, activeBackground: 1, total: 3, blocking: true });
   });
 
   it('is not blocking when every active subagent runs in the background', async () => {
@@ -60,7 +60,7 @@ describe('SubagentTracker', () => {
       { id: 'a2', finished: false, background: true, entries: [] },
     ]);
 
-    expect(await new SubagentTracker(dir).refresh(Date.now())).toMatchObject({ active: 1, total: 2, blocking: false });
+    expect(await new SubagentTracker(dir).refresh(Date.now())).toMatchObject({ active: 1, activeBackground: 1, total: 2, blocking: false });
   });
 
   it('ignores an unfinished subagent that has been silent for 30 minutes', async () => {
@@ -82,7 +82,7 @@ describe('SubagentTracker', () => {
     const dir = await subagentsDir([{ id: 'a1', finished: true, background: false, entries: [] }]);
     const missing = new SubagentTracker(join(dir, '..', 'no-such-folder'));
 
-    expect(await missing.refresh(Date.now())).toEqual({ active: 0, total: 0, blocking: false, tokens: zeroTokens() });
+    expect(await missing.refresh(Date.now())).toEqual({ active: 0, activeBackground: 0, total: 0, blocking: false, tokens: zeroTokens() });
   });
 
   it('reports tokens only when every subagent has been counted', async () => {
@@ -288,8 +288,8 @@ describe('SubagentTracker', () => {
     const later = await new SubagentTracker(dir).refresh(now);
 
     // a1 and a2 have no readable requestShape, so nothing says they run in the background.
-    expect(info).toMatchObject({ active: 3, total: 3, blocking: true });
-    expect(later).toMatchObject({ active: 0, total: 3, blocking: false });
+    expect(info).toMatchObject({ active: 3, activeBackground: 1, total: 3, blocking: true });
+    expect(later).toMatchObject({ active: 0, activeBackground: 0, total: 3, blocking: false });
   });
 
   it('ignores files that are not subagent transcripts', async () => {
@@ -308,6 +308,6 @@ describe('SubagentTracker', () => {
 
     const info = await new SubagentTracker(dir).refresh(Date.now());
 
-    expect(info).toEqual({ active: 0, total: 0, blocking: false, tokens: zeroTokens() });
+    expect(info).toEqual({ active: 0, activeBackground: 0, total: 0, blocking: false, tokens: zeroTokens() });
   });
 });

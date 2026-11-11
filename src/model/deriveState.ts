@@ -5,10 +5,18 @@ import type { SessionState } from './sessionRecord';
 export interface StateInputs {
   registryStatus?: 'busy' | 'idle' | 'waiting';
   turnEnded: boolean;
+  /** Unfinished subagents written to recently, foreground or background. */
   activeSubagents: number;
+  /** The background ones among them: the only ones that can run while the session is not busy. */
+  activeBackground: number;
   subagentsBlocking: boolean;
   lastAssistantAt?: number;
   seenAt?: number;               // effective seen mark, undefined = never
+}
+
+/** Whether `deriveState` decides from its not-busy rows, where only background subagents count. */
+export function isNotBusyBranch(registryStatus: StateInputs['registryStatus']): boolean {
+  return registryStatus !== 'waiting' && registryStatus !== 'busy';
 }
 
 /**
@@ -22,7 +30,8 @@ export function deriveState(i: StateInputs): SessionState {
     if (i.turnEnded) return 'waitingOnBackground';
     return 'working';
   }
-  if (i.activeSubagents > 0) return 'waitingOnSubagents';
+  // A foreground subagent runs only inside a busy turn: one left unfinished (interrupted) says nothing here.
+  if (i.activeBackground > 0) return 'waitingOnSubagents';
   if (i.lastAssistantAt !== undefined && (i.seenAt === undefined || i.lastAssistantAt > i.seenAt)) return 'yourTurn';
   return 'idle';
 }

@@ -118,7 +118,9 @@ structured copy of the result whose shape depends on the tool.
 
 `isMeta: true` was observed on some `user` entries on 2026-11-11. Its meaning
 ("injected by Claude Code, not typed by the user") is *inferred*, not verified;
-Agent Rollcall does not count such an entry as a new prompt.
+like any `user` entry that is more than tool results, it ends a finished turn
+(so a busy session woken by one reads *Working*, not *Waiting on background
+work*).
 
 ### Subagents
 
@@ -136,6 +138,13 @@ the files observed, an unfinished subagent's meta file has **no `finished`
 key at all**, not `finished: false`. A missing key therefore means "not
 finished". The test helper (`test/helpers/claudeHome.ts`) writes running
 subagents the same way.
+
+A foreground subagent runs inside its parent's turn, so it cannot be running
+while the parent's registry status is not `busy`: one whose meta still lacks
+`finished` then was interrupted. Agent Rollcall therefore counts only
+`requestShape: "background"` subagents for a session that is not busy, and
+every unfinished one while it is busy (*inferred* from the run shapes, not
+verified against an interrupted run).
 
 ## Task list
 

@@ -10,11 +10,11 @@
 import { watch, type FSWatcher } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { deriveState, endsWithQuestion } from '../../model/deriveState';
+import { deriveState, endsWithQuestion, isNotBusyBranch } from '../../model/deriveState';
 import { clampStart, stripControl } from '../../model/format';
 import type { SessionRecord } from '../../model/sessionRecord';
 import type { Disposable, SessionSource } from '../sessionSource';
-import { isPidAlive, readRegistry, type RegistryEntry } from './registry';
+import { isPidAlive, PATH_SAFE_ID, readRegistry, type RegistryEntry } from './registry';
 import { SubagentTotals } from './subagentTotals';
 import { SubagentTracker, type SubagentInfo } from './subagents';
 import { readTaskProgress } from './taskList';
@@ -22,6 +22,8 @@ import { TokenCache } from './tokenCache';
 import { AGENT_TOOL_NAMES, TranscriptReader, type TranscriptSummary } from './transcript';
 
 export const POLL_MS = 2000;
+/** Folder events arrive in bursts (one write is several events): one pass this long after the last of them. */
+export const WATCH_DEBOUNCE_MS = 200;
 
 export interface ClaudeSourceOptions {
   home: string;
@@ -36,13 +38,15 @@ export interface ClaudeSourceOptions {
 const SOURCE_ID = 'claude-code';
 const MAX_FIELD = 200;
 const MAX_PATH = 1024;
-/** A session id used in a file path: Claude Code writes UUIDs, so anything with a separator or a dot is refused. */
-const PATH_SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** Main transcripts read at the same time within one pass. */
 const CONCURRENT_READS = 2;
 /** A session without a transcript has every project folder searched at most this often. */
 const FULL_SCAN_MS = 30_000;
-/** A session absent from this many registry reads in a row loses its reader and tracker. */
+/**
+ * A session absent from this many registry reads in a row loses its reader and tracker. Until then
+ * its card stays, from its last registry entry, while that process is alive: a registry file caught
+ * mid-write must not close the card for one pass.
+ */
 const MISSES_BEFORE_DROP = 3;
 const AGENT_TOOLS: ReadonlySet<string> = new Set(AGENT_TOOL_NAMES);
 
@@ -56,6 +60,8 @@ interface Session {
   seenAt?: number;
   /** Registry reads in a row that did not list the session. */
   missed: number;
+  /** The session's entry in the last registry read that listed it. */
+  entry?: RegistryEntry;
   /** When every project folder was last searched for its transcript. */
   scannedAt?: number;
 }
@@ -111,12 +117,15 @@ async function inLanes<T>(items: T[], width: number, task: (item: T) => Promise<
  * transcript, and of one whose files could not be read.
  */
 function assemble(entry: RegistryEntry, summary?: TranscriptSummary, subagents?: SubagentInfo, seenAt?: number, loading = false): SessionRecord {
-  const activeSubagents = subagents?.active ?? 0;
+  const activeBackground = subagents?.activeBackground ?? 0;
+  // The number on the card is the count behind the state shown: background only while not busy.
+  const activeSubagents = isNotBusyBranch(entry.status) ? activeBackground : subagents?.active ?? 0;
   const pendingTool = summary?.pendingTool;
   const state = deriveState({
     registryStatus: entry.status,
     turnEnded: summary?.turnEnded ?? false,
-    activeSubagents,
+    activeSubagents: subagents?.active ?? 0,
+    activeBackground,
     // A foreground subagent blocks only while the main session waits on the call that started it.
     subagentsBlocking: (subagents?.blocking ?? false) && pendingTool !== undefined && AGENT_TOOLS.has(pendingTool.name),
     lastAssistantAt: summary?.lastAssistantAt,
@@ -194,6 +203,8 @@ export class ClaudeCodeSource implements SessionSource {
   private again = false;
   private timer?: ReturnType<typeof setInterval>;
   private watcher?: FSWatcher;
+  /** The pass a burst of folder events is waiting for. */
+  private watchTimer?: ReturnType<typeof setTimeout>;
   private disposed = false;
   /** Set when a pass has read every main transcript once; background counting waits for it. */
   private firstReadsDone = false;
@@ -259,6 +270,8 @@ export class ClaudeCodeSource implements SessionSource {
     this.timer = undefined;
     this.watcher?.close();
     this.watcher = undefined;
+    clearTimeout(this.watchTimer);
+    this.watchTimer = undefined;
     this.listeners.clear();
     this.totals.dispose();
     this.sessions.clear();
@@ -268,7 +281,7 @@ export class ClaudeCodeSource implements SessionSource {
   /** Registry changes arrive as folder events; a missing folder or a watch error leaves the timer alone to poll. */
   private watchRegistry(): void {
     try {
-      const watcher = watch(join(this.home, 'sessions'), () => void this.refresh());
+      const watcher = watch(join(this.home, 'sessions'), () => this.onFolderEvent());
       watcher.on('error', () => {
         watcher.close();
         if (this.watcher === watcher) this.watcher = undefined;
@@ -277,6 +290,16 @@ export class ClaudeCodeSource implements SessionSource {
     } catch {
       // No sessions folder yet.
     }
+  }
+
+  /** A trailing debounce: every event restarts the wait, and one pass follows the last. */
+  private onFolderEvent(): void {
+    if (this.disposed) return;
+    clearTimeout(this.watchTimer);
+    this.watchTimer = setTimeout(() => {
+      this.watchTimer = undefined;
+      void this.refresh();
+    }, WATCH_DEBOUNCE_MS);
   }
 
   private async runPasses(): Promise<void> {
@@ -316,12 +339,27 @@ export class ClaudeCodeSource implements SessionSource {
     }
   }
 
-  /** Takes a registry read: new sessions are added, absent ones are dropped after a few reads in a row. */
+  /**
+   * Takes a registry read: new sessions are added, absent ones are dropped after a few reads in a row.
+   * Until then an absent session keeps its card from its last entry, unless its process has exited or
+   * now lists another session.
+   */
   private track(entries: RegistryEntry[]): void {
     const live = new Set(entries.map((entry) => entry.sessionId));
+    const livePids = new Set(entries.map((entry) => entry.pid));
+    const kept: RegistryEntry[] = [];
     for (const [sessionId, session] of this.sessions) {
-      // A half-written registry file must not cost a full re-read of the transcript.
-      if (!live.has(sessionId) && ++session.missed >= MISSES_BEFORE_DROP) this.sessions.delete(sessionId);
+      if (live.has(sessionId)) continue;
+      // A half-written registry file must not cost a full re-read of the transcript, nor the card.
+      if (++session.missed >= MISSES_BEFORE_DROP) {
+        this.sessions.delete(sessionId);
+        continue;
+      }
+      const last = session.entry;
+      if (last !== undefined && !livePids.has(last.pid) && this.safeIsAlive(last.pid)) {
+        kept.push(last);
+        session.seenAt = this.safeSeenAt(`${SOURCE_ID}:${sessionId}`);
+      }
     }
     for (const entry of entries) {
       let session = this.sessions.get(entry.sessionId);
@@ -330,9 +368,20 @@ export class ClaudeCodeSource implements SessionSource {
         this.sessions.set(entry.sessionId, session);
       }
       session.missed = 0;
+      session.entry = entry;
       session.seenAt = this.safeSeenAt(`${SOURCE_ID}:${entry.sessionId}`);
     }
-    this.entries = entries;
+    // Registry order is pid order; a kept entry takes its old place.
+    this.entries = kept.length === 0 ? entries : [...entries, ...kept].sort((a, b) => a.pid - b.pid);
+  }
+
+  /** A pid check that throws counts as an exited process: a kept card is never guessed alive. */
+  private safeIsAlive(pid: number): boolean {
+    try {
+      return this.isAlive(pid);
+    } catch {
+      return false;
+    }
   }
 
   /** A seen mark that cannot be read counts as "never seen"; the rest of the record stays. */

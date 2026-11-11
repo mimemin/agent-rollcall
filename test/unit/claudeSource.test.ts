@@ -117,6 +117,21 @@ describe('ClaudeCodeSource', () => {
     expect(s.getRecords()[0]?.state).toBe(expected);
   });
 
+  it('does not let an unfinished foreground subagent of an idle session hide its turn', async () => {
+    const s = source(await home([
+      session(1, { status: 'idle', subagents: [subagent(false)] }, [endTurn(500)]),
+      session(2, { status: 'idle', subagents: [subagent(true), { ...subagent(false), id: 'a2' }] }, [endTurn(500)]),
+      session(3, { status: 'busy', subagents: [subagent(true), { ...subagent(false), id: 'a2' }] }, [endTurn(500)]),
+    ]));
+
+    await s.refresh();
+
+    // The count on the card is the one behind the state shown: background only while not busy.
+    expect(s.getRecords().map((r) => [r.state, r.activeSubagents])).toEqual([
+      ['yourTurn', 0], ['waitingOnSubagents', 1], ['waitingOnSubagents', 2],
+    ]);
+  });
+
   it('fills the card fields', async () => {
     const tokens = { input: 10, output: 20, cacheRead: 300, cacheWrite: 40 };
     const fake = session(1, { status: 'busy', startedAt: at(0), subagents: [subagent(true)] }, [
@@ -327,17 +342,19 @@ describe('ClaudeCodeSource', () => {
     expect(s.getRecords()[0]?.title).toBe('Fix the cart total');
   });
 
-  it('never looks a transcript up by a session id that is not a plain id', async () => {
+  it('skips a registry entry whose session id is not a plain id, so no transcript is looked up by it', async () => {
     const claudeHome = await home([]);
     await writeRegistry(claudeHome, 4101, '../escape');
     // `projects/<folder>/../escape.jsonl` would name this file.
     await mkdir(join(claudeHome, 'projects', PROJECT), { recursive: true });
     await writeFile(join(claudeHome, 'projects', 'escape.jsonl'), JSON.stringify(aiTitle('x', 'Outside')) + '\n', 'utf8');
+    const reads = instrumentReads();
     const s = source(claudeHome);
 
     await s.refresh();
 
-    expect(s.getRecords()).toMatchObject([{ sessionId: '../escape', title: 'webshop-01' }]);
+    expect(s.getRecords()).toEqual([]);
+    expect(reads.paths).toEqual([]);
   });
 
   it('lists a session id held by two processes once, by its latest status', async () => {
@@ -577,15 +594,77 @@ describe('ClaudeCodeSource', () => {
     const reads = instrumentReads();
     await s.refresh();
 
+    const before = s.getRecords();
+
     await rename(registryFile, `${registryFile}.away`);
     await s.refresh();
     const whileMissing = s.getRecords();
     await rename(`${registryFile}.away`, registryFile);
     await s.refresh();
 
-    expect(whileMissing).toEqual([]);
-    expect(s.getRecords()).toHaveLength(1);
+    expect(before).toHaveLength(1);
+    expect(whileMissing).toEqual(before);
+    expect(s.getRecords()).toEqual(before);
     expect(reads.readers.size).toBe(1);
+  });
+
+  it('keeps the card of a registry file caught mid-write, without telling the listeners', async () => {
+    const claudeHome = await home([session(1, { status: 'idle' }, [endTurn(2)]), session(2, { status: 'busy' }, [bashTool(at(2))])]);
+    const registryFile = join(claudeHome, 'sessions', '4101.json');
+    const whole = await readFile(registryFile, 'utf8');
+    const s = source(claudeHome);
+    await s.refresh();
+    const before = s.getRecords();
+    const listener = vi.fn();
+    s.onDidChange(listener);
+
+    await writeFile(registryFile, whole.slice(0, 20), 'utf8');
+    await s.refresh();
+    const halfWritten = s.getRecords();
+
+    expect(before.map((r) => r.sessionId)).toEqual([id(1), id(2)]);
+    expect(halfWritten).toEqual(before);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('drops a kept card on the third registry read in a row without it', async () => {
+    const claudeHome = await home([session(1, { status: 'idle' }, [endTurn(2)])]);
+    const registryFile = join(claudeHome, 'sessions', '4101.json');
+    const s = source(claudeHome);
+    await s.refresh();
+    await writeFile(registryFile, '{"pid":41', 'utf8');
+
+    const counts: number[] = [];
+    for (let n = 0; n < 3; n++) {
+      await s.refresh();
+      counts.push(s.getRecords().length);
+    }
+
+    expect(counts).toEqual([1, 1, 0]);
+  });
+
+  it('drops the card of an unreadable registry file at once when its process is gone', async () => {
+    let alive = true;
+    const claudeHome = await home([session(1, { status: 'idle' }, [endTurn(2)])]);
+    const s = source(claudeHome, { isAlive: () => alive });
+    await s.refresh();
+    await writeFile(join(claudeHome, 'sessions', '4101.json'), '{"pid":41', 'utf8');
+
+    alive = false;
+    await s.refresh();
+
+    expect(s.getRecords()).toEqual([]);
+  });
+
+  it('does not keep the card of a session whose process now lists another session', async () => {
+    const claudeHome = await home([session(1, { status: 'idle' }, [endTurn(2)])]);
+    const s = source(claudeHome);
+    await s.refresh();
+
+    await writeRegistry(claudeHome, 4101, id(2));
+    await s.refresh();
+
+    expect(s.getRecords().map((r) => r.sessionId)).toEqual([id(2)]);
   });
 
   it('looks for a transcript outside the working-folder project at most every 30 seconds', async () => {

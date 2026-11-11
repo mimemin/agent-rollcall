@@ -30,6 +30,14 @@ describe('parseRegistryEntry', () => {
     expect(parseRegistryEntry('{')).toBeUndefined();
     expect(parseRegistryEntry('{"pid":"7","sessionId":"s"}')).toBeUndefined();
   });
+
+  it('skips an entry whose session id is not a plain id', () => {
+    for (const bad of ['../escape', 'a/b', 'a\\\\b', 'a.b', 'a b', 'x'.repeat(129)]) {
+      expect(parseRegistryEntry(`{"pid":7,"sessionId":"${bad}"}`), bad).toBeUndefined();
+    }
+    expect(parseRegistryEntry('{"pid":7,"sessionId":"00000000-0000-4000-8000-000000000001"}'))
+      .toEqual({ pid: 7, sessionId: '00000000-0000-4000-8000-000000000001' });
+  });
 });
 
 describe('isPidAlive', () => {

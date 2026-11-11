@@ -129,9 +129,26 @@ describe('TranscriptReader', () => {
     expect((await reader.refresh()).turnEnded).toBe(true);
   });
 
-  it('keeps the turn ended after an isMeta user entry', async () => {
+  it('ends an ended turn on an isMeta user entry, and leaves the other fields as they were', async () => {
     const meta = { ...userPrompt('<local-command-stdout>done</local-command-stdout>', at(2)), isMeta: true };
-    const { reader } = await readerFor([assistantText('m1', 'All tests pass.', at(1)), meta]);
+    const { path, reader } = await readerFor([assistantText('m1', 'All tests pass.', at(1))]);
+    const before = await reader.refresh();
+
+    await appendFile(path, line(meta), 'utf8');
+    const after = await reader.refresh();
+
+    expect(before.turnEnded).toBe(true);
+    expect(after.turnEnded).toBe(false);
+    expect({ ...after, turnEnded: true, lastEntryAt: before.lastEntryAt }).toEqual(before);
+  });
+
+  it('keeps an ended turn ended after a tool result alone', async () => {
+    const { reader } = await readerFor([
+      assistantToolUse('m1', 'tu1', 'Bash', { command: 'npm run test' }, at(1)),
+      toolResult('tu1', at(2)),
+      assistantText('m2', 'All tests pass.', at(3)),
+      toolResult('tu0', at(4)),
+    ]);
 
     expect((await reader.refresh()).turnEnded).toBe(true);
   });

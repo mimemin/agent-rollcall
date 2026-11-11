@@ -18,8 +18,14 @@ export const COLD_RECHECK_MS = 30_000;
 /** An unfinished subagent that keeps writing is counted again at most this often. */
 export const SUBAGENT_RECOUNT_MS = 10_000;
 
-/** `tokens` is defined only when every subagent transcript of the session has been counted. */
-export interface SubagentInfo { active: number; total: number; blocking: boolean; tokens?: TokenTotals; newestWriteAt?: number }
+/**
+ * `active` counts every unfinished, recently written subagent; `activeBackground` only those whose meta
+ * says `requestShape: "background"`. `tokens` is defined only when every subagent transcript of the
+ * session has been counted.
+ */
+export interface SubagentInfo {
+  active: number; activeBackground: number; total: number; blocking: boolean; tokens?: TokenTotals; newestWriteAt?: number;
+}
 
 /** One transcript to count. `tokens`, when set, is a count already made of exactly this size and mtime. */
 export interface CountJob {
@@ -114,7 +120,7 @@ export class SubagentTracker {
   info(): SubagentInfo | undefined {
     const now = this.scannedAt;
     if (now === undefined) return undefined;
-    const info: SubagentInfo = { active: 0, total: 0, blocking: false };
+    const info: SubagentInfo = { active: 0, activeBackground: 0, total: 0, blocking: false };
     const tokens = zeroTokens();
     let allCounted = true;
     for (const k of this.known.values()) {
@@ -126,7 +132,8 @@ export class SubagentTracker {
       if (info.newestWriteAt === undefined || k.mtimeMs > info.newestWriteAt) info.newestWriteAt = k.mtimeMs;
       if (!k.finished && now - k.mtimeMs <= SUBAGENT_STALE_MS) {
         info.active++;
-        if (!k.background) info.blocking = true;
+        if (k.background) info.activeBackground++;
+        else info.blocking = true;
       }
       if (k.count === undefined) allCounted = false;
       else addTokens(tokens, k.count.tokens);

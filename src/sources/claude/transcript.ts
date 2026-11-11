@@ -82,10 +82,12 @@ function activityLabel(tool: string, input: unknown): string {
   return clampStart(tool, MAX_ACTIVITY);
 }
 
-/** Whether a `user` entry carries something the user typed, as opposed to tool results only. */
-function hasPromptContent(entry: Json, message: Json): boolean {
-  // `isMeta` entries are written by Claude Code itself (caveats, command output), not typed.
-  if (entry.isMeta === true) return false;
+/**
+ * Whether a `user` entry carries more than tool results. `isMeta` entries, written by Claude Code
+ * itself (caveats, command output, injected wake-ups), count too: any of them starts a new turn, so
+ * an ended turn is over (`turnEnded` matters only while the session is busy).
+ */
+function hasPromptContent(message: Json): boolean {
   const content = message.content;
   if (typeof content === 'string') return content.trim() !== '';
   if (!Array.isArray(content)) return false;
@@ -215,7 +217,7 @@ export class TranscriptAccumulator {
   private addUser(entry: Json): void {
     const message = entry.message;
     if (!isObject(message)) return;
-    if (hasPromptContent(entry, message)) this.promptSinceAssistant = true;
+    if (hasPromptContent(message)) this.promptSinceAssistant = true;
     if (!Array.isArray(message.content)) return;
     for (const block of message.content) {
       if (!isObject(block) || block.type !== 'tool_result') continue;

@@ -135,7 +135,9 @@ Details:
 - *Waiting on subagents* covers both shapes of delegation: the main turn ended
   and background subagents are still running, and the main turn is blocked
   inside a subagent call. In the owner's words: "it gave the work to a subagent
-  and is waiting itself". A session that keeps doing its own work while
+  and is waiting itself". Once the session is no longer busy only background
+  subagents count, since a foreground one left unfinished then was
+  interrupted. A session that keeps doing its own work while
   subagents run beside it stays *Working* and shows "· N subagents" on the chip.
   **Design call.**
 - When the user replies in a *Your turn* session, the registry flips to `busy`

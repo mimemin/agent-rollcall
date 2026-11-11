@@ -12,6 +12,9 @@ export interface RegistryEntry {
 
 const STATUSES: ReadonlySet<string> = new Set(['busy', 'idle', 'waiting']);
 
+/** A session id used in a file path: Claude Code writes UUIDs, so anything with a separator or a dot is refused. */
+export const PATH_SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
 /** Only `<pid>.json`; the sibling `<pid>.<hash>.key` files are secrets and never match. */
 const REGISTRY_FILE = /^\d+\.json$/;
 
@@ -26,7 +29,7 @@ const num = (o: Json, key: string): number | undefined => {
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 };
 
-/** One registry file's content, or undefined unless it carries a numeric pid and a string sessionId. */
+/** One registry file's content, or undefined unless it carries a numeric pid and a plain session id (`PATH_SAFE_ID`). */
 export function parseRegistryEntry(json: string): RegistryEntry | undefined {
   let raw: unknown;
   try {
@@ -41,7 +44,7 @@ export function parseRegistryEntry(json: string): RegistryEntry | undefined {
   const sessionId = o.sessionId;
   // A pid of 0 or below names a process group (or every process) to process.kill: never pass one on.
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return undefined;
-  if (typeof sessionId !== 'string' || sessionId === '') return undefined;
+  if (typeof sessionId !== 'string' || !PATH_SAFE_ID.test(sessionId)) return undefined;
 
   const status = str(o, 'status');
   const entry: RegistryEntry = {
