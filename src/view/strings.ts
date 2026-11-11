@@ -43,6 +43,11 @@ const EN = {
   'field.subagents': 'Subagents',
   'field.tasks': 'Tasks',
   'preview.close': 'Close',
+  'status.more': 'and {0} more',
+  'status.openPanel': 'Open the Sessions panel',
+  'status.aria.some': '{0} sessions need you',
+  'status.aria.one': '1 session needs you',
+  'status.aria.none': 'No session needs you',
 } as const;
 
 export type StringKey = keyof typeof EN;
@@ -91,6 +96,11 @@ const TR: Strings = {
   'field.subagents': 'Alt ajanlar',
   'field.tasks': 'Görevler',
   'preview.close': 'Kapat',
+  'status.more': 've {0} tane daha',
+  'status.openPanel': 'Oturumlar panelini aç',
+  'status.aria.some': '{0} oturum sizi bekliyor',
+  'status.aria.one': '1 oturum sizi bekliyor',
+  'status.aria.none': 'Sizi bekleyen oturum yok',
 };
 
 /** Turkish for every locale starting with 'tr' ('tr', 'tr-TR'), English for anything else. Returns a copy. */

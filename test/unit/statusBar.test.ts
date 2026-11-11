@@ -1,0 +1,240 @@
+import { describe, expect, it } from 'vitest';
+import type { SessionRecord } from '../../src/model/sessionRecord';
+import { buildStatus, OPEN_PANEL_COMMAND, toTooltip, type StatusModel } from '../../src/view/statusBar';
+import { getStrings } from '../../src/view/strings';
+
+const strings = getStrings('en');
+
+const record = (sessionId: string, over: Partial<SessionRecord> = {}): SessionRecord => ({
+  id: `claude-code:${sessionId}`,
+  source: 'claude-code',
+  sessionId,
+  state: 'working',
+  endsWithQuestion: false,
+  activeSubagents: 0,
+  title: `webshop ${sessionId}`,
+  ...over,
+});
+
+/** Records every call `toTooltip` makes, in order. */
+function capture(model: StatusModel, s = strings): { text: string[]; markdown: string[]; all: string[] } {
+  const calls = { text: [] as string[], markdown: [] as string[], all: [] as string[] };
+  toTooltip(model, s, {
+    appendText: (t) => { calls.text.push(t); calls.all.push(`T:${t}`); },
+    appendMarkdown: (t) => { calls.markdown.push(t); calls.all.push(`M:${t}`); },
+  });
+  return calls;
+}
+
+const LINK = `[Open the Sessions panel](command:${OPEN_PANEL_COMMAND})`;
+
+describe('buildStatus', () => {
+  it('counts sessions that need the user and lists them, waiting first', () => {
+    const records = [
+      record('a', { state: 'yourTurn', startedAt: 1, lastOutput: 'All tests pass.' }),
+      record('b', { state: 'working', startedAt: 2 }),
+      record('c', { state: 'waitingForYou', startedAt: 3, stateDetail: 'input needed · Bash: npm run test' }),
+      record('d', { state: 'idle', startedAt: 4 }),
+      record('e', { state: 'yourTurn', startedAt: 5, lastOutput: 'Done.' }),
+    ];
+
+    const model = buildStatus(records, strings);
+
+    expect(model.text).toBe('Sessions 3');
+    expect(model.count).toBe(3);
+    expect(model.lines).toEqual([
+      { state: 'Waiting for you', title: 'webshop c', excerpt: 'input needed · Bash: npm run test' },
+      { state: 'Your turn', title: 'webshop a', excerpt: 'All tests pass.' },
+      { state: 'Your turn', title: 'webshop e', excerpt: 'Done.' },
+    ]);
+  });
+
+  it('is quiet when nobody needs the user', () => {
+    const model = buildStatus([record('a'), record('b', { state: 'idle' })], strings);
+
+    expect(model.text).toBe('Sessions');
+    expect(model.count).toBe(0);
+    expect(model.lines).toEqual([]);
+    expect(model.anyWaiting).toBe(false);
+    expect(model.aria).toBe('No session needs you');
+  });
+
+  it('orders each group like the cards: the remembered order first, then start time', () => {
+    const records = [
+      record('a', { state: 'yourTurn', startedAt: 1 }),
+      record('b', { state: 'waitingForYou', startedAt: 2 }),
+      record('c', { state: 'yourTurn', startedAt: 3 }),
+      record('d', { state: 'waitingForYou', startedAt: 4 }),
+    ];
+
+    const model = buildStatus(records, strings, ['claude-code:c', 'claude-code:d']);
+
+    expect(model.lines.map((l) => l.title)).toEqual(['webshop d', 'webshop b', 'webshop c', 'webshop a']);
+  });
+
+  it('lists at most ten sessions and keeps the full count', () => {
+    const records = Array.from({ length: 13 }, (_, i) => record(`s${String(i).padStart(2, '0')}`, { state: 'yourTurn', startedAt: i }));
+
+    const model = buildStatus(records, strings);
+
+    expect(model.count).toBe(13);
+    expect(model.text).toBe('Sessions 13');
+    expect(model.lines).toHaveLength(10);
+    expect(model.lines[9]?.title).toBe('webshop s09');
+  });
+
+  it('falls back to the peer name, clamps the title to 60 characters and puts it on one line', () => {
+    const long = 'webshop '.repeat(20);
+    const records = [
+      record('a', { state: 'yourTurn', title: undefined, peerName: 'brisk-otter', startedAt: 1 }),
+      record('b', { state: 'yourTurn', title: long, startedAt: 2 }),
+      record('c', { state: 'yourTurn', title: 'fix\ncheckout\tflow', startedAt: 3 }),
+      record('d', { state: 'yourTurn', title: undefined, peerName: undefined, startedAt: 4 }),
+    ];
+
+    const lines = buildStatus(records, strings).lines;
+
+    expect(lines[0]?.title).toBe('brisk-otter');
+    expect(lines[1]?.title.length).toBe(60);
+    expect(lines[1]?.title.endsWith('…')).toBe(true);
+    expect(lines[1]?.title.startsWith('webshop webshop')).toBe(true);
+    expect(lines[2]?.title).toBe('fix checkout flow');
+    expect(lines[3]?.title).toBe('');
+  });
+
+  it('takes the end of the last output on one line, and what a waiting session waits for', () => {
+    const tail = 'x'.repeat(70) + ' the end.';
+    const records = [
+      record('a', { state: 'yourTurn', lastOutput: `Start of a long answer\n\n${'y'.repeat(200)}\n${tail}`, startedAt: 1 }),
+      record('b', { state: 'yourTurn', lastOutput: 'line one\nline two\t\ttabbed\r\n  end', startedAt: 2 }),
+      record('c', { state: 'waitingForYou', stateDetail: 'question\nWhich branch?', lastOutput: 'ignored', startedAt: 3 }),
+      record('d', { state: 'waitingForYou', startedAt: 4, lastOutput: 'not a reason' }),
+    ];
+
+    const lines = buildStatus(records, strings).lines;
+
+    const [waitingDetail, waitingUnknown, longOutput, shortOutput] = lines;
+    expect(waitingDetail?.excerpt).toBe('question Which branch?');
+    expect(waitingUnknown?.excerpt).toBe('');
+    expect(longOutput?.excerpt).toBe('…' + ('y'.repeat(200) + ' ' + tail).slice(-80));
+    expect(longOutput?.excerpt.includes('Start')).toBe(false);
+    expect(shortOutput?.excerpt).toBe('line one line two tabbed end');
+  });
+
+  it('shows no excerpt for a session still loading', () => {
+    const records = [
+      record('a', { state: 'yourTurn', loading: true, lastOutput: 'half read' }),
+      record('b', { state: 'waitingForYou', loading: true, stateDetail: 'input needed', startedAt: 2 }),
+    ];
+
+    expect(buildStatus(records, strings).lines.map((l) => l.excerpt)).toEqual(['', '']);
+  });
+
+  it('flags waiting only when a session is waiting for the user, not for a turn alone', () => {
+    expect(buildStatus([record('a', { state: 'yourTurn' })], strings).anyWaiting).toBe(false);
+    expect(buildStatus([record('a', { state: 'yourTurn' }), record('b', { state: 'waitingForYou' })], strings).anyWaiting)
+      .toBe(true);
+  });
+
+  it('says how many sessions need the user as a full sentence', () => {
+    const many = [record('a', { state: 'yourTurn' }), record('b', { state: 'waitingForYou' }), record('c', { state: 'yourTurn' })];
+
+    expect(buildStatus([], strings).aria).toBe('No session needs you');
+    expect(buildStatus([record('a', { state: 'yourTurn' })], strings).aria).toBe('1 session needs you');
+    expect(buildStatus(many, strings).aria).toBe('3 sessions need you');
+    expect(buildStatus(many, getStrings('tr')).aria).toBe('3 oturum sizi bekliyor');
+    expect(buildStatus([], getStrings('tr')).text).toBe('Oturumlar');
+    expect(buildStatus(many, getStrings('tr')).text).toBe('Oturumlar 3');
+  });
+});
+
+describe('toTooltip', () => {
+  it('passes transcript text as plain text only', () => {
+    const model = buildStatus([
+      record('a', {
+        state: 'yourTurn',
+        title: '[x](command:workbench.action.terminal.new)',
+        lastOutput: 'see `code` and <b>**bold**</b>\nnext line',
+      }),
+      record('b', {
+        state: 'waitingForYou',
+        title: undefined,
+        peerName: '<img src=x onerror=alert(1)>',
+        stateDetail: '[y](command:workbench.action.terminal.new "t")',
+        startedAt: 2,
+      }),
+    ], strings);
+
+    const calls = capture(model);
+
+    const markdown = calls.markdown.join('');
+    expect(markdown).not.toContain('workbench.action.terminal.new');
+    expect(markdown).not.toContain('<b>');
+    expect(markdown).not.toContain('**');
+    expect(markdown).not.toContain('`');
+    expect(markdown).not.toContain('<img');
+    const text = calls.text.join('');
+    expect(text).toContain('[x](command:workbench.action.terminal.new)');
+    expect(text).toContain('see `code` and <b>**bold**</b> next line');
+    expect(text).toContain('<img src=x onerror=alert(1)>');
+    expect(text).toContain('[y](command:workbench.action.terminal.new "t")');
+    // The only markdown is line breaks and the one link that opens the panel.
+    for (const piece of calls.markdown) expect(['  \n', '\n\n', LINK]).toContain(piece);
+    expect(calls.markdown.filter((m) => m.includes('command:'))).toEqual([LINK]);
+  });
+
+  it('breaks bare web addresses and mail addresses so they cannot become links', () => {
+    const model = buildStatus([
+      record('a', { state: 'yourTurn', lastOutput: 'see https://evil.example/x, www.evil.example and me@evil.example' }),
+    ], strings);
+
+    const text = capture(model).text.join('');
+
+    expect(text).not.toMatch(/https?:\/\//i);
+    expect(text).not.toMatch(/www\./i);
+    expect(text).not.toMatch(/@[a-z0-9]/i);
+    expect(text.replace(/\u2060/g, '')).toContain('see https://evil.example/x, www.evil.example and me@evil.example');
+  });
+
+  it('writes one line per session: state, title, excerpt', () => {
+    const model = buildStatus([
+      record('a', { state: 'yourTurn', lastOutput: 'Done.', startedAt: 1 }),
+      record('b', { state: 'waitingForYou', stateDetail: 'input needed', startedAt: 2 }),
+      record('c', { state: 'yourTurn', title: undefined, startedAt: 3 }),
+    ], strings);
+
+    const calls = capture(model);
+
+    expect(calls.all).toEqual([
+      'T:Waiting for you · webshop b · input needed', 'M:  \n',
+      'T:Your turn · webshop a · Done.', 'M:  \n',
+      'T:Your turn', 'M:\n\n',
+      `M:${LINK}`,
+    ]);
+  });
+
+  it('ends a long list with how many more there are', () => {
+    const records = Array.from({ length: 12 }, (_, i) => record(`s${i}`, { state: 'yourTurn', startedAt: i }));
+
+    const calls = capture(buildStatus(records, strings));
+
+    expect(calls.text).toHaveLength(11);
+    expect(calls.text[10]).toBe('and 2 more');
+    expect(calls.all.slice(-3)).toEqual(['T:and 2 more', 'M:\n\n', `M:${LINK}`]);
+  });
+
+  it('only offers to open the panel when nobody needs the user', () => {
+    const calls = capture(buildStatus([record('a')], strings));
+
+    expect(calls.text).toEqual([]);
+    expect(calls.markdown).toEqual([LINK]);
+  });
+
+  it('uses the Turkish link text', () => {
+    const tr = getStrings('tr');
+
+    const calls = capture(buildStatus([], tr), tr);
+
+    expect(calls.markdown).toEqual([`[Oturumlar panelini aç](command:${OPEN_PANEL_COMMAND})`]);
+  });
+});

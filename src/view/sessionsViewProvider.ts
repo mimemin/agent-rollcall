@@ -45,6 +45,9 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider, vscode.
     if (view === undefined) return;
     const model = this.host.model();
     const waiting = needsYouCount(model.records);
+    // A webview view's badge can only be set once VS Code has resolved the view, that is once the user
+    // has opened the panel in this window. Until then the status bar item is the signal; the view is
+    // never opened to make the badge appear.
     view.badge = waiting > 0 ? { value: waiting, tooltip: fill(model.strings['summary.needsYou'], waiting) } : undefined;
     // A hidden view has no page (retainContextWhenHidden is off); it asks again with `ready` when shown.
     if (!view.visible) return;

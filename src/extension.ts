@@ -10,6 +10,7 @@ import { resolveClaudeHome } from './sources/claude/paths';
 import { UserStateStore } from './state/userState';
 import { checkCanOpen, OFFICIAL_EXTENSION_ID, openSession } from './view/openSession';
 import { SessionsViewProvider } from './view/sessionsViewProvider';
+import { buildStatus, OPEN_PANEL_COMMAND, toTooltip } from './view/statusBar';
 import { getStrings } from './view/strings';
 import { createTabSeenWatcher } from './view/tabSeen';
 import { buildViewModel } from './view/viewModel';
@@ -65,6 +66,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     onMessage: (message) => handleMessage(message),
   });
 
+  // Always visible, also while the view is closed or was never opened: the signal that a session waits.
+  const statusItem = vscode.window.createStatusBarItem('agentRollcall.status', vscode.StatusBarAlignment.Right, 100);
+  statusItem.name = 'Agent Rollcall';
+  statusItem.command = OPEN_PANEL_COMMAND;
+
+  /** Copies the current status onto the item. Only sets properties: never opens, reveals or focuses anything. */
+  const updateStatus = (): void => {
+    const strings = getStrings(vscode.env.language);
+    const status = buildStatus(source?.getRecords() ?? [], strings, store.order());
+    statusItem.text = status.text;
+    statusItem.accessibilityInformation = { label: status.aria };
+    statusItem.backgroundColor = status.anyWaiting ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
+    const tooltip = new vscode.MarkdownString('', false);
+    tooltip.isTrusted = { enabledCommands: [OPEN_PANEL_COMMAND] };
+    tooltip.supportHtml = false;
+    toTooltip(status, strings, tooltip);
+    statusItem.tooltip = tooltip;
+  };
+  updateStatus();
+  statusItem.show();
+
+  /** Redraws everything that shows the records: the view (with its badge) and the status bar item. */
+  const redraw = (): void => {
+    provider.update();
+    updateStatus();
+  };
+
   /** Looks for the Claude home again and redraws when the answer changed. */
   const checkHome = async (): Promise<void> => {
     const checked = home;
@@ -79,7 +107,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const liveIds = source?.getRecords().map((r) => r.id) ?? [];
     // An empty read forgets nothing: a registry that cannot be read must not cost the remembered order.
     if (liveIds.length > 0) void store.prune(liveIds);
-    provider.update();
+    redraw();
     void checkHome();
   };
 
@@ -99,11 +127,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const firstRead = (): void => {
       if (source !== next) return;
       firstReadDone = true;
-      provider.update();
+      redraw();
     };
     void next.start().then(firstRead, firstRead);
     void checkHome();
-    provider.update();
+    redraw();
   };
 
   async function writeViewMode(mode: ViewMode): Promise<void> {
@@ -187,9 +215,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(SessionsViewProvider.viewId, provider),
     provider,
+    statusItem,
     store,
     store.onDidChange(() => {
-      provider.update();
+      redraw();
       // A seen mark decides "Your turn": read again now rather than at the next poll.
       void source?.refresh();
     }),

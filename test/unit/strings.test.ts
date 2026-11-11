@@ -41,6 +41,11 @@ const PINNED: [string, string, string][] = [
   ['field.subagents', 'Subagents', 'Alt ajanlar'],
   ['field.tasks', 'Tasks', 'Görevler'],
   ['preview.close', 'Close', 'Kapat'],
+  ['status.more', 'and {0} more', 've {0} tane daha'],
+  ['status.openPanel', 'Open the Sessions panel', 'Oturumlar panelini aç'],
+  ['status.aria.some', '{0} sessions need you', '{0} oturum sizi bekliyor'],
+  ['status.aria.one', '1 session needs you', '1 oturum sizi bekliyor'],
+  ['status.aria.none', 'No session needs you', 'Sizi bekleyen oturum yok'],
 ];
 
 describe('strings', () => {
