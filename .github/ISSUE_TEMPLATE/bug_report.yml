@@ -1,0 +1,87 @@
+name: Bug report
+description: Something in Agent Rollcall does not work as described.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. **Please do not paste anything from your real sessions**: no transcripts, session titles,
+        messages, peer names, local paths or user names. Replace them with invented ones (for example the project
+        `webshop` in `C:\work\webshop`, peer name `webshop-01`), and crop or blur screenshots.
+
+        A security problem goes through [private reporting](https://github.com/mimemin/agent-rollcall/security/advisories/new), not an issue.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected to see instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How many sessions were running, in which states, and what you did. If `node scripts/demo-home.mjs` shows the problem, say so.
+      placeholder: |
+        1. Start three sessions in the official Claude Code extension.
+        2. …
+    validations:
+      required: true
+  - type: dropdown
+    id: field
+    attributes:
+      label: Part of the extension
+      multiple: true
+      options:
+        - A card shows the wrong state
+        - A field shows as unknown or is wrong
+        - Progress
+        - Go to session
+        - Preview
+        - Reordering or seen marks
+        - Status bar item
+        - Layout or theme colours
+        - Performance
+        - Something else
+  - type: input
+    id: rollcall-version
+    attributes:
+      label: Agent Rollcall version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: claude-version
+    attributes:
+      label: Claude Code version
+      description: The `version` in a registry file under `~/.claude/sessions/`, or the output of `claude --version`.
+      placeholder: 2.1.322
+    validations:
+      required: true
+  - type: input
+    id: official-extension
+    attributes:
+      label: Official Claude Code extension version (if used)
+      placeholder: 2.1.322
+  - type: input
+    id: vscode-version
+    attributes:
+      label: VS Code version
+      placeholder: 1.95.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Errors from **Help → Toggle Developer Tools → Console**, a screenshot with invented data, or anything else that helps.

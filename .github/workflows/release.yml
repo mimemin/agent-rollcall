@@ -1,0 +1,113 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 runs the CI gates, packages the extension and creates a GitHub release with
+# the .vsix attached and that version's CHANGELOG.md section as its notes. The attached .vsix is the one the
+# Ubuntu gate job built and tested. Nothing is published to any extension marketplace.
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Tag, version and changelog agree
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with the version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match package.json version $version (expected v$version)."
+            exit 1
+          fi
+      - name: Take the release notes from CHANGELOG.md
+        run: |
+          node -e '
+            const fs = require("fs");
+            const version = require("./package.json").version;
+            const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+            const start = lines.findIndex((l) => l.startsWith(`## [${version}]`));
+            if (start < 0) { console.error(`CHANGELOG.md has no "## [${version}]" section.`); process.exit(1); }
+            const rest = lines.slice(start + 1);
+            const end = rest.findIndex((l) => l.startsWith("## [") || /^\[[^\]]+\]:\s/.test(l));
+            const notes = (end < 0 ? rest : rest.slice(0, end)).join("\n").trim();
+            if (notes === "") { console.error(`The "## [${version}]" section of CHANGELOG.md is empty.`); process.exit(1); }
+            fs.writeFileSync("release-notes.md", notes + "\n");
+          '
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  verify:
+    name: Gates (${{ matrix.os }})
+    needs: tag
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run package
+      - name: Keep the packaged extension for the release
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v7
+        with:
+          name: vsix
+          path: '*.vsix'
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: vsix
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-notes
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          file="agent-rollcall-$version.vsix"
+          if [ ! -f "$file" ]; then
+            echo "::error::$file is not among the files the gate job packaged."
+            exit 1
+          fi
+          prerelease=""
+          case "$version" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" "$file" \
+            --verify-tag \
+            --title "Agent Rollcall $version" \
+            --notes-file release-notes.md \
+            $prerelease

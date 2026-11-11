@@ -1,7 +1,12 @@
 {
   "name": "agent-rollcall",
   "displayName": "Agent Rollcall",
-  "description": "Shows every live Claude Code session as a card in the bottom panel.",
+  "description": "Shows every live Claude Code session as a card in the bottom panel: what each one is doing, and which ones are waiting for you.",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1e2a3a",
+    "theme": "dark"
+  },
   "version": "0.1.0",
   "publisher": "mimemin",
   "license": "MIT",
@@ -10,11 +15,23 @@
     "type": "git",
     "url": "https://github.com/mimemin/agent-rollcall"
   },
+  "bugs": {
+    "url": "https://github.com/mimemin/agent-rollcall/issues"
+  },
+  "homepage": "https://github.com/mimemin/agent-rollcall#readme",
   "engines": {
     "vscode": "^1.95.0"
   },
   "categories": [
     "Other"
+  ],
+  "keywords": [
+    "claude",
+    "claude code",
+    "agents",
+    "sessions",
+    "status",
+    "panel"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [

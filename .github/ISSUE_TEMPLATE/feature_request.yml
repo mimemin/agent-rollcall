@@ -1,0 +1,35 @@
+name: Feature request
+description: An idea for something Agent Rollcall could do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Agent Rollcall shows sessions and jumps to them; it deliberately does not act on them, write to Claude Code's
+        files, use the network or start processes. Ideas that keep within that are the easiest to accept.
+        Please use invented examples, never data from your real sessions.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like
+      description: How it could work, from your point of view.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: dropdown
+    id: source
+    attributes:
+      label: Does it concern another agent tool than Claude Code?
+      options:
+        - "No"
+        - Yes (please name it above)

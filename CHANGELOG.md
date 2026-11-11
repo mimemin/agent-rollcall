@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to Agent Rollcall are recorded in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+The first version, planned as 0.1.0. It stays here until it has been accepted in a real VS Code window.
+
+### Added
+
+- A **Sessions** view in the bottom panel that shows every live interactive Claude Code session on the machine as a
+  card: state and how long it has lasted, title, what the session is doing or waiting for, the end of its last
+  message, peer name with a copy button, branch, model and effort, and tokens processed.
+- Five states: *Working*, *Waiting on subagents* (or *Waiting on background work*), *Waiting for you*, *Your turn*
+  (marked "question" when the last message ends with one) and *Idle*. Idle sessions collapse into one line at the
+  bottom.
+- Exact progress (`4/9`, a bar and the current item) for sessions that use Claude Code's task tools; nothing is shown
+  otherwise.
+- A preview on hover, or on Space, with a token breakdown, the task list, a longer part of the last message and the
+  actions *Go to session*, *Copy name* and *Mark as seen*.
+- *Go to session* opens the session's tab in the official Claude Code extension, for sessions that extension runs in
+  the current window. Other sessions say why they cannot be opened. No process is ever started.
+- Seen marks: a session becomes *Your turn* when it finishes a turn you have not looked at, and is marked seen when
+  you click it, use *Mark as seen* or switch to its tab.
+- Cards never move by themselves. Drag a card, or use Alt and an arrow key, to reorder; the order and the seen marks
+  are shared by all VS Code windows and survive restarts.
+- A status bar item, **Sessions N**, counting the sessions that need you, with a hover that lists them. The view's tab
+  shows the same count.
+- View modes *Auto*, *Cards* and *Rows*, and a layout that adapts to wide, narrow and short panels.
+- Colours, fonts and borders taken from the active VS Code theme; the panel carries no palette of its own.
+- English and Turkish UI.
+- Settings `agentRollcall.viewMode`, `agentRollcall.claudeHome` and `agentRollcall.previewDelayMs`.
+- Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
+
+[Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD

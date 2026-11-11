@@ -1,3 +1,196 @@
 # Agent Rollcall
 
-A VS Code extension that shows every live Claude Code session as a card in the bottom panel.
+See every live Claude Code session on your machine as a card in VS Code's bottom panel: what each one is doing, and which ones are waiting for you.
+
+[![CI](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml/badge.svg)](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/mimemin/agent-rollcall?include_prereleases&sort=semver)](https://github.com/mimemin/agent-rollcall/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+If you run several Claude Code sessions at once, you usually have to open each one to learn whether it is still
+working, waiting for a permission, or done. Agent Rollcall reads the files Claude Code keeps on your machine and
+shows every session in one view, without opening any of them. Cards stay where you put them; activity never
+reorders them.
+
+![The Sessions panel with sample data: six invented sessions, one in each state, and a collapsed idle line](docs/images/hero.png)
+
+*The panel at about 820 × 480 with invented sample data. This image was rendered outside VS Code, in a browser,
+from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
+will replace it.*
+
+> **Status: pre-release.** Version 0.1.0 has not been released yet. Its behaviour is covered by automated tests
+> and was checked in a browser harness; it has not yet been accepted in day-to-day use in a real VS Code window.
+> Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic.
+
+## What it shows
+
+Each session that is busy or needs you gets a card. A card shows, top to bottom:
+
+1. **State**, with an icon and a word (never colour alone), and how long the session has been in that state.
+2. **Title** of the session, as Claude Code named it.
+3. **Progress**, such as `4/9` with a bar and the current item, only when it is known exactly (see [Progress](#progress)).
+4. **What it is doing or waiting for**, such as `Bash: npm run test`, then the end of the last message the agent wrote.
+5. **Footer**: the session's peer name (with a copy button), git branch, model · effort, and the tokens the session
+   has processed so far. A `+` after the token count means its subagents have not all been counted yet.
+
+The five states:
+
+| State | Meaning |
+| --- | --- |
+| **Working** | The session is doing its own work. If subagents run beside it, the chip adds how many. |
+| **Waiting on subagents** | The session produces nothing itself while subagents it started are still running; the chip shows how many. When it waits on other background work instead, such as a long shell command, the card says **Waiting on background work**. |
+| **Waiting for you** | A permission or question dialog is open in the session. The card shows what it is waiting for and, when known, the tool call. |
+| **Your turn** | The turn is finished and you have not looked at it since. If the last message ends with a question, the chip adds "question". |
+| **Idle** | The turn is finished and you have seen it. Idle sessions leave the grid and collapse into one "N idle sessions" line at the bottom, which expands to a plain list. |
+
+"Finished" and "asking whether to continue" look the same in Claude Code's files, so the card shows the end of the
+last message and leaves the judgement to you. The "question" mark is a heuristic: the message ends with `?`.
+
+A field that cannot be read shows as unknown or is left out. Nothing is estimated.
+
+## Install
+
+Agent Rollcall is not on the Visual Studio Marketplace. Install it from a release file:
+
+1. Download `agent-rollcall-<version>.vsix` from the [Releases](https://github.com/mimemin/agent-rollcall/releases) page.
+2. In VS Code, open the Extensions view, choose **Views and More Actions (`…`) → Install from VSIX…** and pick the
+   file. From a terminal, `code --install-extension agent-rollcall-<version>.vsix` does the same.
+
+It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Use
+
+- **Open the view.** The **Sessions** view lives in the bottom panel, beside Terminal and Problems. Run
+  **Agent Rollcall: Show Sessions** from the Command Palette, or click the status bar item. The view never opens or
+  focuses itself. You can drag it elsewhere; it adapts to its size.
+- **Status bar.** The item reads **Sessions N**, where N counts the sessions that are *Waiting for you* or have
+  *Your turn*. It takes the warning colour while a session is *Waiting for you*. Its hover lists those sessions,
+  with a link that opens the panel, and it works while the panel is closed. The view's tab shows the same count as
+  a badge.
+- **Go to a session.** Click a card, or focus it and press Enter. This opens the session's tab in the official
+  Claude Code extension and marks the session as seen. See [which sessions can be opened](#which-sessions-can-be-opened).
+- **Preview.** Rest the pointer on a card, or focus it and press Space, to see more: state, peer name, branch and
+  folder, model and effort, a token breakdown with the current context size, the task list when known, a longer
+  part of the last message, and the buttons **Go to session**, **Copy name** and **Mark as seen**. Escape closes it.
+  The preview stays inside the panel, so a short panel shows less of it.
+- **Reorder.** Drag a card, or focus it and press Alt and an arrow key. The order is remembered across restarts and
+  shared by all VS Code windows. New sessions are added at the end; existing cards keep their place.
+- **Seen.** A session counts as seen when you click its card, use **Mark as seen**, or switch to its tab from
+  another tab. Every finished turn becomes *Your turn*, even when its tab was already in front.
+- **View modes.** The layout button in the view's title bar (**Agent Rollcall: Choose View Mode**) picks **Auto**
+  (cards, and one-line rows when the panel is short), **Cards** or **Rows**.
+
+The UI is in English, or in Turkish when VS Code's display language is Turkish.
+
+### Which sessions can be opened
+
+**Go to session** works only for a session that the official Claude Code extension (`anthropic.claude-code`) runs
+and whose folder is open in the current VS Code window. Sessions in another VS Code window, or started from a
+terminal, are listed but not opened; clicking one tells you why.
+
+The reason is safety. Asking the official extension to open a session that is live in another process can lead it
+to start a second Claude Code process on that session. Agent Rollcall never does that, and never starts any process
+itself. If two VS Code windows have the same folder open, the folder check cannot tell them apart; the official
+extension then asks you before it opens a session that is held elsewhere.
+
+### Settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `agentRollcall.viewMode` | `auto` | `auto`, `cards` or `rows`. |
+| `agentRollcall.claudeHome` | empty | Folder that holds Claude Code's data. Empty means `CLAUDE_CONFIG_DIR` when it is set, else `~/.claude`. |
+| `agentRollcall.previewDelayMs` | `350` | Milliseconds the pointer rests on a card before its preview opens. |
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| **Agent Rollcall: Show Sessions** | Shows and focuses the Sessions view. |
+| **Agent Rollcall: Refresh Sessions** | Reads Claude Code's files again now, instead of at the next two-second check. |
+| **Agent Rollcall: Choose View Mode** | Picks Auto, Cards or Rows. |
+
+## Progress
+
+A card shows progress (`4/9`, a thin bar and the current item; the whole list in the preview) only for a session that
+keeps a task list with Claude Code's own task tools (`TaskCreate` and `TaskUpdate`, or the older `TodoWrite`).
+Otherwise it shows none. No percentage is guessed from anything else.
+
+Those tools are often off. In Claude Code 2.1.322 they were on by default only for a fixed list of older models; for
+newer models a session had no task tool unless the environment Claude Code runs in set
+`CLAUDE_CODE_ENABLE_TODO_TOOLS=true`. This was observed in that version's shipped code and in a test session. It is
+not documented behaviour and may change in any release.
+
+**Tip:** when the tools are available, ask the agent to keep its task list up to date while it executes a plan, for
+example with a rule in your `CLAUDE.md`. Then the card shows how far the plan has got.
+
+## Privacy
+
+Agent Rollcall reads local files and shows them. Nothing else.
+
+- **Read only.** From the Claude Code folder (`~/.claude` by default) it reads the small registry file each running
+  session keeps under `sessions/`, the session transcripts under `projects/`, and the subagent transcripts and meta
+  files beside them. It never writes anything in that folder. It never opens the credentials file
+  (`.credentials.json`) or the `.key` files next to the registry files.
+- **No network.** It makes no network request: no telemetry, no update check, no remote fonts or scripts. The
+  panel's webview runs under a strict Content Security Policy and loads only the extension's own files.
+- **No processes.** It starts no shell and no other process.
+- **What it stores.** Two small files in VS Code's global storage folder for this extension:
+  - `state.json`: the seen marks (a session id and a timestamp each), the time the extension first ran (sessions
+    you never marked count as seen at that time), and the card order (a list of session ids);
+  - `token-cache.json`: token totals of finished subagent transcripts, so a restart does not read them again. Each
+    entry holds four token counts, the file's size and modification time and when the entry was last used, keyed
+    by a SHA-256 hash of the file's path. No path, title or text is stored.
+
+  VS Code itself keeps your settings and whether the idle list is expanded. Transcript text is never stored.
+- **On screen.** The panel, the preview and the status bar hover show titles and parts of your sessions' messages.
+  Keep that in mind when you share your screen.
+
+## Compatibility
+
+| | Status |
+| --- | --- |
+| Claude Code | File formats observed in Claude Code 2.1.319 and 2.1.322. |
+| Official Claude Code extension | `anthropic.claude-code` 2.1.322; how it opens a session was read from its code, not run. |
+| VS Code | 1.95 or later, desktop. |
+| Windows | Tested (Windows 11). |
+| macOS, Linux | Expected to work (paths come from the home folder, no shell is used), but untested. CI runs the tests on Ubuntu as well as Windows. |
+
+The extension runs on your local machine. In a remote window (SSH, WSL, a container) it reads the local Claude Code
+folder, and remote sessions cannot be opened from it. This has not been tested.
+
+## How it works and its limits
+
+Claude Code writes a small registry file for every running session and a transcript of each conversation. Agent
+Rollcall checks the registry every two seconds and whenever its folder changes, reads each transcript on from where
+it last stopped, and counts subagent tokens in the background. The formats it relies on, and what is still
+unverified about them, are described in [docs/design/claude-code-internals.md](docs/design/claude-code-internals.md).
+
+- **Undocumented files.** These formats are Claude Code internals, not a public interface. A Claude Code update can
+  rename, move or drop any field. When that happens the affected field shows as unknown, or a card shows less, until
+  Agent Rollcall is updated. A file it cannot read affects only its own card.
+- **Which sessions are listed.** Every live interactive Claude Code session on the machine, from any VS Code window
+  or terminal. Headless and scripted runs are not listed.
+- **Live or not.** A session counts as live while some process holds its pid. If a registry file lingers after its
+  process exited and the system has given that pid to another program, the stale session stays listed.
+- **Seen by tab.** Switching to a session's tab marks it seen only when the tab's title matches exactly one session's
+  title. The official extension shortens long tab titles; for those, click the card or use **Mark as seen**.
+- **Opening sessions.** Limited to sessions of the official extension in the current window, as described
+  [above](#which-sessions-can-be-opened).
+- **No actions.** The panel shows and jumps. You approve permissions, answer questions and send prompts in the
+  session itself.
+
+## Roadmap
+
+Agent Rollcall reads Claude Code through one "source" that turns its files into session records; the panel, the
+status bar and the stored state know nothing about Claude Code. Other agent tools, for example Codex or Gemini CLI,
+can be added as new sources without changing the panel. None is implemented yet.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and
+try the extension against a synthetic set of sessions (`node scripts/demo-home.mjs`). Please report security issues
+privately, as [SECURITY.md](SECURITY.md) describes. Everyone taking part is expected to follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+[MIT](LICENSE)
