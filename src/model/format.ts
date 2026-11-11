@@ -1,19 +1,24 @@
 // Text and number formatting shared by the reader and the panel. Pure; no VS Code API.
 
-/** C0 control characters except tab (U+0009) and line feed (U+000A). */
-const CONTROL = /[\u0000-\u0008\u000B-\u001F]/g;
+/**
+ * C0 control characters except tab (U+0009) and line feed (U+000A), DEL, the C1 range, and the
+ * bidirectional controls (embeddings, overrides, isolates, LRM/RLM, the Arabic letter mark): a
+ * right-to-left override in a title would visually reorder the text after it. Zero-width joiners
+ * (U+200D, inside emoji) are kept.
+ */
+const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F؜‎‏‪-‮⁦-⁩]/g;
 
 const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
 const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff;
 
-/** Strips C0 control characters except \n and \t. */
+/** Strips the control characters listed at CONTROL; keeps \n and \t. */
 export function stripControl(text: string): string {
   return text.replace(CONTROL, '');
 }
 
 /**
- * At most the last `max` characters of `text`, prefixed with '…' when cut, without C0
- * control characters except \n and \t. A cut never leaves half a surrogate pair at the start.
+ * At most the last `max` characters of `text`, prefixed with '…' when cut, without the control
+ * characters of `stripControl` (\n and \t stay). A cut never leaves half a surrogate pair at the start.
  */
 export function clampText(text: string, max: number): string {
   const clean = stripControl(text);

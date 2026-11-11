@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionRecord } from '../../src/model/sessionRecord';
-import { buildStatus, OPEN_PANEL_COMMAND, toTooltip, type StatusModel } from '../../src/view/statusBar';
+import { buildStatus, defuseAutolinks, OPEN_PANEL_COMMAND, toTooltip, type StatusModel } from '../../src/view/statusBar';
 import { getStrings } from '../../src/view/strings';
 
 const strings = getStrings('en');
@@ -146,6 +146,53 @@ describe('buildStatus', () => {
     expect(buildStatus([], getStrings('tr')).text).toBe('Oturumlar');
     expect(buildStatus(many, getStrings('tr')).text).toBe('Oturumlar 3');
   });
+
+  it('says only the view title until the sessions have been read once', () => {
+    const before = buildStatus([], strings, [], false);
+
+    expect(before.aria).toBe('Sessions');
+    expect(before.text).toBe('Sessions');
+    expect(buildStatus([], getStrings('tr'), [], false).aria).toBe('Oturumlar');
+    expect(buildStatus([], strings, [], true).aria).toBe('No session needs you');
+    // A session already known to need the user is not a guess.
+    expect(buildStatus([record('a', { state: 'yourTurn' })], strings, [], false).aria).toBe('1 session needs you');
+  });
+});
+
+describe('defuseAutolinks', () => {
+  const JOINER = '\u2060';
+  const visible = (text: string): string => text.split(JOINER).join('');
+
+  it.each([
+    '<https:evil.example>',
+    '<HTTPS:evil.example>',
+    '<file:/x>',
+    '<mailto:x>',
+    '<a@b.example>',
+  ])('breaks the angle-bracket autolink %s', (input) => {
+    const out = defuseAutolinks(input);
+
+    expect(out.startsWith(`<${JOINER}`)).toBe(true);
+    expect(out).not.toMatch(/<[a-z]/i);
+    expect(visible(out)).toBe(input);
+  });
+
+  it('breaks nested angle brackets', () => {
+    expect(defuseAutolinks('<<https:x>>')).toBe(`<${JOINER}<${JOINER}https:x>>`);
+  });
+
+  it('keeps breaking bare web and mail addresses', () => {
+    const out = defuseAutolinks('https://evil.example www.evil.example me@evil.example');
+
+    expect(out).not.toMatch(/:\/\/|www\.|@[a-z]/i);
+    expect(visible(out)).toBe('https://evil.example www.evil.example me@evil.example');
+  });
+
+  it('leaves ordinary text visually unchanged, with a joiner only after <', () => {
+    expect(defuseAutolinks('a < b')).toBe(`a <${JOINER} b`);
+    expect(defuseAutolinks('C:\\work\\webshop')).toBe('C:\\work\\webshop');
+    expect(defuseAutolinks('Bash: npm run test')).toBe('Bash: npm run test');
+  });
 });
 
 describe('toTooltip', () => {
@@ -175,12 +222,27 @@ describe('toTooltip', () => {
     expect(markdown).not.toContain('<img');
     const text = calls.text.join('');
     expect(text).toContain('[x](command:workbench.action.terminal.new)');
-    expect(text).toContain('see `code` and <b>**bold**</b> next line');
-    expect(text).toContain('<img src=x onerror=alert(1)>');
+    // A word joiner follows every '<' (see defuseAutolinks); otherwise the text is unchanged.
+    expect(text).not.toMatch(/<[a-z]/i);
+    const visible = text.split('⁠').join('');
+    expect(visible).toContain('see `code` and <b>**bold**</b> next line');
+    expect(visible).toContain('<img src=x onerror=alert(1)>');
     expect(text).toContain('[y](command:workbench.action.terminal.new "t")');
     // The only markdown is line breaks and the one link that opens the panel.
     for (const piece of calls.markdown) expect(['  \n', '\n\n', LINK]).toContain(piece);
     expect(calls.markdown.filter((m) => m.includes('command:'))).toEqual([LINK]);
+  });
+
+  it('breaks angle-bracket autolinks in titles and excerpts', () => {
+    const model = buildStatus([
+      record('a', { state: 'yourTurn', title: '<https:evil.example>', lastOutput: 'read <file:/x> or <mailto:x>', startedAt: 1 }),
+      record('b', { state: 'waitingForYou', title: '<HTTPS:evil.example>', stateDetail: 'ask <a@b.example>', startedAt: 2 }),
+    ], strings);
+
+    const text = capture(model).text.join('');
+
+    expect(text).not.toMatch(/<[a-z]/i);
+    expect(text.split('⁠').join('')).toContain('Your turn · <https:evil.example> · read <file:/x> or <mailto:x>');
   });
 
   it('breaks bare web addresses and mail addresses so they cannot become links', () => {

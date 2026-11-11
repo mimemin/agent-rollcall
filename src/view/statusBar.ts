@@ -36,7 +36,7 @@ export interface StatusModel {
 }
 
 /** `text` without control characters, its line breaks, tabs and runs of spaces collapsed to one space. */
-const oneLine = (text: string): string => stripControl(text).replace(/[\s\u0085]+/g, ' ').trim();
+const oneLine = (text: string): string => stripControl(text).replace(/\s+/g, ' ').trim();
 
 /** The record's title, or its peer name when it has none; empty when neither is known. */
 function titleOf(record: SessionRecord): string {
@@ -51,16 +51,18 @@ function excerptOf(record: SessionRecord): string {
   return clampText(oneLine(record.lastOutput ?? ''), EXCERPT_MAX);
 }
 
-function ariaOf(count: number, strings: Strings): string {
-  if (count === 0) return strings['status.aria.none'];
+/** The count as a sentence. Before the first read a zero is not known yet: then just the view title. */
+function ariaOf(count: number, strings: Strings, loaded: boolean): string {
+  if (count === 0) return loaded ? strings['status.aria.none'] : strings['view.title'];
   return count === 1 ? strings['status.aria.one'] : fill(strings['status.aria.some'], count);
 }
 
 /**
  * The status model for `records`: the sessions that need the user, those waiting for the user first,
- * each group in the order of the cards (`order` is the remembered card order).
+ * each group in the order of the cards (`order` is the remembered card order). `loaded` is whether the
+ * sessions have been read once (the view's `loaded`); until then "no session needs you" is a guess.
  */
-export function buildStatus(records: SessionRecord[], strings: Strings, order: string[] = []): StatusModel {
+export function buildStatus(records: SessionRecord[], strings: Strings, order: string[] = [], loaded = true): StatusModel {
   const count = needsYouCount(records);
   const needing = sortRecords(records, order).filter((r) => needsYou(r.state));
   const waiting = needing.filter((r) => r.state === 'waitingForYou');
@@ -74,16 +76,31 @@ export function buildStatus(records: SessionRecord[], strings: Strings, order: s
       excerpt: excerptOf(r),
     })),
     anyWaiting: waiting.length > 0,
-    aria: ariaOf(count, strings),
+    aria: ariaOf(count, strings, loaded),
   };
 }
 
+/** U+2060 WORD JOINER: invisible and unbreakable, so the text looks the same. */
+const JOINER = '\u2060';
+
 /**
- * Breaks the shapes a markdown renderer turns into a link on its own (`https://`, `www.`, `a@b`) with
- * an invisible word joiner, so a web or mail address in a transcript stays plain text.
+ * Breaks every shape a markdown renderer turns into a link on its own, by inserting an invisible
+ * word joiner, so a web, file or mail address in a transcript stays plain text:
+ * - angle-bracket autolinks (`<https:x>`, `<file:/x>`, `<a@b.example>`): a joiner after every `<`,
+ *   since the scheme or address must start right after it;
+ * - bare GFM autolinks: `://`, `www.` and `@`.
+ * Every other `:` is left alone, so paths like `C:\work\webshop` stay as they are.
+ *
+ * This rests on how VS Code's `MarkdownString.appendText` escapes (markdown punctuation and `>`, but
+ * not `<`, `:`, `.` or `@`) and how its markdown renderer links text today; re-check it in a real
+ * window when VS Code changes either.
  */
-const defuseAutolinks = (text: string): string =>
-  text.replace(/:\/\//g, ':⁠//').replace(/(www)\./gi, '$1⁠.').replace(/@/g, '@⁠');
+export const defuseAutolinks = (text: string): string =>
+  text
+    .replace(/</g, `<${JOINER}`)
+    .replace(/:\/\//g, `:${JOINER}//`)
+    .replace(/(www)\./gi, `$1${JOINER}.`)
+    .replace(/@/g, `@${JOINER}`);
 
 const escapeLinkText = (text: string): string => text.replace(/[\\[\]]/g, '\\$&');
 

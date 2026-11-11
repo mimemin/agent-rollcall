@@ -48,6 +48,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   let source: SessionSource | undefined;
   let sourceListener: vscode.Disposable | undefined;
 
+  /** Whether the sessions have been read once. No sessions shown as "none" before that: only a missing home settles it sooner. */
+  const isLoaded = (): boolean => homeChecked && (firstReadDone || !homeFound);
+
   const provider = new SessionsViewProvider(context.extensionUri, {
     model: () => buildViewModel({
       records: source?.getRecords() ?? [],
@@ -57,8 +60,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       locale: vscode.env.language,
       now: Date.now(),
       homeFound,
-      // No sessions shown as "none" before they were read: only a missing home settles it sooner.
-      loaded: homeChecked && (firstReadDone || !homeFound),
+      loaded: isLoaded(),
       workspaceFolders: workspaceFolderPaths(),
       officialInstalled: officialInstalled(),
       platform: process.platform,
@@ -70,11 +72,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const statusItem = vscode.window.createStatusBarItem('agentRollcall.status', vscode.StatusBarAlignment.Right, 100);
   statusItem.name = 'Agent Rollcall';
   statusItem.command = OPEN_PANEL_COMMAND;
+  // Set by the item's only disposer, so a late callback (a read or a home check that finishes after
+  // deactivation) can never update a disposed item.
+  let statusDisposed = false;
+  const statusDisposable = { dispose: (): void => { statusDisposed = true; statusItem.dispose(); } };
 
   /** Copies the current status onto the item. Only sets properties: never opens, reveals or focuses anything. */
   const updateStatus = (): void => {
+    if (statusDisposed) return;
     const strings = getStrings(vscode.env.language);
-    const status = buildStatus(source?.getRecords() ?? [], strings, store.order());
+    const status = buildStatus(source?.getRecords() ?? [], strings, store.order(), isLoaded());
     statusItem.text = status.text;
     statusItem.accessibilityInformation = { label: status.aria };
     statusItem.backgroundColor = status.anyWaiting ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
@@ -100,7 +107,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (checked !== home || (homeChecked && found === homeFound)) return;
     homeChecked = true;
     homeFound = found;
-    provider.update();
+    redraw();
   };
 
   const onRecords = (): void => {
@@ -215,7 +222,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(SessionsViewProvider.viewId, provider),
     provider,
-    statusItem,
+    statusDisposable,
     store,
     store.onDidChange(() => {
       redraw();

@@ -1,5 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { clampText, formatAge, formatTokens } from '../../src/model/format';
+import { clampText, formatAge, formatTokens, stripControl } from '../../src/model/format';
+
+describe('stripControl', () => {
+  it('removes C0 controls but keeps line feeds and tabs', () => {
+    expect(stripControl('a\u0000b\u0007c\nd\te\r\u001b')).toBe('abc\nd\te');
+  });
+
+  it('removes DEL and the C1 range', () => {
+    expect(stripControl('a\u007fb\u0080c\u0085d\u009be\u009f')).toBe('abcde');
+  });
+
+  it('removes the bidirectional controls, so a title cannot reorder what follows it', () => {
+    const bidi = '‪‫‬‭‮⁦⁧⁨⁩‎‏؜';
+
+    expect(stripControl(`webshop${bidi} fix‮evil`)).toBe('webshop fixevil');
+  });
+
+  it('keeps zero-width joiners inside emoji and ordinary non-ASCII text', () => {
+    const family = '👩‍👩‍👧';
+
+    expect(stripControl(`${family} Çalışıyor — ü ß 日本`)).toBe(`${family} Çalışıyor — ü ß 日本`);
+  });
+});
 
 describe('clampText', () => {
   it('returns a short text unchanged', () => {
