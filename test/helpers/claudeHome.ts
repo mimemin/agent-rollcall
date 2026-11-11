@@ -1,0 +1,133 @@
+// A synthetic Claude home for tests: registry files, transcripts and subagent files in
+// the layout described in docs/design/claude-code-internals.md (observed in Claude Code
+// 2.1.319 / 2.1.322). All content is invented; nothing here comes from a real session.
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+export interface FakeSession {
+  pid: number; sessionId: string; name?: string; cwd?: string;
+  status?: 'busy' | 'idle' | 'waiting'; waitingFor?: string;
+  kind?: string; entrypoint?: string; startedAt?: number; statusUpdatedAt?: number;
+  /** Transcript entries. Omitted = an empty transcript file; null = no transcript file. */
+  transcript?: object[] | null;
+  subagents?: { id: string; finished: boolean; background: boolean; entries: object[] }[];
+}
+
+export interface AssistantOpts {
+  stopReason?: 'end_turn' | 'tool_use' | 'stop_sequence';
+  model?: string;
+  effort?: string;
+  branch?: string;
+  usage?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+}
+
+const DEFAULT_CWD = String.raw`C:\work\webshop`;
+const DEFAULT_BRANCH = 'main';
+const DEFAULT_MODEL = 'claude-sonnet-4-6';
+const DEFAULT_EFFORT = 'high';
+const VERSION = '2.1.322';
+/** 2026-11-11T09:00:00Z, the invented start time of every fake session. */
+const DEFAULT_STARTED_AT = Date.UTC(2026, 10, 11, 9, 0, 0);
+
+/** The project folder name Claude Code derives from a working folder. */
+function projectSlug(cwd: string): string {
+  return cwd.replace(/[^A-Za-z0-9-]/g, '-');
+}
+
+let uuidCounter = 0;
+const nextUuid = (): string => `00000000-0000-4000-8000-${String(++uuidCounter).padStart(12, '0')}`;
+const iso = (at: number): string => new Date(at).toISOString();
+
+/** Fields every `user` and `assistant` entry carries. */
+function envelope(at: number, branch = DEFAULT_BRANCH): Record<string, unknown> {
+  return {
+    parentUuid: null, isSidechain: false, uuid: nextUuid(), timestamp: iso(at),
+    userType: 'external', entrypoint: 'claude-vscode', cwd: DEFAULT_CWD, version: VERSION, gitBranch: branch,
+  };
+}
+
+export function aiTitle(sessionId: string, title: string): object {
+  return { type: 'ai-title', aiTitle: title, sessionId };
+}
+
+export function userPrompt(text: string, at: number): object {
+  return {
+    type: 'user', ...envelope(at), permissionMode: 'default',
+    message: { role: 'user', content: text },
+  };
+}
+
+export function toolResult(toolUseId: string, at: number): object {
+  return {
+    type: 'user', ...envelope(at),
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content: 'ok' }] },
+    toolUseResult: 'ok',
+  };
+}
+
+function assistant(messageId: string, block: object, at: number, stopReason: string, opts: AssistantOpts): object {
+  const usage = opts.usage ?? { input: 3, output: 10, cacheRead: 0, cacheWrite: 0 };
+  return {
+    type: 'assistant', ...envelope(at, opts.branch), effort: opts.effort ?? DEFAULT_EFFORT,
+    message: {
+      id: messageId, type: 'message', role: 'assistant', model: opts.model ?? DEFAULT_MODEL,
+      content: [block], stop_reason: opts.stopReason ?? stopReason, stop_sequence: null,
+      usage: {
+        input_tokens: usage.input, output_tokens: usage.output,
+        cache_creation_input_tokens: usage.cacheWrite, cache_read_input_tokens: usage.cacheRead,
+      },
+    },
+  };
+}
+
+/** One `text` block of an API response. Several entries may share `messageId`, as in real transcripts. */
+export function assistantText(messageId: string, text: string, at: number, opts: AssistantOpts = {}): object {
+  return assistant(messageId, { type: 'text', text }, at, 'end_turn', opts);
+}
+
+/** One `tool_use` block of an API response. */
+export function assistantToolUse(
+  messageId: string, toolUseId: string, tool: string, input: object, at: number, opts: AssistantOpts = {},
+): object {
+  return assistant(messageId, { type: 'tool_use', id: toolUseId, name: tool, input }, at, 'tool_use', opts);
+}
+
+const jsonl = (entries: object[]): string => entries.map((e) => JSON.stringify(e) + '\n').join('');
+
+/** Writes the given sessions into a new folder under the system temp directory. */
+export async function makeClaudeHome(sessions: FakeSession[]): Promise<{ home: string; cleanup(): Promise<void> }> {
+  const home = await mkdtemp(join(tmpdir(), 'rollcall-home-'));
+  await mkdir(join(home, 'sessions'), { recursive: true });
+
+  for (const s of sessions) {
+    const cwd = s.cwd ?? DEFAULT_CWD;
+    const startedAt = s.startedAt ?? DEFAULT_STARTED_AT;
+    const statusUpdatedAt = s.statusUpdatedAt ?? startedAt;
+    const registry = {
+      pid: s.pid, sessionId: s.sessionId, cwd, startedAt, procStart: String(startedAt), version: VERSION,
+      kind: s.kind ?? 'interactive', entrypoint: s.entrypoint ?? 'claude-vscode',
+      name: s.name, status: s.status ?? 'idle', waitingFor: s.waitingFor,
+      statusUpdatedAt, updatedAt: statusUpdatedAt,
+    };
+    await writeFile(join(home, 'sessions', `${s.pid}.json`), JSON.stringify(registry), 'utf8');
+
+    const project = join(home, 'projects', projectSlug(cwd));
+    await mkdir(project, { recursive: true });
+    if (s.transcript !== null) {
+      await writeFile(join(project, `${s.sessionId}.jsonl`), jsonl(s.transcript ?? []), 'utf8');
+    }
+
+    if (s.subagents?.length) {
+      const dir = join(project, s.sessionId, 'subagents');
+      await mkdir(dir, { recursive: true });
+      for (const a of s.subagents) {
+        await writeFile(join(dir, `agent-${a.id}.jsonl`), jsonl(a.entries), 'utf8');
+        const meta = { finished: a.finished, requestShape: a.background ? 'background' : 'foreground' };
+        await writeFile(join(dir, `agent-${a.id}.meta.json`), JSON.stringify(meta), 'utf8');
+      }
+    }
+  }
+
+  return { home, cleanup: () => rm(home, { recursive: true, force: true }) };
+}

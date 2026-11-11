@@ -1,0 +1,259 @@
+# Claude Code internals Agent Rollcall reads
+
+**These are undocumented internals.** Everything below was *observed* in the
+versions named here, by reading files and the shipped code. It is not a
+contract: any Claude Code update can rename, move or drop any of it. Parse
+defensively. An unreadable field becomes "unknown", and an unrecognised file
+degrades only its own card.
+
+All examples use the invented project `webshop` in `C:\work\webshop`. No value
+here was copied from a real session.
+
+## Versions looked at
+
+| What | Version | How |
+| --- | --- | --- |
+| Registry files of live sessions | Claude Code 2.1.319 | read: keys, types and enum values only |
+| Transcripts and subagent meta files | Claude Code 2.1.319 / 2.1.322 | read: keys, types and enum values only |
+| Task-list sample | Claude Code 2.1.322 (the native binary bundled with the official extension) | a throwaway print-mode session, see "Task list" |
+| Official VS Code extension | `anthropic.claude-code` 2.1.322 (`win32-x64`) | read `package.json` and `extension.js`; never ran it |
+
+Observed on 2026-11-11, Windows 11.
+
+## Registry: `<claudeHome>/sessions/<pid>.json`
+
+There is one small JSON file per Claude Code process. Verified fields:
+
+| Field | Type | Observed values / notes |
+| --- | --- | --- |
+| `pid` | number | the process id; also the file name |
+| `sessionId` | string | UUID; names the transcript file |
+| `cwd` | string | working folder |
+| `startedAt` | number | epoch ms |
+| `procStart` | string | process start marker (opaque) |
+| `version` | string | e.g. `2.1.319` |
+| `kind` | string | `interactive` |
+| `entrypoint` | string | `claude-vscode` for the official extension |
+| `name` | string | the peer name, e.g. `webshop-01`; other sessions message it by this name |
+| `status` | string | `busy` \| `idle` \| `waiting` |
+| `waitingFor` | string | only while waiting; seen `"input needed"` |
+| `statusUpdatedAt` | number | epoch ms |
+| `updatedAt` | number | epoch ms |
+
+Also present in 2.1.319, not used by Agent Rollcall: `peerProtocol` (number),
+`peerFeatures` (object), `pidDomain` (string), `asksForConvertedSkills`
+(boolean), `messagingSocketPath` (string), `nameSource` (string), `nameSince`
+(number), `bridgeSessionId` (string). Key order varies between files.
+
+Files of exited processes can linger, so check that the pid is alive. The
+sibling `<pid>.<hash>.key` files are secrets: never open them.
+
+## Transcript: `<claudeHome>/projects/<folder-slug>/<sessionId>.jsonl`
+
+- **Folder slug.** Every character of the working folder outside
+  `[A-Za-z0-9-]` becomes `-`, so `C:\work\webshop` → `C--work-webshop`, and a
+  `.` in a folder name becomes `-` too. Long paths were not checked.
+- **One JSON object per line.** Each entry has a `type`. Entry types seen in
+  2.1.322: `ai-title`, `session-owner`, `queue-operation`, `attachment`,
+  `user`, `assistant`, `system`, `file-history-snapshot`, `last-prompt`,
+  `tools-used`, `cost-state`, `atis-latch`, `api-request`,
+  `api-request-shape`, `api-request-blob`. Unknown types must be skipped.
+- **`api-request-blob` repeats conversation content.** Its `message.content`
+  can carry copies of `tool_use` blocks that were already written as
+  `assistant` entries. Read activity, tokens and tasks from `assistant` and
+  `user` entries only.
+
+### `ai-title`
+
+`{ type, aiTitle: string, sessionId }`. It is written several times in one
+session; the last one wins.
+
+### `assistant`
+
+Verified:
+
+- One API response is written as **several `assistant` entries, one per
+  content block** (`thinking`, `text`, `tool_use`, …). They share
+  `message.id` and carry an **identical `message.usage`**. Token sums must
+  count each `message.id` once.
+- `message.model` (string), `message.stop_reason`: `end_turn` or `tool_use`.
+  Every block entry of one response carries that response's stop reason.
+- `message.usage`: `input_tokens`, `output_tokens`,
+  `cache_creation_input_tokens`, `cache_read_input_tokens` (numbers). 2.1.322
+  also writes `output_tokens_details`, `server_tool_use`, `service_tier`,
+  `cache_creation`, `inference_geo`, `iterations`, `speed`, `fallback_credit`.
+- `message.content[]` blocks: `{ type: 'text', text }`,
+  `{ type: 'tool_use', id, name, input }`, `{ type: 'thinking', … }`.
+- Entry-level `effort` (string, e.g. `high`), `gitBranch`, `cwd`,
+  `timestamp` (ISO 8601 string), `sessionId`, `version`, `uuid`,
+  `parentUuid`, `isSidechain`, `entrypoint`.
+
+### `user`
+
+`message.content` is either a string (a typed prompt) or an array that holds
+`{ type: 'tool_result', tool_use_id, content, is_error? }` blocks. Entry level:
+`gitBranch`, `cwd`, `timestamp`, `permissionMode` (seen `auto`), `entrypoint`,
+`version`. An entry that answers a tool call also carries `toolUseResult`, a
+structured copy of the result whose shape depends on the tool.
+
+### Subagents
+
+`<sessionId>/subagents/agent-<id>.jsonl` holds the subagent's own transcript, in
+the same entry format. `agent-<id>.meta.json` sits beside it. Verified:
+
+- `finished: true` when the subagent is done;
+- `requestShape: "background"` for a background run (`"foreground"`
+  otherwise).
+
+Also seen: `agentType`, `description`, `model`, `pickedEffortModel` (strings),
+`toolUseId` (string, the parent's `tool_use` id), `spawnDepth` (number),
+`requestNonInteractive`, `isBuiltIn`, `launchedWithDefaults` (booleans). In
+the files observed, an unfinished subagent's meta file has **no `finished`
+key at all**, not `finished: false`. A missing key therefore means "not
+finished".
+
+## Task list
+
+### Is there a task tool? Usually not, in 2.1.322
+
+The shipped code turns the todo/task tools on by default **only for a fixed
+list of older main-loop models**: Claude 3 Opus/Sonnet/Haiku, 3.5 Sonnet/Haiku,
+3.7 Sonnet, Opus 4.0/4.1/4.5/4.6/4.7, Sonnet 4.0/4.5/4.6 and Haiku 4.5
+(matched by canonical model id). They are also on when
+the model is unknown or an application inference profile, in some job or
+background modes, when `CLAUDE_CODE_ENABLE_TODO_TOOLS=true`, or when the host
+opts in through a launch option. For any newer model a session has **no task
+tool unless the user opts in**.
+
+When the tools are on, `CLAUDE_CODE_ENABLE_TASKS` picks the family: unset or
+true gives **`TaskCreate` / `TaskUpdate`** (plus `TaskList` / `TaskGet`);
+false gives the older **`TodoWrite`**.
+
+None of the transcripts on the machine examined contains a single
+`TodoWrite` or `Task*` `tool_use` block. Agent Rollcall must treat "no task
+list" as the normal case.
+
+### How the sample was captured
+
+The agent doing this task had no task tool of its own. It ran the bundled
+2.1.322 binary once in print mode (`-p`) from a new empty folder under the
+system temp directory, asking it to create three tasks and complete the
+first. The first attempt inherited `CLAUDE_CODE_ENABLE_TASKS=0` from the
+agent's environment and had no task tool. A second attempt without that
+variable had none either, because the model was not on the list above. The
+third attempt set `CLAUDE_CODE_ENABLE_TODO_TOOLS=true` and produced the
+sample below. It is a **main-session** transcript. Its `entrypoint` read
+`claude-vscode` because the variable was inherited from the environment.
+
+### `TaskCreate` / `TaskUpdate` (observed)
+
+One `tool_use` per task, each in its own API response:
+
+```jsonc
+// assistant entry, message.content[0]
+{ "type": "tool_use", "id": "toolu_…", "name": "TaskCreate",
+  "input": { "subject": "Validate the order form", "description": "Validate the order form" } }
+// user entry answering it
+{ "type": "tool_result", "tool_use_id": "toolu_…",
+  "content": "Task #1 created successfully: Validate the order form" }
+// …and the same entry's toolUseResult
+{ "task": { "id": "1", "subject": "Validate the order form", "description": "Validate the order form" } }
+```
+
+```jsonc
+{ "type": "tool_use", "id": "toolu_…", "name": "TaskUpdate",
+  "input": { "taskId": "1", "status": "completed" } }
+// tool_result content: "Updated task #1 status"
+// toolUseResult:
+{ "success": true, "taskId": "1", "updatedFields": ["status"],
+  "statusChange": { "from": "pending", "to": "completed" } }
+```
+
+- **Ids.** The `TaskCreate` input carries no id. The id is assigned by Claude
+  Code and appears only in the result: in the text (`Task #<id> created
+  successfully`) and in `toolUseResult.task.id`. Ids were the strings `"1"`,
+  `"2"`, `"3"`, in creation order.
+- **Status.** A new task is `pending`. `TaskUpdate` changes it with
+  `status`: `pending` | `in_progress` | `completed` | `deleted`. `deleted`
+  removes the task. `TaskUpdate` may also change `subject` and `activeForm`.
+- **Input fields.** Seen: `subject`, `description` (strings). The shipped
+  code also reads an optional `activeForm` (the present-tense label shown
+  while a task is in progress), and `TaskUpdate` accepts dependency fields
+  (`addBlocks`, `addBlockedBy`).
+- **How Claude Code itself rebuilds the list** (read from the shipped code,
+  not observed): it walks top-level `assistant` entries. A `TaskCreate` stays
+  pending until its `tool_result` text matches `^Task #(\S+) created
+  successfully`, and an error result drops it. A `TaskUpdate` merges into the
+  task with that id. The current list is all known tasks plus pending
+  creates.
+- **On-disk store** (observed): the same tasks were also written as
+  `<claudeHome>/tasks/<sessionId>/<id>.json`
+  (`{ id, subject, description, status, blocks: [], blockedBy: [] }`) beside a
+  `.lock` file. The folder name is the session id unless
+  `CLAUDE_CODE_TASK_LIST_ID` or a team setting overrides it, and the code can
+  reset (empty) a list. Agent Rollcall reads the transcript, not this store.
+
+### `TodoWrite` (from the shipped code only, not observed)
+
+```jsonc
+{ "name": "TodoWrite",
+  "input": { "todos": [ { "content": "Validate the order form", "status": "in_progress",
+                          "activeForm": "Validating the order form" } ] } }
+```
+
+Each call sends the **whole list**. `status` is `pending` | `in_progress` |
+`completed`. The last top-level `TodoWrite` call is the current list. Items
+carry no ids.
+
+## Opening a session (official extension 2.1.322)
+
+Read from `package.json` and the minified `extension.js`. It was never run.
+
+- **`claude-vscode.editor.open`** ("Open in New Tab") takes positional
+  arguments `(sessionId?, prompt?, viewColumn?, group?, fullEditor?,
+  options?)`. Of these, `options.programmatic` is `true` or
+  `"honor-preferred-location"`; with the latter, the session may open in the
+  sidebar when that is the preferred location and no panel holds the
+  session. The meaning of `group` is inferred from a variable name
+  (`pendingGroupByPanel`): it is used only when there is no session id.
+- **Existing tab.** The code keeps a map from session id to its webview
+  panel. If that map holds the session, it calls `panel.reveal()` and
+  returns, so the existing tab is focused and no second tab is opened. If a
+  `prompt` was also passed, it shows "Session is already open. Your prompt
+  was not applied — enter it manually." If a sidebar view holds the session,
+  the sidebar is shown. If a remembered (restored) tab is known, that tab is
+  revived. A new panel is created only otherwise. *Directly visible in code;
+  that `reveal()` really brings the tab to the front in every layout can
+  only be confirmed at runtime.*
+- **`claude-vscode.primaryEditor.open`** takes `(sessionId?, prompt?)` and
+  opens in the primary editor area through the same path.
+- **URI handler.** `vscode://anthropic.claude-code/open?session=<id>&prompt=<text>`
+  calls `claude-vscode.primaryEditor.open`. A session id containing `/`, `\`,
+  `..` or a NUL is ignored. The handler also serves `/install-plugin`.
+- **`viewType`** of a session tab: `claudeVSCodePanel` (also an activation
+  event, `onWebviewPanel:claudeVSCodePanel`). The extension's sidebar views
+  are `claudeVSCodeSidebar`, `claudeVSCodeSidebarSecondary` and
+  `claudeVSCodeSessionsList`.
+- **Tab title.** At creation the title is the session's title from the
+  extension's own session list or session state, cut to 25 characters
+  (24 + `…`), or `Claude Code` when there is none. Later the webview sends a
+  `rename_tab` request and the title becomes that text, cut to 200 code
+  points. *Inference:* the session title is the transcript's `aiTitle` or a
+  name the user gave; the code that fills the session list was not traced.
+
+## Not verified
+
+- Whether `panel.reveal()` focuses the existing tab in every layout (split
+  groups, a tab in another window). This needs a runtime check.
+- The `TodoWrite` transcript shape: read from code, never observed.
+- Task tools inside a subagent transcript, and whether `TaskList`/`TaskGet`
+  results matter for the list.
+- How the extension's session list gets a title (the `aiTitle` link is
+  inferred).
+- Four registry entries without any transcript (from the design, §7): cause
+  unknown.
+- Telling a reused pid from the original process without spawning a shell.
+- `CLAUDE_CONFIG_DIR` / a non-default Claude home, and the slug of very
+  long folder paths.
+- `waitingFor` values other than `"input needed"`; registry `status: "waiting"`
+  was not present in the files read on 2026-11-11 (taken from §7).
