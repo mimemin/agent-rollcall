@@ -4,18 +4,27 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { UserStateStore } from '../../src/state/userState';
 
-// `rename` passes through to the real one unless a test makes it fail.
+// `rename` and `readFile` pass through to the real ones unless a test makes them fail.
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...real, rename: vi.fn(real.rename) };
+  return { ...real, rename: vi.fn(real.rename), readFile: vi.fn(real.readFile) };
 });
+
+/** The real module, for the test's own reads and writes while the store's are made to fail. */
+const realFs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
 
 const busy = (code: string) => Object.assign(new Error(`${code}: file in use`), { code });
 
-afterEach(async () => {
-  const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
-  vi.mocked(rename).mockReset().mockImplementation(real.rename);
+afterEach(() => {
+  vi.mocked(rename).mockReset().mockImplementation(realFs.rename);
+  vi.mocked(readFile).mockReset().mockImplementation(realFs.readFile);
 });
+
+/** Seeds `file` with `count` seen marks (`claude-code:s<i>` at 2000 + i) and the order s0, s1. */
+async function seedMarks(file: string, count: number): Promise<void> {
+  const seen = Object.fromEntries(Array.from({ length: count }, (_, i) => [`claude-code:s${i}`, 2_000 + i]));
+  await realFs.writeFile(file, JSON.stringify({ version: 1, baselineAt: 1_000, seen, order: ['claude-code:s0', 'claude-code:s1'] }), 'utf8');
+}
 
 async function stateFile(...sub: string[]): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'rollcall-state-'));
@@ -47,7 +56,7 @@ function nextChange(store: UserStateStore, ms = 2_000): Promise<void> {
 }
 
 const readJson = async (file: string): Promise<Record<string, unknown>> =>
-  JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+  JSON.parse(await realFs.readFile(file, 'utf8')) as Record<string, unknown>;
 
 describe('UserStateStore', () => {
   it('treats sessions that were idle before first run as seen', async () => {
@@ -138,8 +147,7 @@ describe('UserStateStore', () => {
   it('prunes only when more than 500 ids are stored', async () => {
     const seed = async (count: number): Promise<string> => {
       const file = await stateFile();
-      const seen = Object.fromEntries(Array.from({ length: count }, (_, i) => [`claude-code:s${i}`, 2_000 + i]));
-      await writeFile(file, JSON.stringify({ version: 1, baselineAt: 1_000, seen, order: ['claude-code:s0', 'claude-code:s1'] }), 'utf8');
+      await seedMarks(file, count);
       return file;
     };
 
@@ -263,6 +271,80 @@ describe('UserStateStore', () => {
 
     expect((await readJson(file)).seen).toEqual({ 'claude-code:a': 5_000, 'claude-code:b': 6_000 });
   });
+
+  it('never drops a seen mark made after a prune whose write failed', async () => {
+    const file = await stateFile();
+    await seedMarks(file, 501);
+    const store = await openStore(file);
+    vi.mocked(rename).mockRejectedValue(busy('EPERM'));
+
+    await store.prune(['claude-code:s1']);
+    await store.markSeen('claude-code:new', 9_000); // a session started after the prune
+    await store.markSeen('claude-code:s0', 9_500); // a pruned session that came back
+
+    expect(store.seenAt('claude-code:new')).toBe(9_000);
+    expect(store.seenAt('claude-code:s0')).toBe(9_500);
+    vi.mocked(rename).mockImplementation(realFs.rename);
+    await store.markSeen('claude-code:later', 9_900);
+
+    expect(await readJson(file)).toEqual({
+      version: 1, baselineAt: 1_000,
+      seen: { 'claude-code:s1': 2_001, 'claude-code:new': 9_000, 'claude-code:s0': 9_500, 'claude-code:later': 9_900 },
+      order: ['claude-code:s1'],
+    });
+  });
+
+  it('never writes a baseline it has not read or started yet', async () => {
+    const file = await stateFile();
+    const store = new UserStateStore(file, () => 1_000);
+    onTestFinished(() => store.dispose());
+
+    const loading = store.load();
+    await store.setOrder(['claude-code:a']);
+
+    expect(await readJson(file)).toEqual({ version: 1, baselineAt: 1_000, seen: {}, order: ['claude-code:a'] });
+    await loading;
+  });
+
+  it('leaves a file it cannot read alone, and writes the change merged once it can', async () => {
+    const file = await stateFile();
+    const store = await openStore(file, () => 1_000, 0);
+    await store.markSeen('claude-code:a', 5_000);
+    vi.mocked(readFile).mockRejectedValue(busy('EBUSY'));
+    // Another window's write, which this one cannot read yet.
+    const other = JSON.stringify({ version: 1, baselineAt: 1_000, seen: { 'claude-code:a': 5_000, 'claude-code:b': 7_000 }, order: [] });
+    await realFs.writeFile(file, other, 'utf8');
+
+    await store.setOrder(['claude-code:a']);
+
+    expect(await realFs.readFile(file, 'utf8')).toBe(other);
+    expect(store.order()).toEqual(['claude-code:a']);
+    vi.mocked(readFile).mockImplementation(realFs.readFile);
+    await store.markSeen('claude-code:c', 8_000);
+
+    expect(await readJson(file)).toEqual({
+      version: 1, baselineAt: 1_000,
+      seen: { 'claude-code:a': 5_000, 'claude-code:b': 7_000, 'claude-code:c': 8_000 },
+      order: ['claude-code:a'],
+    });
+  });
+
+  it.each(['constructor', '__proto__', 'toString', 'hasOwnProperty'])(
+    'treats the id %s like any other',
+    async (id) => {
+      const file = await stateFile();
+      const store = await openStore(file, () => 1_000);
+      expect(store.seenAt(id)).toBe(1_000);
+
+      await store.markSeen(id, 5_000);
+      const reloaded = await openStore(file, () => 9_999);
+
+      expect(store.seenAt(id)).toBe(5_000);
+      expect(reloaded.seenAt(id)).toBe(5_000);
+      expect(reloaded.seenAt('claude-code:other')).toBe(1_000);
+      expect(Object.keys((await readJson(file)).seen as object)).toEqual([id]);
+    },
+  );
 
   it('creates the folder the file lives in', async () => {
     const file = await stateFile('globalStorage', 'agent-rollcall');

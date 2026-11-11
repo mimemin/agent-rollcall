@@ -26,7 +26,11 @@ const ATTEMPTS = 5;
 const RETRY_DELAY_MS = 25;
 const TRANSIENT = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
-type Disk = { kind: 'ok'; state: UserState } | { kind: 'missing' } | { kind: 'bad' };
+/** `bad`: read but not a state, so it may be replaced. `unreadable`: could not be read, so it is left alone. */
+type Disk = { kind: 'ok'; state: UserState } | { kind: 'missing' } | { kind: 'bad' } | { kind: 'unreadable' };
+
+/** A seen map with no prototype, so ids such as `constructor` or `__proto__` are plain keys. */
+const emptySeen = (): Record<string, number> => Object.create(null) as Record<string, number>;
 
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isTransient = (e: unknown): boolean =>
@@ -44,7 +48,7 @@ function parseState(text: string): UserState | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
   const r = raw as Record<string, unknown>;
   if (r.version !== 1 || !isTime(r.baselineAt)) return undefined;
-  const seen: Record<string, number> = {};
+  const seen = emptySeen();
   if (typeof r.seen === 'object' && r.seen !== null && !Array.isArray(r.seen)) {
     for (const [id, at] of Object.entries(r.seen)) if (isTime(at)) seen[id] = at;
   }
@@ -66,7 +70,7 @@ const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.l
 
 export class UserStateStore {
   /** Before `load()`, everything counts as seen: no card claims "Your turn" from a state not read yet. */
-  private state: UserState = { version: 1, baselineAt: Number.POSITIVE_INFINITY, seen: {}, order: [] };
+  private state: UserState = { version: 1, baselineAt: Number.POSITIVE_INFINITY, seen: emptySeen(), order: [] };
   private readonly listeners = new Set<() => void>();
   /** Reads and writes of the file run one after another. */
   private chain: Promise<void> = Promise.resolve();
@@ -79,8 +83,11 @@ export class UserStateStore {
   /** Bumped by `setOrder`; while it differs from `writtenOrderRev` this window's order wins over the file's. */
   private orderRev = 0;
   private writtenOrderRev = 0;
-  /** The live ids of a prune not yet written: applied again after every merge until it is. */
-  private pendingPrune: Set<string> | undefined;
+  /**
+   * The ids a prune removed and no write has confirmed yet: removed again after every merge,
+   * so the file's copy cannot bring them back. An id marked seen or ordered again leaves the set.
+   */
+  private readonly tombstones = new Set<string>();
 
   /**
    * `file` is `<globalStorage>/state.json`. `resyncMs` is the safety re-read interval
@@ -103,10 +110,15 @@ export class UserStateStore {
     return this.state.seen[recordId] ?? this.state.baselineAt;
   }
 
-  /** Records that `recordId` was seen at `at`. A time not later than `seenAt(recordId)` changes nothing. */
+  /**
+   * Records that `recordId` was seen at `at`. A time not later than `seenAt(recordId)` changes nothing.
+   * Like every change, it waits for `load()` (starting it if nobody did), so it never writes a baseline not yet read.
+   */
   async markSeen(recordId: string, at: number): Promise<void> {
+    await this.load();
     if (this.disposed || !isTime(at) || at <= this.seenAt(recordId)) return;
     this.state.seen[recordId] = at;
+    this.tombstones.delete(recordId);
     this.fire();
     await this.enqueue(() => this.sync('write'));
   }
@@ -116,9 +128,11 @@ export class UserStateStore {
   }
 
   async setOrder(ids: string[]): Promise<void> {
+    await this.load();
     const order = uniqueIds(ids);
     if (this.disposed || sameIds(order, this.state.order)) return;
     this.state.order = order;
+    for (const id of order) this.tombstones.delete(id);
     this.orderRev++;
     this.fire();
     await this.enqueue(() => this.sync('write'));
@@ -126,11 +140,15 @@ export class UserStateStore {
 
   /** Forgets every id not in `liveIds`, but only once more than 500 ids are stored. */
   async prune(liveIds: string[]): Promise<void> {
+    await this.load();
     if (this.disposed) return;
     const stored = new Set([...Object.keys(this.state.seen), ...this.state.order]);
     if (stored.size <= PRUNE_ABOVE) return;
-    this.pendingPrune = new Set(liveIds);
-    if (this.applyPrune()) this.fire();
+    const live = new Set(liveIds);
+    for (const id of stored) if (!live.has(id)) this.tombstones.add(id);
+    const orderBefore = this.state.order.length;
+    if (this.bury()) this.fire();
+    if (this.state.order.length !== orderBefore) this.orderRev++; // the shorter order is this window's to write
     await this.enqueue(() => this.sync('write'));
   }
 
@@ -201,8 +219,10 @@ export class UserStateStore {
 
   /**
    * Reads the file, merges it into memory and writes memory back when the file lacks any of it.
-   * `load` starts a fresh baseline when the file is missing or unusable; `reread` leaves an
-   * unusable file alone (it may be mid-replace) and waits for the next change.
+   * Only a missing file or one that was read and is not a state gets replaced without a merge;
+   * `load` starts a fresh baseline for those. A file that cannot be read is never written over
+   * (a merge is impossible): memory keeps the change and the next re-read or change tries again.
+   * `reread` also leaves a file that is not a state alone, since it may be mid-replace.
    */
   private async sync(mode: 'load' | 'write' | 'reread'): Promise<void> {
     const disk = await this.readDisk();
@@ -210,38 +230,41 @@ export class UserStateStore {
     const before = canonical(this.state);
     if (disk.kind === 'ok') this.merge(disk.state);
     else if (mode === 'load') this.state.baselineAt = Math.min(this.state.baselineAt, this.now());
-    this.applyPrune();
+    this.bury();
     const text = canonical(this.state);
     if (text !== before) this.fire();
+    if (disk.kind === 'unreadable') return;
 
     const orderRev = this.orderRev;
-    const prune = this.pendingPrune;
+    const buried = [...this.tombstones];
     if (disk.kind !== 'ok' || canonical(disk.state) !== text) {
       if (!(await this.writeText(text))) return; // memory stays right; the next write or re-read tries again
     }
     this.writtenOrderRev = Math.max(this.writtenOrderRev, orderRev);
-    if (this.pendingPrune === prune) this.pendingPrune = undefined;
+    for (const id of buried) this.tombstones.delete(id);
   }
 
   private merge(disk: UserState): void {
     const s = this.state;
     s.baselineAt = Math.min(s.baselineAt, disk.baselineAt);
-    for (const [id, at] of Object.entries(disk.seen)) if (!(s.seen[id] >= at)) s.seen[id] = at;
+    for (const [id, at] of Object.entries(disk.seen)) {
+      const mine: number | undefined = s.seen[id];
+      if (mine === undefined || mine < at) s.seen[id] = at;
+    }
     if (this.orderRev === this.writtenOrderRev) s.order = [...disk.order];
   }
 
-  /** Applies a prune not yet written. True when something was removed. */
-  private applyPrune(): boolean {
-    const live = this.pendingPrune;
-    if (live === undefined) return false;
+  /** Removes the tombstoned ids from memory again. True when something was removed. */
+  private bury(): boolean {
+    if (this.tombstones.size === 0) return false;
     let removed = false;
-    for (const id of Object.keys(this.state.seen)) {
-      if (!live.has(id)) {
+    for (const id of this.tombstones) {
+      if (id in this.state.seen) {
         delete this.state.seen[id];
         removed = true;
       }
     }
-    const order = this.state.order.filter((id) => live.has(id));
+    const order = this.state.order.filter((id) => !this.tombstones.has(id));
     if (order.length !== this.state.order.length) {
       this.state.order = order;
       removed = true;
@@ -256,7 +279,7 @@ export class UserStateStore {
         return state === undefined ? { kind: 'bad' } : { kind: 'ok', state };
       } catch (e) {
         if ((e as { code?: unknown }).code === 'ENOENT') return { kind: 'missing' };
-        if (!isTransient(e) || attempt >= ATTEMPTS) return { kind: 'bad' };
+        if (!isTransient(e) || attempt >= ATTEMPTS) return { kind: 'unreadable' };
         await pause(RETRY_DELAY_MS * attempt);
       }
     }
