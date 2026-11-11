@@ -16,6 +16,17 @@ export const TASK_TOOL_NAMES: readonly string[] = ['TaskCreate', 'TaskUpdate', '
 const TASK_TOOLS: ReadonlySet<string> = new Set(TASK_TOOL_NAMES);
 
 const ENDED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'stop_sequence']);
+/** Every other free-text field that leaves the reader is cut to this many characters. */
+const MAX_FIELD = 200;
+
+/**
+ * One raw task-tool call, interpreted in Task 5. `resultText` and `isError` appear once the
+ * matching `tool_result` has been read; a `TaskCreate`'s task id is only in that text.
+ */
+export interface TaskCall {
+  tool: string; toolUseId: string; input: unknown; at?: number;
+  resultText?: string; isError?: boolean;
+}
 
 export interface TranscriptSummary {
   title?: string; branch?: string; cwd?: string; model?: string; effort?: string;
@@ -24,7 +35,7 @@ export interface TranscriptSummary {
   activity?: string;
   turnEnded: boolean;
   pendingTool?: { id: string; name: string; label: string };
-  taskCalls: { tool: string; input: unknown; at?: number }[];   // raw task-tool calls, interpreted in Task 5
+  taskCalls: TaskCall[];
 }
 
 type Json = Record<string, unknown>;
@@ -44,7 +55,19 @@ const timestampOf = (entry: Json): number | undefined => {
   return Number.isFinite(ms) ? ms : undefined;
 };
 
-/** `"<tool>: <first string value of the input, one line, at most 80 chars>"`, or `"<tool>"`. */
+/** A string field without control characters, at most `MAX_FIELD` characters. */
+const bounded = (text: string | undefined): string | undefined =>
+  text === undefined ? undefined : clampStart(stripControl(text), MAX_FIELD);
+
+/** The text of a `tool_result` block's `content`: a string, or the `text` blocks of an array. */
+function resultTextOf(content: unknown): string | undefined {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return undefined;
+  const texts = content.flatMap((b) => (isObject(b) && b.type === 'text' && typeof b.text === 'string' ? [b.text] : []));
+  return texts.length > 0 ? texts.join('\n') : undefined;
+}
+
+/** `"<tool>: <first string value of the input, one line, at most 80 chars>"`, or `"<tool>"`. `tool` is already bounded. */
 function activityLabel(tool: string, input: unknown): string {
   if (isObject(input)) {
     for (const value of Object.values(input)) {
@@ -75,7 +98,7 @@ export class TranscriptAccumulator {
   private cwd?: string;
   private model?: string;
   private effort?: string;
-  private tokens = zeroTokens();
+  private readonly tokens = zeroTokens();
   private readonly countedMessages = new Set<string>();
   private contextSize?: number;
   private lastText?: string;
@@ -87,7 +110,9 @@ export class TranscriptAccumulator {
   private promptSinceAssistant = false;
   /** Tool calls without a result yet, in call order. */
   private readonly unanswered = new Map<string, { id: string; name: string; label: string }>();
-  private readonly taskCalls: TranscriptSummary['taskCalls'] = [];
+  private taskCalls: TaskCall[] = [];
+  /** Task calls whose `tool_result` has not been read yet, by `tool_use` id. */
+  private readonly taskCallsAwaitingResult = new Map<string, TaskCall>();
 
   /** Takes one parsed line. Anything that is not a known, well-formed entry is ignored. */
   add(entry: unknown): void {
@@ -97,8 +122,7 @@ export class TranscriptAccumulator {
 
     switch (entry.type) {
       case 'ai-title': {
-        const title = str(entry, 'aiTitle');
-        if (title !== undefined) this.title = title;
+        this.title = bounded(str(entry, 'aiTitle')) ?? this.title;
         return;
       }
       case 'assistant':
@@ -118,10 +142,10 @@ export class TranscriptAccumulator {
     if (!isObject(message)) return;
     if (at !== undefined) this.lastAssistantAt = at;
 
-    this.model = str(message, 'model') ?? this.model;
-    this.effort = str(entry, 'effort') ?? this.effort;
-    this.branch = str(entry, 'gitBranch') ?? this.branch;
-    this.cwd = str(entry, 'cwd') ?? this.cwd;
+    this.model = bounded(str(message, 'model')) ?? this.model;
+    this.effort = bounded(str(entry, 'effort')) ?? this.effort;
+    this.branch = bounded(str(entry, 'gitBranch')) ?? this.branch;
+    this.cwd = bounded(str(entry, 'cwd')) ?? this.cwd;
 
     const stopReason = str(message, 'stop_reason');
     this.lastAssistantEnded = stopReason !== undefined && ENDED_STOP_REASONS.has(stopReason);
@@ -154,18 +178,35 @@ export class TranscriptAccumulator {
         this.lastText = clampText(text, MAX_LAST_TEXT);
         this.lastTextAt = at;
       } else if (block.type === 'tool_use') {
-        const name = str(block, 'name');
-        if (name === undefined) continue;
-        const label = activityLabel(name, block.input);
-        this.activity = label;
-        const id = str(block, 'id');
-        if (id !== undefined) {
-          this.unanswered.delete(id); // a repeated id moves to the end
-          this.unanswered.set(id, { id, name, label });
-        }
-        if (TASK_TOOLS.has(name)) this.taskCalls.push({ tool: name, input: block.input, at });
+        this.addToolUse(block, at);
       }
     }
+  }
+
+  private addToolUse(block: Json, at: number | undefined): void {
+    const rawName = str(block, 'name');
+    const name = bounded(rawName);
+    if (rawName === undefined || name === undefined) return;
+    const label = activityLabel(name, block.input);
+    this.activity = label;
+    const id = str(block, 'id');
+    if (id === undefined) return;
+    this.unanswered.delete(id); // a repeated id moves to the end
+    this.unanswered.set(id, { id, name, label });
+    if (TASK_TOOLS.has(rawName)) this.addTaskCall({ tool: rawName, toolUseId: id, input: block.input, at });
+  }
+
+  private addTaskCall(call: TaskCall): void {
+    if (call.at === undefined) delete call.at;
+    // Each TodoWrite call resends the whole list, so only the latest one matters.
+    if (call.tool === 'TodoWrite') {
+      for (const old of this.taskCalls) {
+        if (old.tool === 'TodoWrite') this.taskCallsAwaitingResult.delete(old.toolUseId);
+      }
+      this.taskCalls = this.taskCalls.filter((old) => old.tool !== 'TodoWrite');
+    }
+    this.taskCalls.push(call);
+    this.taskCallsAwaitingResult.set(call.toolUseId, call);
   }
 
   private addUser(entry: Json): void {
@@ -176,7 +217,14 @@ export class TranscriptAccumulator {
     for (const block of message.content) {
       if (!isObject(block) || block.type !== 'tool_result') continue;
       const id = str(block, 'tool_use_id');
-      if (id !== undefined) this.unanswered.delete(id);
+      if (id === undefined) continue;
+      this.unanswered.delete(id);
+      const call = this.taskCallsAwaitingResult.get(id);
+      if (call === undefined) continue;
+      this.taskCallsAwaitingResult.delete(id);
+      const text = resultTextOf(block.content);
+      if (text !== undefined) call.resultText = clampStart(stripControl(text), MAX_FIELD);
+      call.isError = block.is_error === true;
     }
   }
 
@@ -191,7 +239,8 @@ export class TranscriptAccumulator {
       activity: this.activity,
       turnEnded: this.lastAssistantEnded && !this.promptSinceAssistant,
       pendingTool: pendingTool && { ...pendingTool },
-      taskCalls: [...this.taskCalls],
+      // Copies: a call's result is filled in later and must not change a summary already handed out.
+      taskCalls: this.taskCalls.map((call) => ({ ...call })),
     };
     for (const key of Object.keys(summary) as (keyof TranscriptSummary)[]) {
       if (summary[key] === undefined) delete summary[key];
@@ -202,6 +251,20 @@ export class TranscriptAccumulator {
 
 const CHUNK_SIZE = 1024 * 1024;
 const NEWLINE = 0x0a;
+
+/** Bigints: an NTFS file index can pass 2^53, where two numbers could round to the same value. */
+interface FileIdentity { dev: bigint; ino: bigint; birthtimeNs: bigint }
+
+/**
+ * Whether `now` is a different file from `before`: by device and inode (Node fills `ino` from the
+ * NTFS file index on Windows) when both are known, else by creation time when both are known.
+ */
+function isOtherFile(before: FileIdentity | undefined, now: FileIdentity): boolean {
+  if (before === undefined) return false;
+  if (before.ino !== 0n && now.ino !== 0n) return before.ino !== now.ino || before.dev !== now.dev;
+  if (before.birthtimeNs !== 0n && now.birthtimeNs !== 0n) return before.birthtimeNs !== now.birthtimeNs;
+  return false;
+}
 
 /**
  * Reads one transcript file. Each `refresh()` reads only the bytes appended since the previous
@@ -214,6 +277,8 @@ export class TranscriptReader {
   /** The bytes of a line that has no newline yet. Bytes, not text: a character may be cut in two. */
   private carry: Buffer = Buffer.alloc(0);
   private queue: Promise<unknown> = Promise.resolve();
+  /** Which file the bytes so far came from, to notice a transcript replaced by another file. */
+  private identity?: FileIdentity;
 
   constructor(private readonly path: string) {}
 
@@ -228,6 +293,7 @@ export class TranscriptReader {
     this.accumulator = new TranscriptAccumulator();
     this.offset = 0;
     this.carry = Buffer.alloc(0);
+    this.identity = undefined;
   }
 
   private async read(): Promise<TranscriptSummary> {
@@ -240,8 +306,11 @@ export class TranscriptReader {
       return this.accumulator.summary();
     }
     try {
-      const { size } = await handle.stat();
-      if (size < this.offset) this.reset();
+      const stat = await handle.stat({ bigint: true });
+      const identity: FileIdentity = { dev: stat.dev, ino: stat.ino, birthtimeNs: stat.birthtimeNs };
+      const size = Number(stat.size);
+      if (size < this.offset || isOtherFile(this.identity, identity)) this.reset();
+      this.identity = identity;
       const buffer = Buffer.allocUnsafe(Math.min(CHUNK_SIZE, Math.max(1, size - this.offset)));
       while (this.offset < size) {
         const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, size - this.offset), this.offset);

@@ -116,6 +116,10 @@ Verified:
 `version`. An entry that answers a tool call also carries `toolUseResult`, a
 structured copy of the result whose shape depends on the tool.
 
+`isMeta: true` was observed on some `user` entries on 2026-11-11. Its meaning
+("injected by Claude Code, not typed by the user") is *inferred*, not verified;
+Agent Rollcall does not count such an entry as a new prompt.
+
 ### Subagents
 
 `<sessionId>/subagents/agent-<id>.jsonl` holds the subagent's own transcript, in

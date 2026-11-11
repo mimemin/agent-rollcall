@@ -1,4 +1,4 @@
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
@@ -10,6 +10,13 @@ const SESSION = '00000000-0000-4000-8000-00000000abcd';
 const at = (s: number): number => Date.UTC(2026, 10, 11, 9, 0, 0) + s * 1000;
 const line = (entry: object): string => JSON.stringify(entry) + '\n';
 const jsonl = (entries: object[]): string => entries.map(line).join('');
+
+/** A `user` entry answering one tool call with the given content; the factory's result text is always 'ok'. */
+function taskResult(toolUseId: string, content: string | object[], when: number, isError?: boolean): object {
+  const entry = toolResult(toolUseId, when) as { message: { content: Record<string, unknown>[] } };
+  const block = { ...entry.message.content[0], content, ...(isError === undefined ? {} : { is_error: isError }) };
+  return { ...entry, message: { ...entry.message, content: [block] } };
+}
 
 /** A path to a transcript file in a new temp folder that is removed when the test finishes. */
 async function transcriptPath(): Promise<string> {
@@ -116,6 +123,13 @@ describe('TranscriptReader', () => {
     expect((await reader.refresh()).turnEnded).toBe(true);
   });
 
+  it('keeps the turn ended after an isMeta user entry', async () => {
+    const meta = { ...userPrompt('<local-command-stdout>done</local-command-stdout>', at(2)), isMeta: true };
+    const { reader } = await readerFor([assistantText('m1', 'All tests pass.', at(1)), meta]);
+
+    expect((await reader.refresh()).turnEnded).toBe(true);
+  });
+
   it('reports the unanswered tool call as pending and clears it on its result', async () => {
     const { path, reader } = await readerFor([
       assistantToolUse('m1', 'tu1', 'Bash', { command: 'npm run test' }, at(1)),
@@ -151,10 +165,81 @@ describe('TranscriptReader', () => {
 
     expect([...TASK_TOOL_NAMES].sort()).toEqual(['TaskCreate', 'TaskUpdate', 'TodoWrite']);
     expect(s.taskCalls).toEqual([
-      { tool: 'TaskCreate', input: create, at: at(1) },
-      { tool: 'TaskUpdate', input: { taskId: '1', status: 'completed' }, at: at(4) },
-      { tool: 'TodoWrite', input: todos, at: at(5) },
+      { tool: 'TaskCreate', toolUseId: 'tu1', input: create, at: at(1), resultText: 'ok', isError: false },
+      { tool: 'TaskUpdate', toolUseId: 'tu3', input: { taskId: '1', status: 'completed' }, at: at(4) },
+      { tool: 'TodoWrite', toolUseId: 'tu4', input: todos, at: at(5) },
     ]);
+  });
+
+  it('attaches a TaskCreate result that names the task id', async () => {
+    const { reader } = await readerFor([
+      assistantToolUse('m1', 'tu1', 'TaskCreate', { subject: 'Validate the order form' }, at(1)),
+      assistantToolUse('m2', 'tu2', 'Bash', { command: 'npm run test' }, at(2)),
+      taskResult('tu2', 'all green', at(3)),
+      taskResult('tu1', 'Task #1 created successfully: Validate the order form', at(4)),
+    ]);
+
+    const [call] = (await reader.refresh()).taskCalls;
+
+    expect(call).toEqual({
+      tool: 'TaskCreate', toolUseId: 'tu1', input: { subject: 'Validate the order form' }, at: at(1),
+      resultText: 'Task #1 created successfully: Validate the order form', isError: false,
+    });
+  });
+
+  it('marks a task call whose result is an error', async () => {
+    const { reader } = await readerFor([
+      assistantToolUse('m1', 'tu1', 'TaskCreate', { subject: 'Validate the order form' }, at(1)),
+      taskResult('tu1', [{ type: 'text', text: 'Task list is locked' }], at(2), true),
+    ]);
+
+    const [call] = (await reader.refresh()).taskCalls;
+
+    expect(call?.isError).toBe(true);
+    expect(call?.resultText).toBe('Task list is locked');
+  });
+
+  it('keeps only the latest TodoWrite call', async () => {
+    const older = { todos: [{ content: 'Validate the order form', status: 'pending' }] };
+    const newer = { todos: [{ content: 'Validate the order form', status: 'completed' }] };
+    const { reader } = await readerFor([
+      assistantToolUse('m1', 'tu1', 'TodoWrite', older, at(1)),
+      assistantToolUse('m2', 'tu2', 'TaskUpdate', { taskId: '1', status: 'in_progress' }, at(2)),
+      assistantToolUse('m3', 'tu3', 'TodoWrite', newer, at(3)),
+    ]);
+
+    const calls = (await reader.refresh()).taskCalls;
+
+    expect(calls.map((c) => c.toolUseId)).toEqual(['tu2', 'tu3']);
+    expect(calls[1]?.input).toEqual(newer);
+  });
+
+  it('lands a result read in a later refresh on the right task call', async () => {
+    const { path, reader } = await readerFor([
+      assistantToolUse('m1', 'tu1', 'TaskCreate', { subject: 'Validate the order form' }, at(1)),
+      assistantToolUse('m2', 'tu2', 'TaskCreate', { subject: 'Test the checkout' }, at(2)),
+    ]);
+    const before = await reader.refresh();
+
+    await appendFile(path, line(taskResult('tu2', 'Task #2 created successfully: Test the checkout', at(3))), 'utf8');
+    const after = await reader.refresh();
+
+    expect(after.taskCalls.map((c) => c.resultText)).toEqual([undefined, 'Task #2 created successfully: Test the checkout']);
+    expect(before.taskCalls[1]?.resultText).toBeUndefined();
+  });
+
+  it('bounds free-text fields and strips control characters from tool names', async () => {
+    const { reader } = await readerFor([
+      aiTitle(SESSION, 'T'.repeat(500)),
+      assistantToolUse('m1', 'tu1', 'Ba\u001b[31msh\u0007', { command: 'npm run test' }, at(1)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.title?.length).toBeLessThanOrEqual(200);
+    expect(s.title?.startsWith('TTT')).toBe(true);
+    expect(s.activity).toBe('Ba[31msh: npm run test');
+    expect(s.pendingTool).toEqual({ id: 'tu1', name: 'Ba[31msh', label: 'Ba[31msh: npm run test' });
   });
 
   it('reads only what was appended', async () => {
@@ -242,6 +327,51 @@ describe('TranscriptReader', () => {
     expect(s.taskCalls).toEqual([]);
     expect(s.pendingTool).toBeUndefined();
     expect(s.activity).toBeUndefined();
+  });
+
+  it('starts over when the file is replaced by a larger one', async () => {
+    const { path, reader } = await readerFor([
+      aiTitle(SESSION, 'Order form validation'),
+      assistantToolUse('m1', 'tu1', 'TaskCreate', { subject: 'Validate the order form' }, at(1)),
+    ]);
+    const before = await reader.refresh();
+    const sibling = `${path}.new`;
+    await writeFile(sibling, jsonl([
+      assistantText('m8', 'A different session file with more text than the first one had.', at(8)),
+      assistantText('m9', 'Fresh start.', at(9), { usage: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } }),
+    ]), 'utf8');
+
+    await rename(sibling, path);
+    const s = await reader.refresh();
+
+    expect(before.title).toBe('Order form validation');
+    expect(s.title).toBeUndefined();
+    expect(s.taskCalls).toEqual([]);
+    expect(s.lastText).toBe('Fresh start.');
+    expect(s.tokens).toEqual({ input: 4, output: 12, cacheRead: 3, cacheWrite: 4 });
+  });
+
+  it('reads CRLF line endings', async () => {
+    const path = await transcriptPath();
+    await writeFile(path, [
+      aiTitle(SESSION, 'Order form validation'),
+      assistantToolUse('m1', 'tu1', 'Bash', { command: 'npm run test' }, at(1)),
+    ].map((e) => JSON.stringify(e) + '\r\n').join(''), 'utf8');
+
+    const s = await new TranscriptReader(path).refresh();
+
+    expect(s.title).toBe('Order form validation');
+    expect(s.activity).toBe('Bash: npm run test');
+  });
+
+  it('returns the empty summary once a read file is deleted', async () => {
+    const { path, reader } = await readerFor([aiTitle(SESSION, 'Order form validation'), assistantText('m1', 'Hi.', at(1))]);
+    await reader.refresh();
+
+    await unlink(path);
+    const s = await reader.refresh();
+
+    expect(s).toEqual({ tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, turnEnded: false, taskCalls: [] });
   });
 
   it('skips malformed lines and unknown entry types without throwing', async () => {
