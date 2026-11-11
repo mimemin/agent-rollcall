@@ -1,16 +1,65 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
+import { parseWebviewMessage, type HostMessage, type ViewModel, type WebviewMessage } from '../webview/protocol';
+import { fill } from './strings';
+import { needsYouCount } from './viewModel';
 
-/** Hosts the Sessions webview in the bottom panel. */
-export class SessionsViewProvider implements vscode.WebviewViewProvider {
+/** What the view needs from the extension: the current model, and somewhere to send the webview's messages. */
+export interface SessionsViewHost {
+  model(): ViewModel;
+  onMessage(message: WebviewMessage): void;
+}
+
+/** Hosts the Sessions webview in the bottom panel. Posts a model only while the view is resolved and visible. */
+export class SessionsViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   static readonly viewId = 'agentRollcall.sessions';
 
-  constructor(private readonly extensionUri: vscode.Uri) {}
+  private view?: vscode.WebviewView;
+  private viewListeners: vscode.Disposable[] = [];
+
+  constructor(private readonly extensionUri: vscode.Uri, private readonly host: SessionsViewHost) {}
 
   resolveWebviewView(view: vscode.WebviewView): void {
+    this.releaseView();
+    this.view = view;
     const dist = vscode.Uri.joinPath(this.extensionUri, 'dist');
     view.webview.options = { enableScripts: true, localResourceRoots: [dist] };
     view.webview.html = this.html(view.webview, dist);
+    this.viewListeners.push(
+      view.webview.onDidReceiveMessage((raw: unknown) => {
+        const message = parseWebviewMessage(raw);
+        if (message === undefined) return;
+        if (message.type === 'ready') this.update();
+        this.host.onMessage(message);
+      }),
+      view.onDidDispose(() => {
+        if (this.view === view) this.releaseView();
+      }),
+    );
+    this.update();
+  }
+
+  /** Sends the current model and sets the badge; does nothing while the view is not resolved. */
+  update(): void {
+    const view = this.view;
+    if (view === undefined) return;
+    const model = this.host.model();
+    const waiting = needsYouCount(model.records);
+    view.badge = waiting > 0 ? { value: waiting, tooltip: fill(model.strings['summary.needsYou'], waiting) } : undefined;
+    // A hidden view has no page (retainContextWhenHidden is off); it asks again with `ready` when shown.
+    if (!view.visible) return;
+    const message: HostMessage = { type: 'model', model };
+    void view.webview.postMessage(message);
+  }
+
+  dispose(): void {
+    this.releaseView();
+  }
+
+  private releaseView(): void {
+    for (const listener of this.viewListeners) listener.dispose();
+    this.viewListeners = [];
+    this.view = undefined;
   }
 
   private html(webview: vscode.Webview, dist: vscode.Uri): string {
@@ -28,7 +77,7 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider {
 <link rel="stylesheet" href="${styleUri.toString()}">
 </head>
 <body>
-<main id="app"></main>
+<main class="app"></main>
 <script nonce="${nonce}" src="${scriptUri.toString()}"></script>
 </body>
 </html>`;

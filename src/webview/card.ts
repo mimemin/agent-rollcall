@@ -1,0 +1,190 @@
+// One session card: built once per record id, then updated in place so focus and hover survive.
+import { clampStart, clampText, formatAge, formatTokens, stripControl } from '../model/format';
+import type { SessionRecord, TokenTotals } from '../model/sessionRecord';
+import { fill, type StringKey, type Strings } from '../view/strings';
+import { el, onActivate, setAttr, showText } from './dom';
+import type { ViewModel, ViewRecord } from './protocol';
+
+/** Longest last output a card holds; the stylesheet clamps it further to a few lines. */
+export const MAX_CARD_TEXT = 600;
+/** Longest title, lead line or footer value a card holds. */
+const MAX_LINE = 300;
+
+const STATE_KEYS: Record<SessionRecord['state'], StringKey> = {
+  working: 'state.working',
+  waitingOnSubagents: 'state.waitingOnSubagents',
+  waitingOnBackground: 'state.waitingOnBackground',
+  waitingForYou: 'state.waitingForYou',
+  yourTurn: 'state.yourTurn',
+  idle: 'state.idle',
+};
+
+/** A line of untrusted text without control characters and line breaks, bounded; blank counts as unknown. */
+export function line(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  const clean = stripControl(text).replace(/\s+/g, ' ').trim();
+  return clean === '' ? undefined : clampStart(clean, MAX_LINE);
+}
+
+/** The chip text: the state, plus '· question' on a your-turn question and the subagent count where it matters. */
+export function chipLabel(record: SessionRecord, strings: Strings): string {
+  const state = strings[STATE_KEYS[record.state]];
+  if (record.state === 'yourTurn' && record.endsWithQuestion) return `${state} · ${strings['state.question']}`;
+  if (record.state === 'working' && record.activeSubagents > 0) {
+    return `${state} · ${fill(strings['subagents.count'], record.activeSubagents)}`;
+  }
+  if (record.state === 'waitingOnSubagents' && record.activeSubagents > 0) return `${state} · ${record.activeSubagents}`;
+  return state;
+}
+
+/** The title, or the word for unknown. */
+export function titleText(record: SessionRecord, strings: Strings): string {
+  return line(record.title) ?? strings['field.unknown'];
+}
+
+/** What leads the output: what a waiting session waits for, what a working session is doing. */
+function leadText(record: SessionRecord): string | undefined {
+  if (record.state === 'waitingForYou') return line(record.stateDetail);
+  if (record.state === 'working') return line(record.activity);
+  return undefined;
+}
+
+const sum = (t: TokenTotals): number => t.input + t.output + t.cacheRead + t.cacheWrite;
+
+/** One figure: main + subagents, or the main total and '+' while the subagents are not counted; none while loading. */
+export function tokenFigure(record: SessionRecord, locale: string): { text: string; partial: boolean } | undefined {
+  const tokens = record.tokens;
+  if (tokens === undefined || record.loading === true) return undefined;
+  if (tokens.subagents === undefined) return { text: `${formatTokens(sum(tokens.main), locale)}+`, partial: true };
+  return { text: formatTokens(sum(tokens.main) + sum(tokens.subagents), locale), partial: false };
+}
+
+/** Writes the age of `since` into `element` and marks it for the ticking timer; hides it when unknown. */
+export function setAge(element: HTMLElement, since: number | undefined, now: number, locale: string): void {
+  if (since === undefined || !Number.isFinite(since)) {
+    setAttr(element, 'data-since', undefined);
+    showText(element, undefined);
+    return;
+  }
+  setAttr(element, 'data-since', String(since));
+  showText(element, formatAge(now - since, locale));
+}
+
+export interface CardHandlers {
+  open(id: string): void;
+  copyName(id: string): void;
+}
+
+export class CardView {
+  readonly element = el('div', 'card');
+  private readonly label = el('span', 'chip-label');
+  private readonly age = el('span', 'age');
+  private readonly title = el('div', 'title');
+  private readonly progress = el('div', 'progress');
+  private readonly progressCount = el('span', 'progress-count');
+  private readonly progressBar = el('progress', 'progress-bar');
+  private readonly progressCurrent = el('span', 'progress-current');
+  private readonly body = el('div', 'body');
+  private readonly lead = el('div', 'lead');
+  private readonly output = el('div', 'output');
+  private readonly footer = el('div', 'footer');
+  private readonly peer = el('span', 'peer');
+  private readonly peerName = el('span', 'peer-name');
+  private readonly copy = el('button', 'copy');
+  private readonly branch = el('span', 'branch');
+  private readonly model = el('span', 'model');
+  private readonly tokens = el('span', 'tokens');
+
+  constructor(readonly id: string, handlers: CardHandlers) {
+    const card = this.element;
+    card.dataset.card = '';
+    card.dataset.id = id;
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+
+    const chip = el('div', 'chip');
+    const marker = el('span', 'marker');
+    marker.setAttribute('aria-hidden', 'true');
+    chip.append(marker, this.label);
+
+    this.progressBar.setAttribute('aria-hidden', 'true');
+    this.progress.append(this.progressCount, this.progressBar, this.progressCurrent);
+    this.body.append(this.lead, this.output);
+
+    this.copy.type = 'button';
+    this.copy.textContent = '⧉';
+    this.copy.addEventListener('click', (event) => {
+      event.stopPropagation();
+      handlers.copyName(this.id);
+    });
+    this.peer.dataset.field = 'peer';
+    this.peer.append(this.peerName, this.copy);
+    this.branch.dataset.field = 'branch';
+    this.model.dataset.field = 'model';
+    this.tokens.dataset.field = 'tokens';
+    this.footer.append(this.peer, this.branch, this.model, this.tokens);
+
+    card.append(chip, this.age, this.title, this.progress, this.body, this.footer);
+    onActivate(card, () => handlers.open(this.id));
+  }
+
+  update(record: ViewRecord, model: ViewModel): void {
+    const { strings, locale, now } = model;
+    const label = chipLabel(record, strings);
+    const title = titleText(record, strings);
+    const card = this.element;
+    if (card.dataset.state !== record.state) card.dataset.state = record.state;
+    setAttr(card, 'aria-label', `${label}, ${title}`);
+
+    showText(this.label, label);
+    setAge(this.age, record.stateSince, now, locale);
+    showText(this.title, title);
+    this.title.classList.toggle('unknown', line(record.title) === undefined);
+    this.updateProgress(record);
+    this.updateBody(record, strings);
+    this.updateFooter(record, model);
+  }
+
+  private updateProgress(record: SessionRecord): void {
+    const p = record.progress;
+    const known = p !== undefined && Number.isFinite(p.done) && Number.isFinite(p.total) && p.total > 0;
+    this.progress.hidden = !known;
+    if (!known) return;
+    showText(this.progressCount, `${p.done}/${p.total}`);
+    setAttr(this.progressBar, 'max', String(p.total));
+    setAttr(this.progressBar, 'value', String(Math.min(Math.max(p.done, 0), p.total)));
+    showText(this.progressCurrent, line(p.current));
+  }
+
+  private updateBody(record: SessionRecord, strings: Strings): void {
+    showText(this.lead, leadText(record));
+    const loading = record.loading === true;
+    this.output.classList.toggle('quiet', loading);
+    const output = loading
+      ? strings['card.loading']
+      : record.lastOutput === undefined ? undefined : clampText(record.lastOutput, MAX_CARD_TEXT).trim();
+    showText(this.output, output);
+    this.body.hidden = this.lead.hidden && this.output.hidden;
+  }
+
+  private updateFooter(record: SessionRecord, model: ViewModel): void {
+    const { strings, locale } = model;
+    const peer = line(record.peerName);
+    showText(this.peerName, peer);
+    this.peer.hidden = peer === undefined;
+    setAttr(this.copy, 'aria-label', strings['action.copyName']);
+    setAttr(this.copy, 'title', strings['action.copyName']);
+
+    showText(this.branch, line(record.branch));
+    const modelEffort = [line(record.model), line(record.effort)].filter((part) => part !== undefined).join(' · ');
+    showText(this.model, modelEffort);
+
+    const figure = tokenFigure(record, locale);
+    showText(this.tokens, figure?.text);
+    const note = figure?.partial ? strings['tokens.partial'] : undefined;
+    setAttr(this.tokens, 'title', note);
+    setAttr(this.tokens, 'aria-label', note === undefined ? undefined : `${figure?.text}, ${note}`);
+
+    this.footer.hidden = [this.peer, this.branch, this.model, this.tokens].every((item) => item.hidden);
+  }
+}

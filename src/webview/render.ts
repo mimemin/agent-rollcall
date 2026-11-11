@@ -1,0 +1,72 @@
+// Draws the Sessions view from a model: cards for active sessions, one idle strip, an empty state.
+// The same root is updated in place by every later call; see `keyed.ts`.
+import { formatAge } from '../model/format';
+import { isCard } from '../model/order';
+import { CardView } from './card';
+import { el, showText } from './dom';
+import { IdleStrip, type UiStateStore } from './idle';
+import { syncList } from './keyed';
+import type { ViewModel, WebviewMessage } from './protocol';
+
+export { MAX_CARD_TEXT } from './card';
+export { readUiState, type UiStateStore, type WebviewUiState } from './idle';
+
+class AppView {
+  readonly element = el('div', 'view');
+  post: (m: WebviewMessage) => void;
+  private readonly empty = el('p', 'empty');
+  private readonly cardList = el('div', 'cards');
+  private readonly cards = new Map<string, CardView>();
+  private readonly idle: IdleStrip;
+
+  constructor(post: (m: WebviewMessage) => void, ui: UiStateStore | undefined) {
+    this.post = post;
+    this.empty.setAttribute('role', 'status');
+    this.idle = new IdleStrip(ui, (id) => this.post({ type: 'open', id }));
+    this.element.append(this.empty, this.cardList, this.idle.element);
+  }
+
+  render(model: ViewModel): void {
+    if (this.element.dataset.mode !== model.viewMode) this.element.dataset.mode = model.viewMode;
+    const active = model.records.filter((r) => isCard(r.state));
+    const idle = model.records.filter((r) => !isCard(r.state));
+
+    const none = model.records.length === 0;
+    showText(this.empty, none ? model.strings[model.homeFound ? 'empty.none' : 'empty.noHome'] : undefined);
+    this.cardList.hidden = active.length === 0;
+
+    const handlers = {
+      open: (id: string) => this.post({ type: 'open', id }),
+      copyName: (id: string) => this.post({ type: 'copyName', id }),
+    };
+    syncList(this.cardList, this.cards, active, (r) => new CardView(r.id, handlers), (card, r) => card.update(r, model));
+    this.idle.update(idle, model);
+  }
+}
+
+const apps = new WeakMap<HTMLElement, AppView>();
+
+/**
+ * Draws `model` into `root`. The first call builds the view; later calls update it in place, keeping
+ * the node of every record id still listed. `ui` keeps the idle strip open or closed across reloads.
+ */
+export function renderApp(root: HTMLElement, model: ViewModel, post: (m: WebviewMessage) => void, ui?: UiStateStore): void {
+  let app = apps.get(root);
+  if (app === undefined) {
+    app = new AppView(post, ui);
+    apps.set(root, app);
+    root.replaceChildren(app.element);
+  }
+  app.post = post;
+  app.render(model);
+}
+
+/** Rewrites every age under `root` for the time `now`; the webview calls it on a timer between models. */
+export function tickAges(root: HTMLElement, now: number, locale: string): void {
+  for (const element of root.querySelectorAll<HTMLElement>('[data-since]')) {
+    const since = Number(element.dataset.since);
+    if (!Number.isFinite(since)) continue;
+    const text = formatAge(now - since, locale);
+    if (element.textContent !== text) element.textContent = text;
+  }
+}

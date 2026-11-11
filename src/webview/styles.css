@@ -1,0 +1,473 @@
+/*
+ * Sessions view. Every colour comes from the active theme (--vscode-* variables), so the view
+ * restyles live with the theme, high-contrast ones included. Class selectors only.
+ * Layout follows the panel through container queries on .app:
+ *   wide            auto-filling grid of cards
+ *   <= 520px wide   one column, last output clamped to two lines
+ *   <= 260px high   one-line rows (auto mode only; .view[data-mode] forces cards or rows)
+ */
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  padding: 0;
+  background: var(--vscode-panel-background);
+  color: var(--vscode-foreground);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+}
+
+.app {
+  container: app / size;
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+}
+
+.view {
+  --meta-size: calc(var(--vscode-font-size) - 1px);
+  --state-colour: var(--vscode-descriptionForeground);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.view *,
+.view *::before,
+.view *::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.empty {
+  margin: 4px 0;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* ---- Cards -------------------------------------------------------------------------------- */
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+}
+
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto 1fr auto;
+  grid-template-areas:
+    "chip     age"
+    "title    title"
+    "progress progress"
+    "body     body"
+    "footer   footer";
+  column-gap: 8px;
+  row-gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background);
+  color: var(--vscode-foreground);
+  cursor: pointer;
+}
+
+.card:focus {
+  outline: none;
+}
+
+.card:focus-visible,
+.idle-row:focus-visible,
+.idle-toggle:focus-visible,
+.copy:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+.card[data-state="working"] { --state-colour: var(--vscode-charts-green); }
+.card[data-state="waitingOnSubagents"],
+.card[data-state="waitingOnBackground"] { --state-colour: var(--vscode-charts-purple); }
+.card[data-state="waitingForYou"] { --state-colour: var(--vscode-charts-orange); }
+.card[data-state="yourTurn"] { --state-colour: var(--vscode-charts-blue); }
+
+/* The two states that need the user carry their colour on the edge as well. */
+.card[data-state="waitingForYou"],
+.card[data-state="yourTurn"] {
+  border-color: var(--state-colour);
+}
+
+.chip {
+  grid-area: chip;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+  font-size: var(--meta-size);
+}
+
+.chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.age {
+  grid-area: age;
+  align-self: center;
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--meta-size);
+  white-space: nowrap;
+}
+
+/* State markers: a different shape per state, so the state never rests on colour alone. */
+.marker {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  color: var(--state-colour);
+}
+
+.card[data-state="yourTurn"] .marker {
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.card[data-state="waitingForYou"] .marker {
+  background: currentColor;
+  transform: rotate(45deg) scale(0.9);
+}
+
+.card[data-state="working"] .marker {
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.card[data-state="waitingOnSubagents"] .marker,
+.card[data-state="waitingOnBackground"] .marker {
+  border: 2px solid currentColor;
+}
+
+.title {
+  grid-area: title;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.title.unknown {
+  color: var(--vscode-descriptionForeground);
+  font-weight: 400;
+}
+
+.progress {
+  grid-area: progress;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--meta-size);
+  color: var(--vscode-descriptionForeground);
+}
+
+.progress-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-bar {
+  flex: 0 1 80px;
+  min-width: 32px;
+  height: 4px;
+  border: none;
+  border-radius: 2px;
+  appearance: none;
+  background: var(--vscode-panel-border);
+  overflow: hidden;
+}
+
+.progress-bar::-webkit-progress-bar {
+  background: var(--vscode-panel-border);
+}
+
+.progress-bar::-webkit-progress-value {
+  background: var(--vscode-progressBar-background);
+}
+
+.progress-bar::-moz-progress-bar {
+  background: var(--vscode-progressBar-background);
+}
+
+.progress-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.body {
+  grid-area: body;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.lead {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--vscode-editor-font-family);
+  font-size: var(--meta-size);
+}
+
+.output {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* Sessions busy with their own work read quieter than the ones that need the user. */
+.card[data-state="working"] .output,
+.card[data-state="waitingOnSubagents"] .output,
+.card[data-state="waitingOnBackground"] .output,
+.output.quiet {
+  color: var(--vscode-descriptionForeground);
+}
+
+.output.quiet {
+  font-style: italic;
+}
+
+.footer {
+  grid-area: footer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--meta-size);
+}
+
+.footer > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peer {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.peer-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--vscode-editor-font-family);
+}
+
+.copy {
+  flex: none;
+  padding: 0 3px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.copy:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+  color: var(--vscode-foreground);
+}
+
+.branch {
+  padding: 0 4px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 4px;
+}
+
+.tokens {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Rows: the same card on one line (state, title, start of the output, age) -------------- */
+
+.view[data-mode="rows"] .cards {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.view[data-mode="rows"] .card {
+  grid-template-columns: minmax(7rem, 11rem) fit-content(40%) minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  grid-template-areas: "chip title body age";
+  align-items: center;
+  column-gap: 12px;
+  padding: 3px 10px;
+}
+
+.view[data-mode="rows"] .progress,
+.view[data-mode="rows"] .footer {
+  display: none;
+}
+
+.view[data-mode="rows"] .body {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view[data-mode="rows"] .lead,
+.view[data-mode="rows"] .output {
+  display: inline;
+  font-family: inherit;
+  font-size: inherit;
+  white-space: nowrap;
+}
+
+.view[data-mode="rows"] .lead:not([hidden]) + .output:not([hidden])::before {
+  content: " — ";
+}
+
+/* ---- Idle strip ---------------------------------------------------------------------------- */
+
+.idle {
+  border-top: 1px solid var(--vscode-panel-border);
+  padding-top: 4px;
+  font-size: var(--meta-size);
+  color: var(--vscode-descriptionForeground);
+}
+
+.idle-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.idle-toggle:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+  color: var(--vscode-foreground);
+}
+
+.twisty {
+  display: inline-block;
+}
+
+.idle-toggle[aria-expanded="true"] .twisty {
+  transform: rotate(90deg);
+}
+
+.idle-list {
+  display: grid;
+  gap: 1px;
+  padding: 2px 0 0 18px;
+}
+
+.idle-row {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 2px 4px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.idle-row:hover {
+  background: var(--vscode-list-hoverBackground);
+  color: var(--vscode-foreground);
+}
+
+.idle-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Panel size ---------------------------------------------------------------------------- */
+
+@container app (max-width: 520px) {
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .output {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+}
+
+@container app (max-height: 260px) {
+  .view[data-mode="auto"] .cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .view[data-mode="auto"] .card {
+    grid-template-columns: minmax(7rem, 11rem) fit-content(40%) minmax(0, 1fr) auto;
+    grid-template-rows: auto;
+    grid-template-areas: "chip title body age";
+    align-items: center;
+    column-gap: 12px;
+    padding: 3px 10px;
+  }
+
+  .view[data-mode="auto"] .progress,
+  .view[data-mode="auto"] .footer {
+    display: none;
+  }
+
+  .view[data-mode="auto"] .body {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .view[data-mode="auto"] .lead,
+  .view[data-mode="auto"] .output {
+    display: inline;
+    font-family: inherit;
+    font-size: inherit;
+    white-space: nowrap;
+  }
+
+  .view[data-mode="auto"] .lead:not([hidden]) + .output:not([hidden])::before {
+    content: " — ";
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .twisty {
+    transition: transform 120ms ease-out;
+  }
+}

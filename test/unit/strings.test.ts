@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { fill, getStrings } from '../../src/view/strings';
+
+/** The copy pinned by the design, English and Turkish. */
+const PINNED: [string, string, string][] = [
+  ['view.title', 'Sessions', 'Oturumlar'],
+  ['state.working', 'Working', 'Çalışıyor'],
+  ['state.waitingOnSubagents', 'Waiting on subagents', 'Alt ajan bekliyor'],
+  ['state.waitingOnBackground', 'Waiting on background work', 'Arka plan işi bekliyor'],
+  ['state.waitingForYou', 'Waiting for you', 'Sizi bekliyor'],
+  ['state.yourTurn', 'Your turn', 'Sıra sizde'],
+  ['state.idle', 'Idle', 'Boşta'],
+  ['state.question', 'question', 'soru'],
+  ['subagents.count', '{0} subagents', '{0} alt ajan'],
+  ['idle.count', '{0} idle sessions', '{0} boşta oturum'],
+  ['action.open', 'Go to session', 'Oturuma git'],
+  ['action.copyName', 'Copy name', 'Kimliği kopyala'],
+  ['action.markSeen', 'Mark as seen', 'Görüldü işaretle'],
+  ['field.unknown', 'unknown', 'bilinmiyor'],
+  ['empty.none', 'No live sessions.', 'Açık oturum yok.'],
+  ['empty.noHome', 'Claude Code data was not found on this machine.', 'Bu makinede Claude Code verisi bulunamadı.'],
+  ['summary.needsYou', '{0} need you', '{0} oturum sizi bekliyor'],
+  ['card.loading', 'Loading…', 'Yükleniyor…'],
+  ['tokens.partial', 'Subagents not counted yet', 'Alt ajanlar henüz sayılmadı'],
+];
+
+describe('strings', () => {
+  it('has a Turkish text for every English one', () => {
+    expect(Object.keys(getStrings('tr')).sort()).toEqual(Object.keys(getStrings('en')).sort());
+    expect(getStrings('tr')['state.yourTurn']).toBe('Sıra sizde');
+  });
+
+  it('keeps the pinned copy in both languages', () => {
+    const en = getStrings('en') as Record<string, string>;
+    const tr = getStrings('tr') as Record<string, string>;
+
+    for (const [key, english, turkish] of PINNED) {
+      expect(en[key], key).toBe(english);
+      expect(tr[key], key).toBe(turkish);
+    }
+  });
+
+  it('has no empty text', () => {
+    for (const strings of [getStrings('en'), getStrings('tr')]) {
+      expect(Object.entries(strings).filter(([, text]) => text.trim() === '')).toEqual([]);
+    }
+  });
+
+  it('picks Turkish for every tr locale and English for anything else', () => {
+    expect(getStrings('tr-TR')['state.idle']).toBe('Boşta');
+    expect(getStrings('TR')['state.idle']).toBe('Boşta');
+    expect(getStrings('en-US')['state.idle']).toBe('Idle');
+    expect(getStrings('de')['state.idle']).toBe('Idle');
+    expect(getStrings('')['state.idle']).toBe('Idle');
+  });
+
+  it('fills numbered placeholders', () => {
+    expect(fill('{0} idle sessions', 3)).toBe('3 idle sessions');
+    expect(fill('{0} of {1}', 'a', 'b')).toBe('a of b');
+    expect(fill('{1} stays', 'a')).toBe('{1} stays');
+  });
+});

@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { parseWebviewMessage } from '../../src/webview/protocol';
+
+describe('parseWebviewMessage', () => {
+  it('accepts every message the webview sends', () => {
+    const messages = [
+      { type: 'ready' },
+      { type: 'open', id: 'claude-code:a' },
+      { type: 'markSeen', id: 'claude-code:a' },
+      { type: 'copyName', id: 'claude-code:a' },
+      { type: 'reorder', ids: ['claude-code:a', 'claude-code:b'] },
+      { type: 'setViewMode', mode: 'rows' },
+    ];
+
+    for (const message of messages) expect(parseWebviewMessage(message)).toEqual(message);
+  });
+
+  it('keeps only the known fields', () => {
+    expect(parseWebviewMessage({ type: 'open', id: 'claude-code:a', extra: 1 })).toEqual({ type: 'open', id: 'claude-code:a' });
+  });
+
+  it('refuses anything else', () => {
+    const junk: unknown[] = [
+      undefined, null, 'ready', 3, [], {},
+      { type: 'launch' },
+      { type: 'open' },
+      { type: 'open', id: 5 },
+      { type: 'open', id: '' },
+      { type: 'copyName', id: 'x'.repeat(1_000) },
+      { type: 'reorder', ids: 'claude-code:a' },
+      { type: 'reorder', ids: ['claude-code:a', 7] },
+      { type: 'setViewMode', mode: 'grid' },
+    ];
+
+    for (const message of junk) expect(parseWebviewMessage(message), JSON.stringify(message)).toBeUndefined();
+  });
+});

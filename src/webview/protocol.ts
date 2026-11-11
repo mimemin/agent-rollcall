@@ -1,0 +1,60 @@
+// The messages between the extension host and the Sessions webview. Pure; no VS Code or DOM access.
+import type { SessionRecord } from '../model/sessionRecord';
+import type { Strings } from '../view/strings';
+
+export type ViewMode = 'auto' | 'cards' | 'rows';
+
+export const VIEW_MODES: readonly ViewMode[] = ['auto', 'cards', 'rows'];
+
+export interface ViewRecord extends SessionRecord { canOpen: boolean; cannotOpenReason?: string }
+
+export interface ViewModel {
+  /** In the order to draw them: the host has sorted them already. */
+  records: ViewRecord[];
+  viewMode: ViewMode;
+  /** The host's clock when the model was built, epoch ms. */
+  now: number;
+  locale: string;
+  strings: Strings;
+  previewDelayMs: number;
+  /** False when the Claude Code folder does not exist: the empty view says so instead of "no sessions". */
+  homeFound: boolean;
+}
+
+export type HostMessage = { type: 'model'; model: ViewModel };
+
+export type WebviewMessage =
+  | { type: 'ready' } | { type: 'open'; id: string } | { type: 'markSeen'; id: string }
+  | { type: 'copyName'; id: string } | { type: 'reorder'; ids: string[] } | { type: 'setViewMode'; mode: ViewMode };
+
+/** Longest record id accepted from the webview; real ones are `claude-code:` plus a UUID. */
+const MAX_ID = 300;
+const MAX_IDS = 10_000;
+
+const isId = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= MAX_ID;
+
+export const isViewMode = (value: unknown): value is ViewMode =>
+  typeof value === 'string' && (VIEW_MODES as readonly string[]).includes(value);
+
+/** The message the webview sent, with only its known fields, or undefined for anything else. */
+export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const m = raw as Record<string, unknown>;
+  switch (m.type) {
+    case 'ready':
+      return { type: 'ready' };
+    case 'open':
+    case 'markSeen':
+    case 'copyName':
+      return isId(m.id) ? { type: m.type, id: m.id } : undefined;
+    case 'reorder':
+      return Array.isArray(m.ids) && m.ids.length <= MAX_IDS && m.ids.every(isId)
+        ? { type: 'reorder', ids: [...m.ids] }
+        : undefined;
+    case 'setViewMode':
+      return isViewMode(m.mode) ? { type: 'setViewMode', mode: m.mode } : undefined;
+    default:
+      return undefined;
+  }
+}

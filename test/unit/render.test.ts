@@ -1,0 +1,378 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ViewModel, ViewRecord, WebviewMessage } from '../../src/webview/protocol';
+import { MAX_CARD_TEXT, renderApp, tickAges, type UiStateStore } from '../../src/webview/render';
+import { getStrings } from '../../src/view/strings';
+
+const NOW = 1_800_000_000_000;
+
+const rec = (sessionId: string, over: Partial<ViewRecord> = {}): ViewRecord => ({
+  id: `claude-code:${sessionId}`,
+  source: 'claude-code',
+  sessionId,
+  state: 'working',
+  endsWithQuestion: false,
+  activeSubagents: 0,
+  canOpen: false,
+  title: `webshop ${sessionId}`,
+  ...over,
+});
+
+const model = (records: ViewRecord[], over: Partial<ViewModel> = {}): ViewModel => ({
+  records,
+  viewMode: 'auto',
+  now: NOW,
+  locale: 'en',
+  strings: getStrings('en'),
+  previewDelayMs: 350,
+  homeFound: true,
+  ...over,
+});
+
+const tokens = (input: number) => ({ input, output: 0, cacheRead: 0, cacheWrite: 0 });
+
+let root: HTMLElement;
+let posted: WebviewMessage[];
+const post = (m: WebviewMessage): void => { posted.push(m); };
+
+beforeEach(() => {
+  document.body.replaceChildren();
+  root = document.createElement('main');
+  document.body.append(root);
+  posted = [];
+});
+
+const cards = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('[data-card]')];
+const card = (sessionId: string): HTMLElement => {
+  const found = cards().find((c) => c.dataset.id === `claude-code:${sessionId}`);
+  if (!found) throw new Error(`no card for ${sessionId}`);
+  return found;
+};
+const text = (el: Element | null): string => el?.textContent ?? '';
+/** The footer items that are shown. */
+const footerItems = (el: HTMLElement): HTMLElement[] =>
+  [...el.querySelectorAll<HTMLElement>('.footer > *')].filter((item) => !item.hidden);
+
+describe('renderApp', () => {
+  it('draws one card per non-idle session in the remembered order', () => {
+    const records = [
+      rec('c', { state: 'waitingForYou' }),
+      rec('i1', { state: 'idle' }),
+      rec('a', { state: 'working' }),
+      rec('i2', { state: 'idle' }),
+      rec('b', { state: 'yourTurn' }),
+    ];
+
+    renderApp(root, model(records), post);
+
+    expect(cards().map((c) => c.dataset.id)).toEqual(['claude-code:c', 'claude-code:a', 'claude-code:b']);
+  });
+
+  it('collapses idle sessions into one counted line', () => {
+    renderApp(root, model([rec('a'), rec('i1', { state: 'idle' }), rec('i2', { state: 'idle' })]), post);
+    const toggle = root.querySelector<HTMLButtonElement>('.idle-toggle');
+    const list = root.querySelector<HTMLElement>('.idle-list');
+
+    expect(text(toggle)).toContain('2 idle sessions');
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(list?.hidden).toBe(true);
+  });
+
+  it('expands the idle line to plain rows with title and age, and remembers it', () => {
+    const saved: unknown[] = [];
+    const ui: UiStateStore = { load: () => undefined, save: (state) => { saved.push(state); } };
+    const records = [rec('i1', { state: 'idle', title: 'webshop cart', stateSince: NOW - 3 * 60_000 })];
+    renderApp(root, model(records), post, ui);
+
+    root.querySelector<HTMLButtonElement>('.idle-toggle')?.click();
+    const rows = [...root.querySelectorAll<HTMLElement>('[data-idle-row]')];
+
+    expect(root.querySelector<HTMLElement>('.idle-list')?.hidden).toBe(false);
+    expect(root.querySelector('.idle-toggle')?.getAttribute('aria-expanded')).toBe('true');
+    expect(rows.map((row) => text(row))).toEqual([expect.stringContaining('webshop cart')]);
+    expect(text(rows[0])).toContain('3m');
+    expect(saved).toEqual([{ idleOpen: true }]);
+  });
+
+  it('opens the idle line when the saved state says so', () => {
+    const ui: UiStateStore = { load: () => ({ idleOpen: true }), save: () => {} };
+
+    renderApp(root, model([rec('i1', { state: 'idle' })]), post, ui);
+
+    expect(root.querySelector<HTMLElement>('.idle-list')?.hidden).toBe(false);
+  });
+
+  it('shows no idle line without idle sessions', () => {
+    renderApp(root, model([rec('a')]), post);
+
+    expect(root.querySelector<HTMLElement>('.idle')?.hidden).toBe(true);
+  });
+
+  it('shows state as text, with the question and subagent suffixes', () => {
+    const records = [
+      rec('q', { state: 'yourTurn', endsWithQuestion: true }),
+      rec('w', { state: 'working', activeSubagents: 2 }),
+      rec('s', { state: 'waitingOnSubagents', activeSubagents: 3 }),
+      rec('t', { state: 'yourTurn', endsWithQuestion: false }),
+      rec('b', { state: 'waitingOnBackground' }),
+      rec('x', { state: 'working', endsWithQuestion: true }),
+    ];
+
+    renderApp(root, model(records), post);
+    const chip = (id: string): string => text(card(id).querySelector('.chip-label'));
+
+    expect(chip('q')).toBe('Your turn · question');
+    expect(chip('w')).toBe('Working · 2 subagents');
+    expect(chip('s')).toBe('Waiting on subagents · 3');
+    expect(chip('t')).toBe('Your turn');
+    expect(chip('b')).toBe('Waiting on background work');
+    expect(chip('x')).toBe('Working');
+  });
+
+  it('gives every state a shaped marker next to its text', () => {
+    renderApp(root, model([rec('a', { state: 'waitingForYou' })]), post);
+    const marker = card('a').querySelector('.chip .marker');
+
+    expect(marker).not.toBeNull();
+    expect(marker?.getAttribute('aria-hidden')).toBe('true');
+    expect(card('a').dataset.state).toBe('waitingForYou');
+  });
+
+  it('shows how long the session has been in its state, and keeps the age ticking', () => {
+    renderApp(root, model([rec('a', { stateSince: NOW - 12_000 }), rec('b')]), post);
+
+    expect(text(card('a').querySelector('.age'))).toBe('12s');
+    expect(card('b').querySelector<HTMLElement>('.age')?.hidden).toBe(true);
+
+    tickAges(root, NOW + 3 * 60_000, 'en');
+
+    expect(text(card('a').querySelector('.age'))).toBe('3m');
+  });
+
+  it('shows progress only when it is known', () => {
+    const progress = { done: 4, total: 9, current: 'Write the parser', items: [] };
+    renderApp(root, model([rec('p', { progress }), rec('n')]), post);
+    const shown = card('p').querySelector<HTMLElement>('.progress');
+    const bar = shown?.querySelector('progress');
+
+    expect(shown?.hidden).toBe(false);
+    expect(text(shown)).toContain('4/9');
+    expect(text(shown)).toContain('Write the parser');
+    expect(bar?.getAttribute('max')).toBe('9');
+    expect(bar?.getAttribute('value')).toBe('4');
+    expect(card('n').querySelector<HTMLElement>('.progress')?.hidden).toBe(true);
+    expect(text(card('n'))).not.toContain('/');
+  });
+
+  it('keeps model, effort and tokens on the card', () => {
+    const record = rec('a', {
+      peerName: 'webshop-98',
+      branch: 'feature/order-form',
+      model: 'claude-x',
+      effort: 'high',
+      tokens: { main: { input: 1_000_000, output: 500_000, cacheRead: 400_000, cacheWrite: 100_000 }, subagents: tokens(400_000) },
+    });
+
+    renderApp(root, model([record]), post);
+    const footer = text(card('a').querySelector('.footer'));
+
+    expect(footer).toContain('webshop-98');
+    expect(footer).toContain('feature/order-form');
+    expect(footer).toContain('claude-x · high');
+    expect(footer).toContain('2.4M');
+  });
+
+  it('shows the main total with a plus while the subagents are not counted', () => {
+    renderApp(root, model([rec('a', { tokens: { main: tokens(2_000_000) } })]), post);
+    const figure = card('a').querySelector<HTMLElement>('[data-field="tokens"]');
+
+    expect(text(figure)).toBe('2M+');
+    expect(figure?.title).toBe('Subagents not counted yet');
+    expect(figure?.getAttribute('aria-label')).toContain('Subagents not counted yet');
+  });
+
+  it('leaves unknown footer fields out', () => {
+    renderApp(root, model([rec('a', { effort: 'high' }), rec('b', { title: undefined })]), post);
+
+    expect(footerItems(card('b'))).toEqual([]);
+    expect(footerItems(card('a')).map((item) => text(item))).toEqual(['high']);
+    expect(text(root)).not.toContain('undefined');
+    expect(text(root)).not.toContain('NaN');
+    expect(text(card('b').querySelector('.title'))).toBe('unknown');
+  });
+
+  it('shows a loading session quietly, without a token figure', () => {
+    const record = rec('a', { state: 'working', loading: true, lastOutput: 'old text', tokens: { main: tokens(5_000) } });
+
+    renderApp(root, model([record]), post);
+
+    expect(text(card('a').querySelector('.chip-label'))).toBe('Working');
+    expect(text(card('a').querySelector('.output'))).toBe('Loading…');
+    expect(card('a').querySelector('.output')?.classList.contains('quiet')).toBe(true);
+    expect(text(card('a'))).not.toContain('old text');
+    expect(card('a').querySelector<HTMLElement>('[data-field="tokens"]')?.hidden).toBe(true);
+  });
+
+  it('leads with what the session waits for or is doing', () => {
+    const records = [
+      rec('w', { state: 'waitingForYou', stateDetail: 'input needed · Bash: npm run test', lastOutput: 'Running the tests.' }),
+      rec('r', { state: 'working', activity: 'Bash: npm run build', lastOutput: 'Building.' }),
+      rec('t', { state: 'yourTurn', activity: 'Read: cart.ts', stateDetail: 'ignored', lastOutput: 'Done.' }),
+    ];
+
+    renderApp(root, model(records), post);
+
+    expect(text(card('w').querySelector('.lead'))).toBe('input needed · Bash: npm run test');
+    expect(text(card('w').querySelector('.output'))).toBe('Running the tests.');
+    expect(text(card('r').querySelector('.lead'))).toBe('Bash: npm run build');
+    expect(card('t').querySelector<HTMLElement>('.lead')?.hidden).toBe(true);
+    expect(text(card('t'))).not.toContain('Read: cart.ts');
+  });
+
+  it('renders hostile output as text', () => {
+    const hostile = '<img src=x onerror=alert(1)><script>alert(2)</script>';
+
+    renderApp(root, model([rec('a', { lastOutput: hostile, title: hostile, peerName: hostile, branch: hostile })]), post);
+
+    expect(root.querySelector('img, script')).toBeNull();
+    expect(root.textContent).toContain('<script>alert(2)</script>');
+  });
+
+  it('bounds very long output on the card', () => {
+    renderApp(root, model([rec('a', { state: 'yourTurn', lastOutput: 'x'.repeat(100_000) })]), post);
+
+    expect(text(card('a').querySelector('.output')).length).toBeLessThanOrEqual(MAX_CARD_TEXT + 1);
+  });
+
+  it('writes no inline style into the markup', () => {
+    const progress = { done: 1, total: 3, items: [] };
+
+    renderApp(root, model([rec('a', { progress }), rec('i', { state: 'idle' })]), post);
+
+    expect(root.querySelectorAll('[style]')).toHaveLength(0);
+  });
+
+  it('makes every card a focusable button named by state and title', () => {
+    renderApp(root, model([rec('a', { state: 'yourTurn', title: 'webshop checkout' })]), post);
+    const el = card('a');
+
+    expect(el.getAttribute('role')).toBe('button');
+    expect(el.getAttribute('tabindex')).toBe('0');
+    expect(el.getAttribute('aria-label')).toBe('Your turn, webshop checkout');
+  });
+
+  it('posts open on click and on Enter', () => {
+    renderApp(root, model([rec('a')]), post);
+
+    card('a').click();
+    card('a').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    card('a').dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+
+    expect(posted).toEqual([{ type: 'open', id: 'claude-code:a' }, { type: 'open', id: 'claude-code:a' }]);
+  });
+
+  it('copies the peer name without opening the session', () => {
+    renderApp(root, model([rec('a', { peerName: 'webshop-98' })]), post);
+    const copy = card('a').querySelector<HTMLButtonElement>('button.copy');
+
+    copy?.click();
+    copy?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    expect(copy?.getAttribute('aria-label')).toBe('Copy name');
+    expect(posted).toEqual([{ type: 'copyName', id: 'claude-code:a' }]);
+  });
+
+  it('shows the empty states', () => {
+    renderApp(root, model([]), post);
+
+    expect(text(root.querySelector('.empty'))).toBe('No live sessions.');
+    expect(cards()).toEqual([]);
+
+    renderApp(root, model([], { homeFound: false }), post);
+
+    expect(text(root.querySelector('.empty'))).toBe('Claude Code data was not found on this machine.');
+
+    renderApp(root, model([rec('a')]), post);
+
+    expect(root.querySelector<HTMLElement>('.empty')?.hidden).toBe(true);
+  });
+
+  it('shows no empty state when every session is idle', () => {
+    renderApp(root, model([rec('i', { state: 'idle' })]), post);
+
+    expect(root.querySelector<HTMLElement>('.empty')?.hidden).toBe(true);
+    expect(text(root.querySelector('.idle-toggle'))).toContain('1 idle sessions');
+  });
+
+  it('puts the view mode on the view for the stylesheet', () => {
+    renderApp(root, model([rec('a')], { viewMode: 'rows' }), post);
+
+    expect(root.querySelector<HTMLElement>('.view')?.dataset.mode).toBe('rows');
+
+    renderApp(root, model([rec('a')], { viewMode: 'cards' }), post);
+
+    expect(root.querySelector<HTMLElement>('.view')?.dataset.mode).toBe('cards');
+  });
+
+  it('uses the strings of the model', () => {
+    renderApp(root, model([rec('a', { state: 'yourTurn', endsWithQuestion: true })], { locale: 'tr', strings: getStrings('tr') }), post);
+
+    expect(text(card('a').querySelector('.chip-label'))).toBe('Sıra sizde · soru');
+  });
+});
+
+describe('renderApp updates in place', () => {
+  it('keeps the node and the focus of a card whose text changes', () => {
+    renderApp(root, model([rec('a', { lastOutput: 'first' }), rec('b')]), post);
+    const before = card('a');
+    before.focus();
+
+    renderApp(root, model([rec('a', { lastOutput: 'second', state: 'yourTurn' }), rec('b')]), post);
+
+    expect(card('a')).toBe(before);
+    expect(document.activeElement).toBe(before);
+    expect(text(before.querySelector('.output'))).toBe('second');
+    expect(text(before.querySelector('.chip-label'))).toBe('Your turn');
+  });
+
+  it('removes the node of a session that is gone', () => {
+    renderApp(root, model([rec('a'), rec('b')]), post);
+    const gone = card('b');
+
+    renderApp(root, model([rec('a')]), post);
+
+    expect(gone.isConnected).toBe(false);
+    expect(cards().map((c) => c.dataset.id)).toEqual(['claude-code:a']);
+  });
+
+  it('moves nodes when the order changes, and keeps the focus', () => {
+    renderApp(root, model([rec('a'), rec('b'), rec('c')]), post);
+    const [a, b, c] = cards();
+    b?.focus();
+
+    renderApp(root, model([rec('c'), rec('a'), rec('b')]), post);
+
+    expect(cards()).toEqual([c, a, b]);
+    expect(document.activeElement).toBe(b);
+  });
+
+  it('moves a session between the cards and the idle rows', () => {
+    renderApp(root, model([rec('a'), rec('b')]), post);
+
+    renderApp(root, model([rec('a', { state: 'idle' }), rec('b')]), post);
+
+    expect(cards().map((c) => c.dataset.id)).toEqual(['claude-code:b']);
+    expect([...root.querySelectorAll<HTMLElement>('[data-idle-row]')].map((r) => r.dataset.id)).toEqual(['claude-code:a']);
+  });
+
+  it('keeps one listener per card across updates', () => {
+    const spy = vi.fn(post);
+    renderApp(root, model([rec('a')]), spy);
+    renderApp(root, model([rec('a', { title: 'webshop renamed' })]), spy);
+    renderApp(root, model([rec('a', { title: 'webshop renamed again' })]), spy);
+
+    card('a').click();
+
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+});

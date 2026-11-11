@@ -1,0 +1,80 @@
+// The idle strip: one counted line under the cards that expands to plain rows (title, age).
+import { fill } from '../view/strings';
+import { setAge, titleText } from './card';
+import { el, onActivate, setAttr, showText } from './dom';
+import { syncList } from './keyed';
+import type { ViewModel, ViewRecord } from './protocol';
+
+/** What the webview remembers across reloads of its own page; never sent to the host. */
+export interface WebviewUiState { idleOpen: boolean }
+
+/** Where that state is kept: the webview state API in the panel, a stub in tests. */
+export interface UiStateStore {
+  load(): Partial<WebviewUiState> | undefined;
+  save(state: WebviewUiState): void;
+}
+
+/** The remembered state when `raw` is one, else undefined. */
+export function readUiState(raw: unknown): Partial<WebviewUiState> | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const open = (raw as Record<string, unknown>).idleOpen;
+  return typeof open === 'boolean' ? { idleOpen: open } : undefined;
+}
+
+class IdleRow {
+  readonly element = el('div', 'idle-row');
+  private readonly title = el('span', 'idle-title');
+  private readonly age = el('span', 'age');
+
+  constructor(readonly id: string, open: (id: string) => void) {
+    this.element.dataset.idleRow = '';
+    this.element.dataset.id = id;
+    this.element.tabIndex = 0;
+    this.element.setAttribute('role', 'button');
+    this.element.append(this.title, this.age);
+    onActivate(this.element, () => open(this.id));
+  }
+
+  update(record: ViewRecord, model: ViewModel): void {
+    const title = titleText(record, model.strings);
+    showText(this.title, title);
+    setAge(this.age, record.stateSince, model.now, model.locale);
+    setAttr(this.element, 'aria-label', `${model.strings['state.idle']}, ${title}`);
+  }
+}
+
+export class IdleStrip {
+  readonly element = el('section', 'idle');
+  private readonly toggle = el('button', 'idle-toggle');
+  private readonly count = el('span', 'idle-count');
+  private readonly list = el('div', 'idle-list');
+  private readonly rows = new Map<string, IdleRow>();
+  private open: boolean;
+
+  constructor(private readonly ui: UiStateStore | undefined, private readonly openSession: (id: string) => void) {
+    this.open = ui?.load()?.idleOpen === true;
+    this.toggle.type = 'button';
+    const twisty = el('span', 'twisty');
+    twisty.setAttribute('aria-hidden', 'true');
+    twisty.textContent = '▸';
+    this.toggle.append(twisty, this.count);
+    this.toggle.addEventListener('click', () => {
+      this.open = !this.open;
+      this.applyOpen();
+      this.ui?.save({ idleOpen: this.open });
+    });
+    this.element.append(this.toggle, this.list);
+    this.applyOpen();
+  }
+
+  update(records: ViewRecord[], model: ViewModel): void {
+    this.element.hidden = records.length === 0;
+    showText(this.count, fill(model.strings['idle.count'], records.length));
+    syncList(this.list, this.rows, records, (r) => new IdleRow(r.id, this.openSession), (row, r) => row.update(r, model));
+  }
+
+  private applyOpen(): void {
+    this.toggle.setAttribute('aria-expanded', String(this.open));
+    this.list.hidden = !this.open;
+  }
+}
