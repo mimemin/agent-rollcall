@@ -8,11 +8,18 @@ describe('makeClaudeHome', () => {
     const { home, cleanup } = await makeClaudeHome([{
       pid: 4242, sessionId: 's-1', name: 'webshop-01', cwd: 'C:\\work\\webshop', status: 'busy',
       transcript: [aiTitle('s-1', 'Order form validation'), assistantText('m1', 'Hello', 1_000)],
-      subagents: [{ id: 'a1', finished: false, background: true, entries: [] }],
+      subagents: [
+        { id: 'a1', finished: false, background: true, entries: [] },
+        { id: 'a2', finished: true, background: false, entries: [] },
+      ],
     }]);
     expect(JSON.parse(await readFile(join(home, 'sessions', '4242.json'), 'utf8'))).toMatchObject({ sessionId: 's-1', name: 'webshop-01', status: 'busy', kind: 'interactive' });
     expect((await readFile(join(home, 'projects', 'C--work-webshop', 's-1.jsonl'), 'utf8')).trim().split('\n')).toHaveLength(2);
-    expect(JSON.parse(await readFile(join(home, 'projects', 'C--work-webshop', 's-1', 'subagents', 'agent-a1.meta.json'), 'utf8'))).toMatchObject({ finished: false, requestShape: 'background' });
+    const subagents = join(home, 'projects', 'C--work-webshop', 's-1', 'subagents');
+    const running = JSON.parse(await readFile(join(subagents, 'agent-a1.meta.json'), 'utf8'));
+    expect(running).toMatchObject({ requestShape: 'background' });
+    expect(running).not.toHaveProperty('finished');
+    expect(JSON.parse(await readFile(join(subagents, 'agent-a2.meta.json'), 'utf8'))).toEqual({ finished: true, requestShape: 'foreground' });
     await cleanup();
   });
 

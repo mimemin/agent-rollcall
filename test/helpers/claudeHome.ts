@@ -11,6 +11,10 @@ export interface FakeSession {
   kind?: string; entrypoint?: string; startedAt?: number; statusUpdatedAt?: number;
   /** Transcript entries. Omitted = an empty transcript file; null = no transcript file. */
   transcript?: object[] | null;
+  /**
+   * Subagent transcripts and meta files. `finished: true` writes `"finished": true`;
+   * `finished: false` writes no `finished` key, as real meta files of running subagents do.
+   */
   subagents?: { id: string; finished: boolean; background: boolean; entries: object[] }[];
 }
 
@@ -118,16 +122,18 @@ export async function makeClaudeHome(sessions: FakeSession[]): Promise<{ home: s
       await writeFile(join(project, `${s.sessionId}.jsonl`), jsonl(s.transcript ?? []), 'utf8');
     }
 
-    if (s.subagents?.length) {
-      const dir = join(project, s.sessionId, 'subagents');
-      await mkdir(dir, { recursive: true });
-      for (const a of s.subagents) {
-        await writeFile(join(dir, `agent-${a.id}.jsonl`), jsonl(a.entries), 'utf8');
-        const meta = { finished: a.finished, requestShape: a.background ? 'background' : 'foreground' };
-        await writeFile(join(dir, `agent-${a.id}.meta.json`), JSON.stringify(meta), 'utf8');
-      }
-    }
+    if (s.subagents?.length) await writeSubagents(join(project, s.sessionId, 'subagents'), s.subagents);
   }
 
   return { home, cleanup: () => rm(home, { recursive: true, force: true }) };
+}
+
+async function writeSubagents(dir: string, subagents: NonNullable<FakeSession['subagents']>): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  for (const a of subagents) {
+    await writeFile(join(dir, `agent-${a.id}.jsonl`), jsonl(a.entries), 'utf8');
+    // A running subagent's real meta file has no `finished` key at all (2.1.319 / 2.1.322).
+    const meta = { ...(a.finished ? { finished: true } : {}), requestShape: a.background ? 'background' : 'foreground' };
+    await writeFile(join(dir, `agent-${a.id}.meta.json`), JSON.stringify(meta), 'utf8');
+  }
 }

@@ -35,8 +35,8 @@ There is one small JSON file per Claude Code process. Verified fields:
 | `kind` | string | `interactive` |
 | `entrypoint` | string | `claude-vscode` for the official extension |
 | `name` | string | the peer name, e.g. `webshop-01`; other sessions message it by this name |
-| `status` | string | `busy` \| `idle` \| `waiting` |
-| `waitingFor` | string | only while waiting; seen `"input needed"` |
+| `status` | string | `busy` \| `idle` \| `waiting` (see below) |
+| `waitingFor` | string | only while waiting; `"input needed"` (see below) |
 | `statusUpdatedAt` | number | epoch ms |
 | `updatedAt` | number | epoch ms |
 
@@ -45,6 +45,18 @@ Also present in 2.1.319, not used by Agent Rollcall: `peerProtocol` (number),
 (boolean), `messagingSocketPath` (string), `nameSource` (string), `nameSince`
 (number), `bridgeSessionId` (string). Key order varies between files.
 
+Where the `status` values come from: `busy` and `idle` were present in the
+registry files read for this note on 2026-11-11. `waiting` with `waitingFor:
+"input needed"` was not present in those files. It comes from one earlier
+observation recorded in the design spec (§7), made on the same day: a session
+reported `waiting` / `input needed` and returned to `idle` after the user
+answered. No other `waitingFor` value has been seen.
+
+The official extension reads the same folder as its "live registry":
+`<CLAUDE_CONFIG_DIR, else ~/.claude>/sessions` (read from its code). It treats
+a record as live when the pid runs and a process start token matches; how it
+reads that token was not traced.
+
 Files of exited processes can linger, so check that the pid is alive. The
 sibling `<pid>.<hash>.key` files are secrets: never open them.
 
@@ -52,7 +64,8 @@ sibling `<pid>.<hash>.key` files are secrets: never open them.
 
 - **Folder slug.** Every character of the working folder outside
   `[A-Za-z0-9-]` becomes `-`, so `C:\work\webshop` → `C--work-webshop`, and a
-  `.` in a folder name becomes `-` too. Long paths were not checked.
+  `.` in a folder name becomes `-` too. Long paths and non-ASCII characters
+  were not checked.
 - **One JSON object per line.** Each entry has a `type`. Entry types seen in
   2.1.322: `ai-title`, `session-owner`, `queue-operation`, `attachment`,
   `user`, `assistant`, `system`, `file-history-snapshot`, `last-prompt`,
@@ -110,7 +123,8 @@ Also seen: `agentType`, `description`, `model`, `pickedEffortModel` (strings),
 `requestNonInteractive`, `isBuiltIn`, `launchedWithDefaults` (booleans). In
 the files observed, an unfinished subagent's meta file has **no `finished`
 key at all**, not `finished: false`. A missing key therefore means "not
-finished".
+finished". The test helper (`test/helpers/claudeHome.ts`) writes running
+subagents the same way.
 
 ## Task list
 
@@ -136,9 +150,9 @@ list" as the normal case.
 ### How the sample was captured
 
 The agent doing this task had no task tool of its own. It ran the bundled
-2.1.322 binary once in print mode (`-p`) from a new empty folder under the
-system temp directory, asking it to create three tasks and complete the
-first. The first attempt inherited `CLAUDE_CODE_ENABLE_TASKS=0` from the
+2.1.322 binary three times in print mode (`-p`), each time from a new empty
+folder under the system temp directory, asking it to create three tasks and
+complete the first. The first attempt inherited `CLAUDE_CODE_ENABLE_TASKS=0` from the
 agent's environment and had no task tool. A second attempt without that
 variable had none either, because the model was not on the list above. The
 third attempt set `CLAUDE_CODE_ENABLE_TODO_TOOLS=true` and produced the
@@ -225,6 +239,42 @@ Read from `package.json` and the minified `extension.js`. It was never run.
   revived. A new panel is created only otherwise. *Directly visible in code;
   that `reveal()` really brings the tab to the front in every layout can
   only be confirmed at runtime.*
+- **The map is per window** (*inference*: it is an in-memory field of the
+  extension instance, and each VS Code window runs its own extension host).
+  A session that is open in another VS Code window, or in a terminal CLI,
+  is not in it, so `editor.open(sessionId)` for that session takes the
+  "new panel" branch.
+- **What a new panel does with a known session id.** The id goes into the
+  new webview as its initial session. Before opening it, the panel asks the
+  live registry whether another live Claude process holds that session id.
+  If one does, it logs "Session … is still open in another Claude process;
+  waiting for the user before opening it", sends the webview a status
+  message with `sessionHeldElsewhere: true`, and waits for the user's
+  answer. A refusal opens nothing. Acceptance opens the session in this
+  panel. *Inference:* the panel then runs its own CLI process on that
+  session; the code that builds the CLI arguments adds `--resume <id>`
+  (and `--fork-session` only when a fork is requested), but the link from
+  the panel's initial session to those arguments was not traced. The text
+  of the question the user sees was not found.
+
+### When the jump must not be attempted
+
+Opening a session that is still live in another process can start a second
+Claude Code process on the same session, or at best puts a "still open
+elsewhere" question in front of the user in the wrong window. So Agent
+Rollcall calls `claude-vscode.editor.open(sessionId)` **only** for a session
+whose registry `entrypoint` is `claude-vscode` **and** whose `cwd` lies inside
+a workspace folder of the current window. It does not attempt the jump:
+
+- for a live pid whose registry entry belongs to another VS Code window
+  (its `cwd` is outside this window's workspace folders);
+- for a session with any other `entrypoint` (a terminal CLI, an SDK host,
+  …).
+
+The workspace-folder test is a stand-in: the registry records no window id,
+so a session in a second window opened on the same folder still passes it.
+In that case the extension's own `sessionHeldElsewhere` question is the last
+guard.
 - **`claude-vscode.primaryEditor.open`** takes `(sessionId?, prompt?)` and
   opens in the primary editor area through the same path.
 - **URI handler.** `vscode://anthropic.claude-code/open?session=<id>&prompt=<text>`
@@ -244,7 +294,13 @@ Read from `package.json` and the minified `extension.js`. It was never run.
 ## Not verified
 
 - Whether `panel.reveal()` focuses the existing tab in every layout (split
-  groups, a tab in another window). This needs a runtime check.
+  groups). This needs a runtime check.
+- What `editor.open(sessionId)` really does at runtime for a session that is
+  live in another VS Code window or in a terminal CLI. The code shows a
+  `sessionHeldElsewhere` question first; that accepting it starts a second
+  CLI process with `--resume` is inferred, not traced and not run.
+- That the session-to-panel map is per window (inferred from the code's
+  structure).
 - The `TodoWrite` transcript shape: read from code, never observed.
 - Task tools inside a subagent transcript, and whether `TaskList`/`TaskGet`
   results matter for the list.
@@ -253,7 +309,11 @@ Read from `package.json` and the minified `extension.js`. It was never run.
 - Four registry entries without any transcript (from the design, §7): cause
   unknown.
 - Telling a reused pid from the original process without spawning a shell.
-- `CLAUDE_CONFIG_DIR` / a non-default Claude home, and the slug of very
-  long folder paths.
-- `waitingFor` values other than `"input needed"`; registry `status: "waiting"`
-  was not present in the files read on 2026-11-11 (taken from §7).
+- That Claude Code itself writes to `CLAUDE_CONFIG_DIR` when it is set. The
+  official extension reads its registry there, but no session with a
+  non-default Claude home was observed.
+- The slug of very long folder paths, and of non-ASCII characters in the
+  folder path.
+- `waitingFor` values other than `"input needed"`. Registry `status:
+  "waiting"` was not present in the files read for this note; it comes from
+  the one observation in the design spec (§7).
