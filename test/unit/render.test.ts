@@ -177,10 +177,20 @@ describe('renderApp', () => {
     renderApp(root, model([record]), post);
     const footer = text(card('a').querySelector('.footer'));
 
-    expect(footer).toContain('webshop-98');
     expect(footer).toContain('feature/order-form');
-    expect(footer).toContain('claude-x · high');
+    expect(card('a').querySelector('[data-field="branch"]')?.getAttribute('title')).toBe('feature/order-form');
+    expect(card('a').querySelector('[data-field="model"]')?.getAttribute('title')).toBe('claude-x');
+    expect(footer).toContain('x · high');
+    expect(footer).not.toContain('claude-');
     expect(footer).toContain('2.4M');
+  });
+
+  it('leaves the peer name and its copy control to the preview', () => {
+    renderApp(root, model([rec('a', { peerName: 'webshop-98', branch: 'develop' })]), post);
+
+    expect(text(card('a'))).not.toContain('webshop-98');
+    expect(card('a').querySelector('button')).toBeNull();
+    expect(card('a').querySelector('[data-field="peer"]')).toBeNull();
   });
 
   it('shows the main total with a plus while the subagents are not counted', () => {
@@ -304,22 +314,11 @@ describe('renderApp', () => {
     expect(cards().map((c) => c.getAttribute('aria-labelledby'))).toEqual(labelled);
   });
 
-  it('keeps the copy control a real button inside the group', () => {
-    renderApp(root, model([rec('a', { peerName: 'webshop-98' })]), post);
-    const copy = card('a').querySelector('.copy');
-
-    expect(copy?.tagName).toBe('BUTTON');
-    expect(copy?.getAttribute('type')).toBe('button');
-    expect(copy?.hasAttribute('role')).toBe(false);
-    expect(copy?.getAttribute('aria-label')).toBe('Copy name');
-    expect(copy?.closest('[role="group"]')).toBe(card('a'));
-  });
-
   it('opens on a click anywhere on the card that is not a control, and leaves Space alone', () => {
-    renderApp(root, model([rec('a', { lastOutput: 'Done.', peerName: 'webshop-98' })]), post);
+    renderApp(root, model([rec('a', { lastOutput: 'Done.', branch: 'develop' })]), post);
 
     card('a').querySelector<HTMLElement>('.output-text')?.click();
-    card('a').querySelector<HTMLElement>('.peer-name')?.click();
+    card('a').querySelector<HTMLElement>('.branch')?.click();
     card('a').dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
 
     expect(posted).toEqual([{ type: 'open', id: 'claude-code:a' }, { type: 'open', id: 'claude-code:a' }]);
@@ -333,55 +332,6 @@ describe('renderApp', () => {
     card('a').dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
 
     expect(posted).toEqual([{ type: 'open', id: 'claude-code:a' }, { type: 'open', id: 'claude-code:a' }]);
-  });
-
-  it('copies the peer name without opening the session', () => {
-    renderApp(root, model([rec('a', { peerName: 'webshop-98' })]), post);
-    const copy = card('a').querySelector<HTMLButtonElement>('button.copy');
-    const label = copy?.getAttribute('aria-label');
-
-    copy?.click();
-    copy?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-
-    expect(label).toBe('Copy name');
-    expect(posted).toEqual([{ type: 'copyName', id: 'claude-code:a' }]);
-  });
-
-  it('says "Copied" on the copy button for about 1.5 s, also across a redraw, then goes back', () => {
-    vi.useFakeTimers();
-    try {
-      renderApp(root, model([rec('a', { peerName: 'webshop-98' })]), post);
-      const copy = card('a').querySelector<HTMLButtonElement>('button.copy');
-
-      copy?.click();
-      const right = [copy?.getAttribute('aria-label'), copy?.getAttribute('title'), copy?.classList.contains('copied')];
-      vi.advanceTimersByTime(1000);
-      renderApp(root, model([rec('a', { peerName: 'webshop-98', lastOutput: 'More.' })]), post);
-      const redrawn = [copy?.getAttribute('aria-label'), copy?.classList.contains('copied')];
-      vi.advanceTimersByTime(500);
-
-      expect(right).toEqual(['Copied', 'Copied', true]);
-      expect(redrawn).toEqual(['Copied', true]);
-      expect([copy?.getAttribute('aria-label'), copy?.getAttribute('title'), copy?.classList.contains('copied')])
-        .toEqual(['Copy name', 'Copy name', false]);
-      expect(copy?.getAttribute('style')).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('says "Copied" in Turkish', () => {
-    vi.useFakeTimers();
-    try {
-      renderApp(root, model([rec('a', { peerName: 'webshop-98' })], { locale: 'tr', strings: getStrings('tr') }), post);
-      const copy = card('a').querySelector<HTMLButtonElement>('button.copy');
-
-      copy?.click();
-
-      expect(copy?.getAttribute('aria-label')).toBe('Kopyalandı');
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('shows the empty states', () => {

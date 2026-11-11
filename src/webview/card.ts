@@ -1,8 +1,8 @@
 // One session card: built once per record id, then updated in place so focus and hover survive.
-import { clampStart, clampText, formatAge, formatTokens, stripControl } from '../model/format';
+import { clampStart, clampText, formatAge, formatTokens, shortModel, stripControl } from '../model/format';
 import type { SessionRecord, TokenTotals } from '../model/sessionRecord';
 import { fillCount, type StringKey, type Strings } from '../view/strings';
-import { CopyLabel, el, onActivate, setAttr, showText, uniqueId } from './dom';
+import { el, onActivate, setAttr, showText, uniqueId } from './dom';
 import type { ViewModel, ViewRecord } from './protocol';
 
 /** Longest last output a card holds; the stylesheet clamps it further to a few lines. */
@@ -72,7 +72,6 @@ export function setAge(element: HTMLElement, since: number | undefined, now: num
 
 export interface CardHandlers {
   open(id: string): void;
-  copyName(id: string): void;
 }
 
 export class CardView {
@@ -89,11 +88,8 @@ export class CardView {
   /** Holds the message text; the stylesheet anchors it at its end so the last lines stay in view. */
   private readonly output = el('div', 'output tail');
   private readonly outputText = el('span', 'output-text');
+  /** Branch on the left, model · effort and tokens on the right; the peer name lives in the preview. */
   private readonly footer = el('div', 'footer');
-  private readonly peer = el('span', 'peer');
-  private readonly peerName = el('span', 'peer-name');
-  private readonly copy = el('button', 'copy');
-  private readonly copyLabel = new CopyLabel(this.copy);
   private readonly branch = el('span', 'branch');
   private readonly model = el('span', 'model');
   private readonly tokens = el('span', 'tokens');
@@ -106,7 +102,7 @@ export class CardView {
     // Dragged to reorder (`reorder.ts`); idle rows are not cards and never draggable.
     card.setAttribute('draggable', 'true');
     // A group, not a button: a button's content is presentational, which would hide the message
-    // and the footer from assistive technology and strip the copy control of its role.
+    // and the footer from assistive technology.
     card.setAttribute('role', 'group');
     this.label.id = uniqueId('card-state');
     this.title.id = uniqueId('card-title');
@@ -122,19 +118,10 @@ export class CardView {
     this.output.append(this.outputText);
     this.body.append(this.lead, this.output);
 
-    this.copy.type = 'button';
-    this.copy.textContent = '⧉';
-    this.copy.addEventListener('click', (event) => {
-      event.stopPropagation();
-      handlers.copyName(this.id);
-      this.copyLabel.acknowledge();
-    });
-    this.peer.dataset.field = 'peer';
-    this.peer.append(this.peerName, this.copy);
     this.branch.dataset.field = 'branch';
     this.model.dataset.field = 'model';
     this.tokens.dataset.field = 'tokens';
-    this.footer.append(this.peer, this.branch, this.model, this.tokens);
+    this.footer.append(this.branch, this.model, this.tokens);
 
     card.append(chip, this.age, this.title, this.progress, this.body, this.footer);
     onActivate(card, () => handlers.open(this.id));
@@ -181,14 +168,15 @@ export class CardView {
 
   private updateFooter(record: SessionRecord, model: ViewModel): void {
     const { strings, locale } = model;
-    const peer = line(record.peerName);
-    showText(this.peerName, peer);
-    this.peer.hidden = peer === undefined;
-    this.copyLabel.set(strings['action.copyName'], strings['action.copied']);
-
-    showText(this.branch, line(record.branch));
-    const modelEffort = [line(record.model), line(record.effort)].filter((part) => part !== undefined).join(' · ');
+    const branch = line(record.branch);
+    showText(this.branch, branch);
+    // A long branch name is cut with an ellipsis on a narrow card: the tooltip has all of it.
+    setAttr(this.branch, 'title', branch);
+    const name = line(record.model);
+    const modelEffort = [name === undefined ? undefined : shortModel(name), line(record.effort)]
+      .filter((part) => part !== undefined).join(' · ');
     showText(this.model, modelEffort);
+    setAttr(this.model, 'title', name);
 
     const figure = tokenFigure(record, locale);
     showText(this.tokens, figure?.text);
@@ -196,6 +184,6 @@ export class CardView {
     setAttr(this.tokens, 'title', note);
     setAttr(this.tokens, 'aria-label', note === undefined ? undefined : `${figure?.text}, ${note}`);
 
-    this.footer.hidden = [this.peer, this.branch, this.model, this.tokens].every((item) => item.hidden);
+    this.footer.hidden = [this.branch, this.model, this.tokens].every((item) => item.hidden);
   }
 }

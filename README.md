@@ -29,8 +29,10 @@ Each session that is busy or needs you gets a card. A card shows, top to bottom:
 2. **Title** of the session, as Claude Code named it.
 3. **Progress**, such as `4/9` with a bar and the current item, only when it is known exactly (see [Progress](#progress)).
 4. **What it is doing or waiting for**, such as `Bash: npm run test`, then the end of the last message the agent wrote.
-5. **Footer**: the session's peer name (with a copy button), git branch, model · effort, and the tokens the session
-   has processed so far. A `+` after the token count means its subagents have not all been counted yet.
+5. **Footer**, under a thin line: git branch on the left; model · effort and the tokens the session has processed so
+   far on the right. The model is shown without its `claude-` prefix; the preview has the full id. A `+` after the
+   token count means its subagents have not all been counted yet. The session's peer name, the name you give another
+   session to message this one, is in the preview with a copy button.
 
 The five states:
 

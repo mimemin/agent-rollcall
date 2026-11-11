@@ -37,10 +37,7 @@ class AppView {
     this.empty.classList.toggle('quiet', !model.loaded);
     this.cardList.hidden = active.length === 0;
 
-    const handlers = {
-      open: (id: string) => this.post({ type: 'open', id }),
-      copyName: (id: string) => this.post({ type: 'copyName', id }),
-    };
+    const handlers = { open: (id: string) => this.post({ type: 'open', id }) };
     syncList(this.cardList, this.cards, active, (r) => new CardView(r.id, handlers), (card, r) => card.update(r, model));
     this.idle.update(idle, model);
   }

@@ -277,9 +277,9 @@ body {
 .footer {
   grid-area: footer;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  justify-content: flex-end;
+  gap: 8px;
   min-width: 0;
   margin-top: 2px;
   padding-top: 5px;
@@ -294,18 +294,6 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.peer {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.peer-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: var(--vscode-editor-font-family);
 }
 
 .copy {
@@ -331,10 +319,17 @@ body {
   color: var(--vscode-testing-iconPassed);
 }
 
+/* One line: the branch sits at the left edge and gives way first; model · effort and tokens keep the right edge. */
 .branch {
+  margin-right: auto;
   padding: 0 4px;
   border: 1px solid var(--vscode-panel-border);
   border-radius: 4px;
+}
+
+.model,
+.tokens {
+  flex: none;
 }
 
 .tokens {

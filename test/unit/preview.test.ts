@@ -228,8 +228,8 @@ describe('attachPreview', () => {
 
   it('leaves Space on a control inside the card alone', () => {
     show(makeModel([rec('a', { peerName: 'webshop-98' })]));
-    const copy = card('a').querySelector<HTMLElement>('.copy');
-    if (!copy) throw new Error('no copy button');
+    // The card holds no control of its own today; the guard is for any control a card gains.
+    const copy = card('a').appendChild(document.createElement('button'));
     copy.focus();
 
     const space = key(copy, ' ');

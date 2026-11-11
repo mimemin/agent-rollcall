@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampText, formatAge, formatTokens, stripControl } from '../../src/model/format';
+import { clampText, formatAge, formatTokens, shortModel, stripControl } from '../../src/model/format';
 
 describe('stripControl', () => {
   it('removes C0 controls but keeps line feeds and tabs', () => {
@@ -38,6 +38,20 @@ describe('clampText', () => {
 
   it('never starts on the second half of a surrogate pair', () => {
     expect(clampText('x😀yz', 3)).toBe('…yz');
+  });
+});
+
+describe('shortModel', () => {
+  it('drops the vendor prefix and a release date', () => {
+    expect(shortModel('claude-sonnet-4-6')).toBe('sonnet-4-6');
+    expect(shortModel('claude-opus-4-5-20251101')).toBe('opus-4-5');
+    expect(shortModel('claude-opus-4-7[1m]')).toBe('opus-4-7[1m]');
+  });
+
+  it('leaves other ids alone and never returns an empty name', () => {
+    expect(shortModel('gpt-x')).toBe('gpt-x');
+    expect(shortModel('claude-')).toBe('claude-');
+    expect(shortModel('model-20251101x')).toBe('model-20251101x');
   });
 });
 

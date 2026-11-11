@@ -98,8 +98,8 @@ describe('attachReorder', () => {
 
   it('accepts a drop on a control inside a card', () => {
     drag('dragstart', card('c'));
-    const copy = card('a').querySelector('.copy');
-    if (!copy) throw new Error('no copy button');
+    // The card holds no control of its own today; the guard is for any control a card gains.
+    const copy = card('a').appendChild(document.createElement('button'));
     drag('dragover', copy);
     drag('drop', copy);
 
@@ -196,8 +196,8 @@ describe('attachReorder', () => {
     altKey(card('a'), 'ArrowLeft');
     altKey(card('a'), 'ArrowUp');
     altKey(card('a'), 'ArrowRight', false);
-    const copy = card('a').querySelector('.copy');
-    if (!copy) throw new Error('no copy button');
+    // The card holds no control of its own today; the guard is for any control a card gains.
+    const copy = card('a').appendChild(document.createElement('button'));
     altKey(copy, 'ArrowRight');
     card('c').focus();
     altKey(card('c'), 'ArrowRight');

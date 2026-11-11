@@ -104,7 +104,11 @@ Each session is a card with, top to bottom:
 2. Title.
 3. Progress line, only when known exactly (5.6).
 4. Last output, clamped to three lines (5.5).
-5. Footer: peer name with a copy control, branch, model · effort, tokens.
+5. Footer, set off by a hairline, on one line: branch on the left; model ·
+   effort and tokens on the right. The model is shown without its `claude-`
+   prefix and release date. The peer name and its copy control are in the
+   preview only (Owner decision, 2026-11-12: with the peer name the footer
+   read as cluttered, and the name is needed only when messaging a session).
 
 Model, effort and tokens stay **on the card** (Owner decision). If the card
 feels crowded, reduce the meta text one step rather than removing fields.
