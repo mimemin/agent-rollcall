@@ -10,7 +10,9 @@ const at = (path: string): string => join(ROOT, path);
 const read = (path: string): string => readFileSync(at(path), 'utf8');
 
 /** Binary by git's rule of thumb: a NUL byte in the first 8000 bytes. Every other tracked file is scanned as text. */
-const isBinary = (path: string): boolean => readFileSync(at(path)).subarray(0, 8000).includes(0);
+const isBinary = (bytes: Buffer): boolean => bytes.subarray(0, 8000).includes(0);
+/** The tests that read every tracked file get this long: a slow CI runner or a loaded machine takes more than the default. */
+const TREE_WALK_TIMEOUT_MS = 30_000;
 /** Never scanned by the tree walk: generated, installed or local working files. */
 const NOT_SOURCE = new Set(['.git', 'node_modules', 'dist', '.superpowers']);
 
@@ -32,6 +34,17 @@ function walk(dir: string): string[] {
     const path = join(dir, entry.name);
     return entry.isDirectory() ? walk(path) : [relative(ROOT, path).split(sep).join('/')];
   });
+}
+
+let trackedTextCache: { path: string; text: string }[] | undefined;
+
+/** Every tracked text file with its content: read once, on first use, and shared by the tests that scan them all. */
+function trackedText(): { path: string; text: string }[] {
+  trackedTextCache ??= trackedFiles().flatMap((path) => {
+    const bytes = readFileSync(at(path));
+    return isBinary(bytes) ? [] : [{ path, text: bytes.toString('utf8') }];
+  });
+  return trackedTextCache;
 }
 
 // A user folder: `C:\Users\<name>` (also with doubled backslashes as in source strings), `/Users/<name>`, `/home/<name>`.
@@ -125,15 +138,16 @@ describe('repository hygiene', () => {
   });
 
   it('keeps real-looking data and credentials out of every tracked text file', () => {
-    const files = trackedFiles().filter((f) => !isBinary(f));
-    const found = files.flatMap((f) => realLookingData(read(f)).map((hit) => `${f}:${hit}`));
+    const scanned = trackedText();
+    const files = scanned.map(({ path }) => path);
+    const found = scanned.flatMap(({ path, text }) => realLookingData(text).map((hit) => `${path}:${hit}`));
 
     expect(files).toContain('README.md');
     for (const dotOrBare of ['.gitignore', '.vscodeignore', '.gitattributes', 'LICENSE']) expect(files).toContain(dotOrBare);
     expect(files).not.toContain('media/icon.png');
     expect(files).toContain('docs/superpowers/specs/2026-11-11-agent-rollcall-design.md');
     expect(found).toEqual([]);
-  });
+  }, TREE_WALK_TIMEOUT_MS);
 
   it('recognises every raw bidirectional control, and not a zero-width joiner', () => {
     const controls = [0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069, 0x200e, 0x200f, 0x061c];
@@ -143,12 +157,12 @@ describe('repository hygiene', () => {
   });
 
   it('keeps raw bidirectional controls out of every tracked text file', () => {
-    const files = trackedFiles().filter((f) => !isBinary(f));
-    const found = files.flatMap((f) => bidiLines(read(f)).map((line) => `${f}:${line}`));
+    const scanned = trackedText();
+    const found = scanned.flatMap(({ path, text }) => bidiLines(text).map((line) => `${path}:${line}`));
 
-    expect(files).toContain('src/model/format.ts');
+    expect(scanned.map(({ path }) => path)).toContain('src/model/format.ts');
     expect(found).toEqual([]);
-  });
+  }, TREE_WALK_TIMEOUT_MS);
 
   it('documents the privacy promise and the limits', () => {
     const readme = read('README.md');

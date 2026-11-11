@@ -63,11 +63,8 @@ const originalRefresh = TranscriptReader.prototype.refresh;
 /** The path a reader reads; private, so read structurally. */
 const pathOf = (reader: TranscriptReader): string => (reader as unknown as { path: string }).path;
 
-/**
- * Wraps every transcript read. `serial` makes reads run one after another in the order they were
- * started, so which session finishes first depends only on the order the source starts them.
- */
-function instrumentReads(serial = false): {
+/** Wraps every transcript read. */
+function instrumentReads(): {
   paths: string[]; readers: Set<TranscriptReader>; events: string[]; maxInFlight(): number;
 } {
   const paths: string[] = [];
@@ -76,21 +73,73 @@ function instrumentReads(serial = false): {
   const readers = new Set<TranscriptReader>();
   let inFlight = 0;
   let max = 0;
-  let chain: Promise<unknown> = Promise.resolve();
   vi.spyOn(TranscriptReader.prototype, 'refresh').mockImplementation(function (this: TranscriptReader): Promise<TranscriptSummary> {
     const path = pathOf(this);
     paths.push(path);
     events.push(`start:${path}`);
     readers.add(this);
     max = Math.max(max, ++inFlight);
-    const read = serial ? chain.then(() => originalRefresh.call(this)) : originalRefresh.call(this);
-    chain = read.catch(() => undefined);
-    return read.finally(() => {
+    return originalRefresh.call(this).finally(() => {
       inFlight--;
       events.push(`end:${path}`);
     });
   });
   return { paths, readers, events, maxInFlight: () => max };
+}
+
+/** The number `n` of the session whose main transcript `path` is (`id(n)` ends in it). */
+const sessionNumber = (path: string): number => Number(/(\d{12})\.jsonl$/.exec(path)?.[1]);
+
+/**
+ * Holds every main transcript read until the test releases it, so the test alone decides which
+ * read finishes first. `starts` lists the sessions whose read has begun, in order; `untilStarts(k)`
+ * resolves once `k` reads have begun.
+ */
+function gateReads(): { starts: number[]; untilStarts(count: number): Promise<void>; release(n: number): void } {
+  const starts: number[] = [];
+  const gates = new Map<number, { opened: Promise<void>; open(): void }>();
+  let waiters: { count: number; resolve(): void }[] = [];
+  const gate = (n: number): { opened: Promise<void>; open(): void } => {
+    let g = gates.get(n);
+    if (g === undefined) {
+      let open = (): void => undefined;
+      const opened = new Promise<void>((resolve) => { open = resolve; });
+      g = { opened, open };
+      gates.set(n, g);
+    }
+    return g;
+  };
+  vi.spyOn(TranscriptReader.prototype, 'refresh').mockImplementation(function (this: TranscriptReader): Promise<TranscriptSummary> {
+    const n = sessionNumber(pathOf(this));
+    starts.push(n);
+    waiters = waiters.filter((w) => {
+      if (starts.length < w.count) return true;
+      w.resolve();
+      return false;
+    });
+    return gate(n).opened.then(() => originalRefresh.call(this));
+  });
+  // A failed assertion must not leave a pass waiting on a read that is never released.
+  onTestFinished(() => {
+    for (const g of gates.values()) g.open();
+  });
+  return {
+    starts,
+    untilStarts: (count) => (starts.length >= count ? Promise.resolve() : new Promise((resolve) => { waiters.push({ count, resolve }); })),
+    release: (n) => gate(n).open(),
+  };
+}
+
+/** Resolves with the first published records for which `test` holds. */
+function publishedWhere(s: ClaudeCodeSource, test: (records: SessionRecord[]) => boolean): Promise<SessionRecord[]> {
+  return new Promise((resolve) => {
+    const subscription = s.onDidChange(() => {
+      const records = s.getRecords();
+      if (!test(records)) return;
+      subscription.dispose();
+      resolve(records);
+    });
+  });
 }
 
 async function tempCacheFile(): Promise<string> {
@@ -421,20 +470,26 @@ describe('ClaudeCodeSource', () => {
     expect(seenAt).toHaveBeenCalledTimes(2);
   });
 
-  it('publishes waiting sessions before idle ones and marks unread ones as loading', async () => {
-    const s = source(await home([
-      session(1, { status: 'idle', statusUpdatedAt: at(300) }, many(300, endTurn(400))),
-      session(2, { status: 'busy', statusUpdatedAt: at(200) }, many(300, bashTool(at(400)))),
-      session(3, { status: 'waiting', waitingFor: 'input needed', statusUpdatedAt: at(100) }, many(300, bashTool(at(400)))),
-    ]));
-    const reads = instrumentReads(true);
+  /** Idle, busy and waiting, in registry (pid) order: session `n` is record `n - 1`. */
+  const prioritySessions = (): FakeSession[] => [
+    session(1, { status: 'idle', statusUpdatedAt: at(300) }, many(300, endTurn(400))),
+    session(2, { status: 'busy', statusUpdatedAt: at(200) }, many(300, bashTool(at(400)))),
+    session(3, { status: 'waiting', waitingFor: 'input needed', statusUpdatedAt: at(100) }, many(300, bashTool(at(400)))),
+  ];
+  const loadingOf = (records: SessionRecord[]): boolean[] => records.map((r) => r.loading === true);
+
+  it('lists every card at once, loads the idle session after the waiting and busy ones and marks unread ones as loading', async () => {
+    const s = source(await home(prioritySessions()));
+    const reads = instrumentReads();
     const snapshots: SessionRecord[][] = [];
     s.onDidChange(() => snapshots.push(s.getRecords()));
 
     await s.refresh();
 
-    const loadingOf = (records: SessionRecord[]): boolean[] => records.map((r) => r.loading === true);
-    expect(reads.paths.map((p) => p.endsWith(`${id(3)}.jsonl`) ? 3 : p.endsWith(`${id(2)}.jsonl`) ? 2 : 1)).toEqual([3, 2, 1]);
+    // Waiting and busy take the two lanes; the idle read starts only when one of them has finished.
+    expect(reads.paths.map(sessionNumber)).toEqual([3, 2, 1]);
+    expect(reads.events.findIndex((e) => e === `start:${reads.paths[2]}`))
+      .toBeGreaterThan(reads.events.findIndex((e) => e.startsWith('end:')));
     // Every card is listed before any transcript has been read, from the registry alone.
     expect(snapshots[0]).toMatchObject([
       { state: 'idle', loading: true, title: 'webshop-01' },
@@ -442,11 +497,41 @@ describe('ClaudeCodeSource', () => {
       { state: 'waitingForYou', stateDetail: 'input needed', loading: true },
     ]);
     expect(snapshots[0]?.every((r) => r.tokens === undefined)).toBe(true);
+    // Which of the two first reads finishes first is up to the disk; the idle one is never among them.
     const firstLoaded = snapshots.find((records) => records.some((r) => r.loading !== true));
-    expect(loadingOf(firstLoaded ?? [])).toEqual([true, true, false]);
-    expect(firstLoaded?.[2]).toMatchObject({ stateDetail: 'input needed · Bash: npm run test', tokens: { main: { output: 3000 } } });
+    expect(firstLoaded).toHaveLength(3);
+    expect(firstLoaded?.[0]?.loading).toBe(true);
     expect(loadingOf(s.getRecords())).toEqual([false, false, false]);
     expect(s.getRecords().map((r) => r.state)).toEqual(['yourTurn', 'working', 'waitingForYou']);
+    expect(s.getRecords()[2]).toMatchObject({ stateDetail: 'input needed · Bash: npm run test', tokens: { main: { output: 3000 } } });
+  });
+
+  it.each<[string, [number, number]]>([
+    ['the waiting one', [3, 2]],
+    ['the busy one', [2, 3]],
+  ])('publishes each first read as it finishes and holds the idle one back: %s finishes first', async (_name, [firstDone, secondDone]) => {
+    const s = source(await home(prioritySessions()));
+    const reads = gateReads();
+    const loadedNow = (n: number): Promise<SessionRecord[]> =>
+      publishedWhere(s, (records) => records[n - 1]?.loading !== true);
+
+    const pass = s.refresh();
+    await reads.untilStarts(2);
+
+    // Both lanes go to the higher-priority sessions; the idle read waits for one of them to free.
+    expect(reads.starts).toEqual([3, 2]);
+    const first = loadedNow(firstDone);
+    reads.release(firstDone);
+    // Only the released session is loaded; the other is still being read, the idle one not yet.
+    expect(loadingOf(await first)).toEqual([1, 2, 3].map((n) => n !== firstDone));
+    await reads.untilStarts(3);
+    expect(reads.starts).toEqual([3, 2, 1]);
+    const second = loadedNow(secondDone);
+    reads.release(secondDone);
+    expect(loadingOf(await second)).toEqual([true, false, false]);
+    reads.release(1);
+    await pass;
+    expect(loadingOf(s.getRecords())).toEqual([false, false, false]);
   });
 
   it('reads at most two transcripts at a time', async () => {

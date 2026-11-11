@@ -233,7 +233,7 @@ describe('toTooltip', () => {
     expect(text).toContain('[x](command:workbench.action.terminal.new)');
     // A word joiner follows every '<' (see defuseAutolinks); otherwise the text is unchanged.
     expect(text).not.toMatch(/<[a-z]/i);
-    const visible = text.split('⁠').join('');
+    const visible = text.split('\u2060').join('');
     expect(visible).toContain('see `code` and <b>**bold**</b> next line');
     expect(visible).toContain('<img src=x onerror=alert(1)>');
     expect(text).toContain('[y](command:workbench.action.terminal.new "t")');
@@ -251,7 +251,7 @@ describe('toTooltip', () => {
     const text = capture(model).text.join('');
 
     expect(text).not.toMatch(/<[a-z]/i);
-    expect(text.split('⁠').join('')).toContain('Your turn · <https:evil.example> · read <file:/x> or <mailto:x>');
+    expect(text.split('\u2060').join('')).toContain('Your turn · <https:evil.example> · read <file:/x> or <mailto:x>');
   });
 
   it('breaks bare web addresses and mail addresses so they cannot become links', () => {
