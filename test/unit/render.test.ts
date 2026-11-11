@@ -26,6 +26,7 @@ const model = (records: ViewRecord[], over: Partial<ViewModel> = {}): ViewModel 
   strings: getStrings('en'),
   previewDelayMs: 350,
   homeFound: true,
+  loaded: true,
   ...over,
 });
 
@@ -244,6 +245,30 @@ describe('renderApp', () => {
     expect(text(card('a').querySelector('.output')).length).toBeLessThanOrEqual(MAX_CARD_TEXT + 1);
   });
 
+  it('anchors the message text at its end, below the lead line', () => {
+    renderApp(root, model([rec('a', { state: 'waitingForYou', stateDetail: 'input needed', lastOutput: 'Shall I go on?' })]), post);
+    const body = card('a').querySelector<HTMLElement>('.body');
+    const output = body?.querySelector<HTMLElement>(':scope > .output');
+    const inner = output?.querySelector<HTMLElement>(':scope > .output-text');
+    const lead = body?.querySelector<HTMLElement>(':scope > .lead');
+
+    expect(output?.classList.contains('tail')).toBe(true);
+    expect(inner?.textContent).toBe('Shall I go on?');
+    expect(output?.textContent).toBe(inner?.textContent);
+    expect(lead?.textContent).toBe('input needed');
+    expect(output?.contains(lead ?? null)).toBe(false);
+  });
+
+  it('marks a message cut to the card length at its start and keeps its end', () => {
+    const long = 'x'.repeat(5_000) + ' Shall I go on?';
+
+    renderApp(root, model([rec('a', { state: 'yourTurn', lastOutput: long })]), post);
+    const shown = text(card('a').querySelector('.output-text'));
+
+    expect(shown.startsWith('…')).toBe(true);
+    expect(shown.endsWith('Shall I go on?')).toBe(true);
+  });
+
   it('writes no inline style into the markup', () => {
     const progress = { done: 1, total: 3, items: [] };
 
@@ -252,13 +277,52 @@ describe('renderApp', () => {
     expect(root.querySelectorAll('[style]')).toHaveLength(0);
   });
 
-  it('makes every card a focusable button named by state and title', () => {
-    renderApp(root, model([rec('a', { state: 'yourTurn', title: 'webshop checkout' })]), post);
+  it('makes every card a focusable group named by its state and title, with readable content', () => {
+    renderApp(root, model([rec('a', { state: 'yourTurn', title: 'webshop checkout', lastOutput: 'Done.', model: 'claude-x' })]), post);
     const el = card('a');
+    const names = (el.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => text(document.getElementById(id)));
 
-    expect(el.getAttribute('role')).toBe('button');
+    expect(el.getAttribute('role')).toBe('group');
     expect(el.getAttribute('tabindex')).toBe('0');
-    expect(el.getAttribute('aria-label')).toBe('Your turn, webshop checkout');
+    expect(el.hasAttribute('aria-label')).toBe(false);
+    expect(names).toEqual(['Your turn', 'webshop checkout']);
+    // Only the marker and the bar (which repeats the 'done/total' text) are hidden from assistive
+    // technology; the message, footer and tokens are read.
+    expect([...el.querySelectorAll('[aria-hidden="true"]')].map((node) => node.className)).toEqual(['marker', 'progress-bar']);
+  });
+
+  it('gives each card label ids of its own that survive updates and never carry record text', () => {
+    const hostileId = 'claude-code:"><b id=x';
+    renderApp(root, model([rec('a'), rec('b'), { ...rec('h'), id: hostileId }]), post);
+    const labelled = cards().map((c) => c.getAttribute('aria-labelledby') ?? '');
+    const ids = labelled.flatMap((value) => value.split(' '));
+
+    renderApp(root, model([rec('a', { title: 'webshop renamed' }), rec('b'), { ...rec('h'), id: hostileId }]), post);
+
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.every((id) => /^[a-z0-9-]+$/.test(id))).toBe(true);
+    expect(cards().map((c) => c.getAttribute('aria-labelledby'))).toEqual(labelled);
+  });
+
+  it('keeps the copy control a real button inside the group', () => {
+    renderApp(root, model([rec('a', { peerName: 'webshop-98' })]), post);
+    const copy = card('a').querySelector('.copy');
+
+    expect(copy?.tagName).toBe('BUTTON');
+    expect(copy?.getAttribute('type')).toBe('button');
+    expect(copy?.hasAttribute('role')).toBe(false);
+    expect(copy?.getAttribute('aria-label')).toBe('Copy name');
+    expect(copy?.closest('[role="group"]')).toBe(card('a'));
+  });
+
+  it('opens on a click anywhere on the card that is not a control, and leaves Space alone', () => {
+    renderApp(root, model([rec('a', { lastOutput: 'Done.', peerName: 'webshop-98' })]), post);
+
+    card('a').querySelector<HTMLElement>('.output-text')?.click();
+    card('a').querySelector<HTMLElement>('.peer-name')?.click();
+    card('a').dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+
+    expect(posted).toEqual([{ type: 'open', id: 'claude-code:a' }, { type: 'open', id: 'claude-code:a' }]);
   });
 
   it('posts open on click and on Enter', () => {
@@ -301,7 +365,49 @@ describe('renderApp', () => {
     renderApp(root, model([rec('i', { state: 'idle' })]), post);
 
     expect(root.querySelector<HTMLElement>('.empty')?.hidden).toBe(true);
-    expect(text(root.querySelector('.idle-toggle'))).toContain('1 idle sessions');
+    expect(text(root.querySelector('.idle-toggle'))).toContain('1 idle session');
+    expect(text(root.querySelector('.idle-toggle'))).not.toContain('1 idle sessions');
+  });
+
+  it('uses the singular for one subagent', () => {
+    renderApp(root, model([rec('w', { state: 'working', activeSubagents: 1 })]), post);
+
+    expect(text(card('w').querySelector('.chip-label'))).toBe('Working · 1 subagent');
+  });
+
+  it('shows only a quiet loading line until the sessions are first read', () => {
+    renderApp(root, model([rec('a'), rec('i', { state: 'idle' })], { loaded: false }), post);
+    const empty = root.querySelector<HTMLElement>('.empty');
+
+    expect(text(empty)).toBe('Loading…');
+    expect(empty?.classList.contains('quiet')).toBe(true);
+    expect(cards()).toEqual([]);
+    expect(root.querySelector<HTMLElement>('.idle')?.hidden).toBe(true);
+
+    renderApp(root, model([], { loaded: false }), post);
+
+    expect(text(root.querySelector('.empty'))).toBe('Loading…');
+    expect(text(root)).not.toContain('No live sessions.');
+
+    renderApp(root, model([rec('a')]), post);
+
+    expect(root.querySelector<HTMLElement>('.empty')?.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>('.empty')?.classList.contains('quiet')).toBe(false);
+    expect(cards()).toHaveLength(1);
+  });
+
+  it('names an idle row by its title as a focusable group', () => {
+    const ui: UiStateStore = { load: () => ({ idleOpen: true }), save: () => {} };
+    renderApp(root, model([rec('i', { state: 'idle', title: 'webshop cart' })]), post, ui);
+    const row = root.querySelector<HTMLElement>('[data-idle-row]');
+    const names = (row?.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => text(document.getElementById(id)));
+
+    row?.click();
+
+    expect(row?.getAttribute('role')).toBe('group');
+    expect(row?.getAttribute('tabindex')).toBe('0');
+    expect(names).toEqual(['webshop cart']);
+    expect(posted).toEqual([{ type: 'open', id: 'claude-code:i' }]);
   });
 
   it('puts the view mode on the view for the stylesheet', () => {

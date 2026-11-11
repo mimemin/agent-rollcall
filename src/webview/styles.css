@@ -3,7 +3,7 @@
  * restyles live with the theme, high-contrast ones included. Class selectors only.
  * Layout follows the panel through container queries on .app:
  *   wide            auto-filling grid of cards
- *   <= 520px wide   one column, last output clamped to two lines
+ *   <= 520px wide   one column, the last two lines of the output
  *   <= 260px high   one-line rows (auto mode only; .view[data-mode] forces cards or rows)
  */
 
@@ -232,12 +232,22 @@ body {
   font-size: var(--meta-size);
 }
 
-.output {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+/*
+ * The message is anchored at its end: the window shows its last lines, because the end is what tells
+ * "finished" from "asked whether to continue". Overflow at the top of a flex-end column is cut off.
+ * The lead line sits outside this window and always stays in view.
+ */
+.output.tail {
+  --output-lines: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: calc(var(--output-lines) * 1.4em);
   overflow: hidden;
+}
+
+.output-text {
+  flex: none;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
@@ -340,8 +350,10 @@ body {
 }
 
 .view[data-mode="rows"] .lead,
-.view[data-mode="rows"] .output {
+.view[data-mode="rows"] .output,
+.view[data-mode="rows"] .output-text {
   display: inline;
+  max-height: none;
   font-family: inherit;
   font-size: inherit;
   white-space: nowrap;
@@ -421,9 +433,8 @@ body {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .output {
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+  .output.tail {
+    --output-lines: 2;
   }
 }
 
@@ -454,8 +465,10 @@ body {
   }
 
   .view[data-mode="auto"] .lead,
-  .view[data-mode="auto"] .output {
+  .view[data-mode="auto"] .output,
+  .view[data-mode="auto"] .output-text {
     display: inline;
+    max-height: none;
     font-family: inherit;
     font-size: inherit;
     white-space: nowrap;

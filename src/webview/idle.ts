@@ -1,7 +1,7 @@
 // The idle strip: one counted line under the cards that expands to plain rows (title, age).
-import { fill } from '../view/strings';
+import { fillCount } from '../view/strings';
 import { setAge, titleText } from './card';
-import { el, onActivate, setAttr, showText } from './dom';
+import { el, onActivate, showText, uniqueId } from './dom';
 import { syncList } from './keyed';
 import type { ViewModel, ViewRecord } from './protocol';
 
@@ -30,7 +30,9 @@ class IdleRow {
     this.element.dataset.idleRow = '';
     this.element.dataset.id = id;
     this.element.tabIndex = 0;
-    this.element.setAttribute('role', 'button');
+    this.element.setAttribute('role', 'group');
+    this.title.id = uniqueId('idle-title');
+    this.element.setAttribute('aria-labelledby', this.title.id);
     this.element.append(this.title, this.age);
     onActivate(this.element, () => open(this.id));
   }
@@ -39,7 +41,6 @@ class IdleRow {
     const title = titleText(record, model.strings);
     showText(this.title, title);
     setAge(this.age, record.stateSince, model.now, model.locale);
-    setAttr(this.element, 'aria-label', `${model.strings['state.idle']}, ${title}`);
   }
 }
 
@@ -69,7 +70,7 @@ export class IdleStrip {
 
   update(records: ViewRecord[], model: ViewModel): void {
     this.element.hidden = records.length === 0;
-    showText(this.count, fill(model.strings['idle.count'], records.length));
+    showText(this.count, fillCount(model.strings, 'idle.count', records.length));
     syncList(this.list, this.rows, records, (r) => new IdleRow(r.id, this.openSession), (row, r) => row.update(r, model));
   }
 

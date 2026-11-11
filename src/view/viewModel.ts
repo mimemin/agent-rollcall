@@ -17,6 +17,8 @@ export interface ViewModelInputs {
   locale: string;
   now: number;
   homeFound: boolean;
+  /** Whether the source has finished its first read (or there is no Claude home to read). */
+  loaded: boolean;
 }
 
 /** The setting when it is one of the three modes, else 'auto'. */
@@ -45,5 +47,6 @@ export function buildViewModel(inputs: ViewModelInputs): ViewModel {
     strings: getStrings(inputs.locale),
     previewDelayMs: readPreviewDelay(inputs.previewDelayMs),
     homeFound: inputs.homeFound,
+    loaded: inputs.loaded,
   };
 }

@@ -23,6 +23,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const store = new UserStateStore(join(storage, 'state.json'));
   let home = '';
   let homeFound = true;
+  /** Set once the home folder of the current source has been looked for. */
+  let homeChecked = false;
+  /** Set once the current source has finished its first read. */
+  let firstReadDone = false;
   let source: SessionSource | undefined;
   let sourceListener: vscode.Disposable | undefined;
 
@@ -35,6 +39,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       locale: vscode.env.language,
       now: Date.now(),
       homeFound,
+      // No sessions shown as "none" before they were read: only a missing home settles it sooner.
+      loaded: homeChecked && (firstReadDone || !homeFound),
     }),
     onMessage: (message) => handleMessage(message),
   });
@@ -43,7 +49,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const checkHome = async (): Promise<void> => {
     const checked = home;
     const found = await stat(checked).then((s) => s.isDirectory(), () => false);
-    if (checked !== home || found === homeFound) return;
+    if (checked !== home || (homeChecked && found === homeFound)) return;
+    homeChecked = true;
     homeFound = found;
     provider.update();
   };
@@ -66,8 +73,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       cacheFile: join(storage, 'token-cache.json'),
     });
     source = next;
+    homeChecked = false;
+    firstReadDone = false;
     sourceListener = next.onDidChange(onRecords);
-    void next.start();
+    const firstRead = (): void => {
+      if (source !== next) return;
+      firstReadDone = true;
+      provider.update();
+    };
+    void next.start().then(firstRead, firstRead);
     void checkHome();
     provider.update();
   };

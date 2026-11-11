@@ -1,5 +1,13 @@
 // Small DOM helpers for the webview. Text only ever enters the page through `textContent`.
 
+let lastId = 0;
+
+/** An element id unique within this page, made from a counter: never from record text. */
+export function uniqueId(prefix: string): string {
+  lastId += 1;
+  return `${prefix}-${lastId}`;
+}
+
 /** A new element with the given classes. */
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = ''): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);

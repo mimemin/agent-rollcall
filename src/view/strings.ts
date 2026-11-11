@@ -10,7 +10,9 @@ const EN = {
   'state.idle': 'Idle',
   'state.question': 'question',
   'subagents.count': '{0} subagents',
+  'subagents.count.one': '1 subagent',
   'idle.count': '{0} idle sessions',
+  'idle.count.one': '1 idle session',
   'action.open': 'Go to session',
   'action.copyName': 'Copy name',
   'action.markSeen': 'Mark as seen',
@@ -39,7 +41,9 @@ const TR: Strings = {
   'state.idle': 'Boşta',
   'state.question': 'soru',
   'subagents.count': '{0} alt ajan',
+  'subagents.count.one': '1 alt ajan',
   'idle.count': '{0} boşta oturum',
+  'idle.count.one': '1 boşta oturum',
   'action.open': 'Oturuma git',
   'action.copyName': 'Kimliği kopyala',
   'action.markSeen': 'Görüldü işaretle',
@@ -66,4 +70,9 @@ export function fill(template: string, ...values: (string | number)[]): string {
     const value = values[Number(index)];
     return value === undefined ? whole : String(value);
   });
+}
+
+/** The text for `count` things: the `.one` form for exactly 1, the `{0}` form for every other count. */
+export function fillCount(strings: Strings, key: 'subagents.count' | 'idle.count', count: number): string {
+  return count === 1 ? strings[`${key}.one`] : fill(strings[key], count);
 }

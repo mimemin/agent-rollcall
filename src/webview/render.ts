@@ -28,11 +28,13 @@ class AppView {
 
   render(model: ViewModel): void {
     if (this.element.dataset.mode !== model.viewMode) this.element.dataset.mode = model.viewMode;
-    const active = model.records.filter((r) => isCard(r.state));
-    const idle = model.records.filter((r) => !isCard(r.state));
+    // Until the first read, nothing but a quiet loading line: no records is not yet "no sessions".
+    const records = model.loaded ? model.records : [];
+    const active = records.filter((r) => isCard(r.state));
+    const idle = records.filter((r) => !isCard(r.state));
 
-    const none = model.records.length === 0;
-    showText(this.empty, none ? model.strings[model.homeFound ? 'empty.none' : 'empty.noHome'] : undefined);
+    showText(this.empty, emptyText(model));
+    this.empty.classList.toggle('quiet', !model.loaded);
     this.cardList.hidden = active.length === 0;
 
     const handlers = {
@@ -42,6 +44,13 @@ class AppView {
     syncList(this.cardList, this.cards, active, (r) => new CardView(r.id, handlers), (card, r) => card.update(r, model));
     this.idle.update(idle, model);
   }
+}
+
+/** The line shown instead of the sessions, or undefined when there are sessions to show. */
+function emptyText(model: ViewModel): string | undefined {
+  if (!model.loaded) return model.strings['card.loading'];
+  if (model.records.length > 0) return undefined;
+  return model.strings[model.homeFound ? 'empty.none' : 'empty.noHome'];
 }
 
 const apps = new WeakMap<HTMLElement, AppView>();

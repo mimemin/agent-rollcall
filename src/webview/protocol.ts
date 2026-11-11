@@ -19,6 +19,8 @@ export interface ViewModel {
   previewDelayMs: number;
   /** False when the Claude Code folder does not exist: the empty view says so instead of "no sessions". */
   homeFound: boolean;
+  /** False until the sessions have been read once: the view shows a quiet loading line, never a guessed empty state. */
+  loaded: boolean;
 }
 
 export type HostMessage = { type: 'model'; model: ViewModel };

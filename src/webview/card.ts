@@ -1,8 +1,8 @@
 // One session card: built once per record id, then updated in place so focus and hover survive.
 import { clampStart, clampText, formatAge, formatTokens, stripControl } from '../model/format';
 import type { SessionRecord, TokenTotals } from '../model/sessionRecord';
-import { fill, type StringKey, type Strings } from '../view/strings';
-import { el, onActivate, setAttr, showText } from './dom';
+import { fillCount, type StringKey, type Strings } from '../view/strings';
+import { el, onActivate, setAttr, showText, uniqueId } from './dom';
 import type { ViewModel, ViewRecord } from './protocol';
 
 /** Longest last output a card holds; the stylesheet clamps it further to a few lines. */
@@ -31,7 +31,7 @@ export function chipLabel(record: SessionRecord, strings: Strings): string {
   const state = strings[STATE_KEYS[record.state]];
   if (record.state === 'yourTurn' && record.endsWithQuestion) return `${state} · ${strings['state.question']}`;
   if (record.state === 'working' && record.activeSubagents > 0) {
-    return `${state} · ${fill(strings['subagents.count'], record.activeSubagents)}`;
+    return `${state} · ${fillCount(strings, 'subagents.count', record.activeSubagents)}`;
   }
   if (record.state === 'waitingOnSubagents' && record.activeSubagents > 0) return `${state} · ${record.activeSubagents}`;
   return state;
@@ -86,7 +86,9 @@ export class CardView {
   private readonly progressCurrent = el('span', 'progress-current');
   private readonly body = el('div', 'body');
   private readonly lead = el('div', 'lead');
-  private readonly output = el('div', 'output');
+  /** Holds the message text; the stylesheet anchors it at its end so the last lines stay in view. */
+  private readonly output = el('div', 'output tail');
+  private readonly outputText = el('span', 'output-text');
   private readonly footer = el('div', 'footer');
   private readonly peer = el('span', 'peer');
   private readonly peerName = el('span', 'peer-name');
@@ -100,7 +102,12 @@ export class CardView {
     card.dataset.card = '';
     card.dataset.id = id;
     card.tabIndex = 0;
-    card.setAttribute('role', 'button');
+    // A group, not a button: a button's content is presentational, which would hide the message
+    // and the footer from assistive technology and strip the copy control of its role.
+    card.setAttribute('role', 'group');
+    this.label.id = uniqueId('card-state');
+    this.title.id = uniqueId('card-title');
+    card.setAttribute('aria-labelledby', `${this.label.id} ${this.title.id}`);
 
     const chip = el('div', 'chip');
     const marker = el('span', 'marker');
@@ -109,6 +116,7 @@ export class CardView {
 
     this.progressBar.setAttribute('aria-hidden', 'true');
     this.progress.append(this.progressCount, this.progressBar, this.progressCurrent);
+    this.output.append(this.outputText);
     this.body.append(this.lead, this.output);
 
     this.copy.type = 'button';
@@ -134,7 +142,6 @@ export class CardView {
     const title = titleText(record, strings);
     const card = this.element;
     if (card.dataset.state !== record.state) card.dataset.state = record.state;
-    setAttr(card, 'aria-label', `${label}, ${title}`);
 
     showText(this.label, label);
     setAge(this.age, record.stateSince, now, locale);
@@ -163,7 +170,8 @@ export class CardView {
     const output = loading
       ? strings['card.loading']
       : record.lastOutput === undefined ? undefined : clampText(record.lastOutput, MAX_CARD_TEXT).trim();
-    showText(this.output, output);
+    showText(this.outputText, output);
+    this.output.hidden = this.outputText.hidden;
     this.body.hidden = this.lead.hidden && this.output.hidden;
   }
 

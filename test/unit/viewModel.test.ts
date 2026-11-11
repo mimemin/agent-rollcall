@@ -22,6 +22,7 @@ const inputs = (over: Partial<Parameters<typeof buildViewModel>[0]> = {}): Param
   locale: 'en',
   now: 5_000,
   homeFound: true,
+  loaded: true,
   ...over,
 });
 
@@ -61,6 +62,11 @@ describe('buildViewModel', () => {
     expect(model.strings).toEqual(getStrings('tr-TR'));
     expect(model.now).toBe(42);
     expect(model.homeFound).toBe(false);
+  });
+
+  it('says whether the sessions have been read once', () => {
+    expect(buildViewModel(inputs({ loaded: false })).loaded).toBe(false);
+    expect(buildViewModel(inputs({ loaded: true })).loaded).toBe(true);
   });
 
   it('passes the view mode and preview delay settings through, validated', () => {

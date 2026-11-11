@@ -13,6 +13,8 @@ const PINNED: [string, string, string][] = [
   ['state.question', 'question', 'soru'],
   ['subagents.count', '{0} subagents', '{0} alt ajan'],
   ['idle.count', '{0} idle sessions', '{0} boşta oturum'],
+  ['idle.count.one', '1 idle session', '1 boşta oturum'],
+  ['subagents.count.one', '1 subagent', '1 alt ajan'],
   ['action.open', 'Go to session', 'Oturuma git'],
   ['action.copyName', 'Copy name', 'Kimliği kopyala'],
   ['action.markSeen', 'Mark as seen', 'Görüldü işaretle'],
