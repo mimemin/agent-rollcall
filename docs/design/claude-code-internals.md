@@ -60,6 +60,13 @@ reads that token was not traced.
 Files of exited processes can linger, so check that the pid is alive. The
 sibling `<pid>.<hash>.key` files are secrets: never open them.
 
+Agent Rollcall's liveness check is weaker than the official extension's: it
+only asks whether some process holds the pid (`process.kill(pid, 0)`, EPERM
+counted as alive) and does not compare `procStart`. So a lingering file whose
+pid the OS has since given to an unrelated program still shows as live. Telling
+the two apart needs the process start time, which Node gives only through a
+spawned shell, and the extension spawns none; the false positive is accepted.
+
 ## Transcript: `<claudeHome>/projects/<folder-slug>/<sessionId>.jsonl`
 
 - **Folder slug.** Every character of the working folder outside
