@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { deriveState, endsWithQuestion, type StateInputs } from '../../src/model/deriveState';
+import type { SessionState } from '../../src/model/sessionRecord';
+
+const quiet: StateInputs = { turnEnded: false, activeSubagents: 0, subagentsBlocking: false };
+
+describe('deriveState', () => {
+  it.each<[string, StateInputs, SessionState]>([
+    ['1: registry says waiting', { ...quiet, registryStatus: 'waiting' }, 'waitingForYou'],
+    ['1: waiting wins over subagents and an unseen message', { ...quiet, registryStatus: 'waiting', turnEnded: true, activeSubagents: 3, subagentsBlocking: true, lastAssistantAt: 5 }, 'waitingForYou'],
+    ['2: busy, subagents, turn ended', { ...quiet, registryStatus: 'busy', turnEnded: true, activeSubagents: 1 }, 'waitingOnSubagents'],
+    ['2: busy, subagents, subagents blocking', { ...quiet, registryStatus: 'busy', activeSubagents: 1, subagentsBlocking: true }, 'waitingOnSubagents'],
+    ['3: busy, turn ended, no subagents', { ...quiet, registryStatus: 'busy', turnEnded: true }, 'waitingOnBackground'],
+    ['3: busy, turn ended, subagents blocking but none active', { ...quiet, registryStatus: 'busy', turnEnded: true, subagentsBlocking: true }, 'waitingOnBackground'],
+    ['4: busy', { ...quiet, registryStatus: 'busy' }, 'working'],
+    ['4: busy wins over an unseen message', { ...quiet, registryStatus: 'busy', lastAssistantAt: 5 }, 'working'],
+    ['5: idle with active subagents', { ...quiet, registryStatus: 'idle', activeSubagents: 2 }, 'waitingOnSubagents'],
+    ['5: unknown status with active subagents', { ...quiet, activeSubagents: 1, lastAssistantAt: 5 }, 'waitingOnSubagents'],
+    ['6: last message never seen', { ...quiet, registryStatus: 'idle', lastAssistantAt: 100 }, 'yourTurn'],
+    ['6: last message newer than the seen mark', { ...quiet, registryStatus: 'idle', lastAssistantAt: 101, seenAt: 100 }, 'yourTurn'],
+    ['6: unknown status with an unseen message', { ...quiet, lastAssistantAt: 100 }, 'yourTurn'],
+    ['7: no assistant message', { ...quiet, registryStatus: 'idle' }, 'idle'],
+    ['7: last message seen', { ...quiet, registryStatus: 'idle', lastAssistantAt: 100, seenAt: 100 }, 'idle'],
+    ['7: seen mark later than the last message', { ...quiet, registryStatus: 'idle', lastAssistantAt: 100, seenAt: 200 }, 'idle'],
+    ['7: unknown status, nothing else', { ...quiet }, 'idle'],
+    ['7: unrecognised status string', { ...quiet, registryStatus: 'sleeping' as StateInputs['registryStatus'] }, 'idle'],
+  ])('row %s', (_name, inputs, expected) => {
+    expect(deriveState(inputs)).toBe(expected);
+  });
+
+  it('keeps a busy session that works beside its subagents as working', () => {
+    expect(deriveState({ registryStatus: 'busy', turnEnded: false, activeSubagents: 2, subagentsBlocking: false })).toBe('working');
+  });
+
+  it('turns your-turn into idle once seen, and back when a newer message arrives', () => {
+    const base = { registryStatus: 'idle' as const, turnEnded: true, activeSubagents: 0, subagentsBlocking: false };
+    expect(deriveState({ ...base, lastAssistantAt: 100, seenAt: 100 })).toBe('idle');
+    expect(deriveState({ ...base, lastAssistantAt: 101, seenAt: 100 })).toBe('yourTurn');
+  });
+});
+
+describe('endsWithQuestion', () => {
+  it('detects a closing question', () => {
+    expect(endsWithQuestion('Shall I start?')).toBe(true);
+    expect(endsWithQuestion('**Shall I start?**  ')).toBe(true);
+    expect(endsWithQuestion('Done. See `a?b`.')).toBe(false);
+    expect(endsWithQuestion(undefined)).toBe(false);
+  });
+
+  it.each([
+    ['trailing whitespace and line breaks', 'Shall I start?\n\t \r\n'],
+    ['a Turkish question', 'Testleri çalıştırayım mı?'],
+    ['a straight double quote', 'He asked "shall I start?"'],
+    ['a straight single quote', "She said 'ready?'"],
+    ['a typographic double quote', 'He asked “shall I start?”'],
+    ['a typographic single quote', 'She said ‘ready?’'],
+    ['a guillemet', 'Il a dit «prêt ?»'],
+    ['a closing parenthesis', 'Merge it (or wait?)'],
+    ['a closing square bracket', 'Pick one [a or b?]'],
+    ['a closing brace', 'Which {option?}'],
+    ['underscore emphasis', '_Shall I start?_'],
+    ['inline code', 'Run `npm test?`'],
+    ['a stack of closers', '**(“Shall I?”)**_ '],
+  ])('ignores what follows the question mark: %s', (_name, text) => {
+    expect(endsWithQuestion(text)).toBe(true);
+  });
+
+  it.each([
+    ['an empty text', ''],
+    ['whitespace only', '  \n '],
+    ['closers only', '**)"'],
+    ['a full stop', 'Tests pass.'],
+    ['a question mark earlier in the text', 'Why? Because the tests pass.'],
+    ['a question mark followed by text', 'Done?ok'],
+  ])('returns false for %s', (_name, text) => {
+    expect(endsWithQuestion(text)).toBe(false);
+  });
+});
