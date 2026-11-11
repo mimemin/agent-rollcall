@@ -1,13 +1,19 @@
 import { appendFile, mkdir, mkdtemp, rm, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { zeroTokens, type TokenTotals } from '../../src/model/sessionRecord';
 import {
   COLD_RECHECK_MS, SUBAGENT_RECOUNT_MS, SUBAGENT_STALE_MS, SubagentTracker, type CountJob,
 } from '../../src/sources/claude/subagents';
 import { TranscriptReader } from '../../src/sources/claude/transcript';
 import { assistantText, makeClaudeHome, type FakeSession } from '../helpers/claudeHome';
+import { failNext, restoreFs } from '../helpers/failingFs';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  restoreFs();
+});
 
 const SESSION = '00000000-0000-4000-8000-00000000beef';
 /** 2026-11-11T09:00:00Z plus `s` seconds. */
@@ -155,6 +161,8 @@ describe('SubagentTracker', () => {
     ]);
     const tracker = new SubagentTracker(dir);
     const now = Date.now();
+    // Finished and not written for longer than the re-check delay: settled the first time it is seen.
+    await mtimeAgo(join(dir, 'agent-a1.jsonl'), now, COLD_RECHECK_MS + 1000);
     const first = await tracker.refresh(now);
 
     // A directory cannot be read, stat-ed as a file or parsed: any touch would change the answer or throw.
@@ -163,9 +171,85 @@ describe('SubagentTracker', () => {
     await mkdir(join(dir, 'agent-a1.jsonl'));
     await mkdir(join(dir, 'agent-a1.meta.json'));
     const second = await tracker.refresh(now + 1000);
+    const later = await tracker.refresh(now + 2 * COLD_RECHECK_MS + 1000);
 
     expect(first).toMatchObject({ active: 1, total: 2 });
     expect(second).toMatchObject({ active: 1, total: 2, newestWriteAt: first.newestWriteAt });
+    expect(later).toMatchObject({ active: 1, total: 2, newestWriteAt: first.newestWriteAt });
+  });
+
+  it('checks a newly finished subagent once more after 30 seconds and recounts it if it grew', async () => {
+    const dir = await subagentsDir([
+      { id: 'a1', finished: true, background: false, entries: [assistantText('m1', 'Done.', at(1), usage(10, 1))] },
+    ]);
+    const tracker = new SubagentTracker(dir);
+    const now = Date.now();
+    await tracker.refresh(now);
+    await countAll(tracker, now);
+    // The last line lands after the meta said finished.
+    await appendFile(join(dir, 'agent-a1.jsonl'), JSON.stringify(assistantText('m2', 'Really done.', at(2), usage(5, 1))) + '\n');
+
+    await tracker.refresh(now + 1000);
+    const tooSoon = tracker.nextJob(now + 1000);
+    await tracker.refresh(now + COLD_RECHECK_MS);
+    const recount = tracker.nextJob(now + COLD_RECHECK_MS);
+    await countAll(tracker, now + COLD_RECHECK_MS);
+    const counted = tracker.info();
+    await rm(join(dir, 'agent-a1.jsonl'));
+    await mkdir(join(dir, 'agent-a1.jsonl'));
+    const settled = await tracker.refresh(now + 3 * COLD_RECHECK_MS);
+
+    expect(tooSoon).toBeUndefined();
+    expect(recount).toMatchObject({ finished: true, uncounted: false });
+    expect(recount?.tokens).toBeUndefined();
+    expect(counted).toMatchObject({ total: 1, tokens: { input: 15, output: 2 } });
+    expect(settled).toMatchObject({ total: 1, tokens: { input: 15, output: 2 } });
+  });
+
+  it('stats a finished subagent again once its count came up short', async () => {
+    const dir = await subagentsDir([
+      { id: 'a1', finished: true, background: false, entries: [
+        assistantText('m1', 'Reviewing the cart.', at(1), usage(10, 1)),
+        assistantText('m2', 'Done.', at(2), usage(5, 1)),
+      ] },
+    ]);
+    const now = Date.now();
+    await mtimeAgo(join(dir, 'agent-a1.jsonl'), now, COLD_RECHECK_MS + 1000);
+    const tracker = new SubagentTracker(dir);
+    await tracker.refresh(now);
+    const first = tracker.nextJob(now)!;
+    await writeFile(join(dir, 'agent-a1.jsonl'), JSON.stringify(assistantText('m1', 'Done.', at(1), usage(10, 1))) + '\n');
+
+    tracker.setFailed(first, now);
+    await tracker.refresh(now + 1000);
+    await tracker.refresh(now + COLD_RECHECK_MS);
+    const retry = tracker.nextJob(now + COLD_RECHECK_MS);
+
+    expect(retry).toMatchObject({ finished: true, uncounted: true });
+    expect(retry?.size).toBeLessThan(first.size);
+  });
+
+  it('keeps a listed subagent whose stat fails in the total, so no partial sum is reported', async () => {
+    const dir = await subagentsDir([
+      { id: 'a1', finished: false, background: true, entries: [assistantText('m1', 'Scanning.', at(1), usage(10, 1))] },
+      { id: 'a2', finished: false, background: true, entries: [assistantText('m2', 'Reading.', at(2), usage(5, 1))] },
+    ]);
+    const tracker = new SubagentTracker(dir);
+    const now = Date.now();
+    await tracker.refresh(now);
+    await countAll(tracker, now);
+    await writeFile(join(dir, 'agent-a3.jsonl'), JSON.stringify(assistantText('m3', 'Starting.', at(3), usage(1, 1))) + '\n');
+    failNext('stat', 'agent-a1.jsonl', 'agent-a3.jsonl');
+
+    const locked = await tracker.refresh(now + 1000);
+    const lockedJob = tracker.nextJob(now + 1000);
+    const unlocked = await tracker.refresh(now + 2000);
+
+    expect(locked).toMatchObject({ active: 2, total: 3 });
+    expect(locked.tokens).toBeUndefined();
+    expect(lockedJob).toBeUndefined();
+    expect(unlocked).toMatchObject({ active: 3, total: 3 });
+    expect(tracker.nextJob(now + 2000)).toMatchObject({ path: join(dir, 'agent-a3.jsonl'), uncounted: true });
   });
 
   it('re-checks a cold unfinished subagent at most every 30 seconds', async () => {

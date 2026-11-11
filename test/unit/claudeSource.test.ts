@@ -8,6 +8,7 @@ import { TranscriptReader, type TranscriptSummary } from '../../src/sources/clau
 import {
   aiTitle, assistantText, assistantToolUse, makeClaudeHome, toolResult, userPrompt, type FakeSession,
 } from '../helpers/claudeHome';
+import { failNext, restoreFs } from '../helpers/failingFs';
 
 /** 2026-11-11T09:00:00Z plus `s` seconds. */
 const at = (s: number): number => Date.UTC(2026, 10, 11, 9, 0, 0) + s * 1000;
@@ -21,6 +22,7 @@ afterEach(() => {
   for (const s of sources.splice(0)) s.dispose();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  restoreFs();
 });
 
 async function home(sessions: FakeSession[]): Promise<string> {
@@ -65,21 +67,30 @@ const pathOf = (reader: TranscriptReader): string => (reader as unknown as { pat
  * Wraps every transcript read. `serial` makes reads run one after another in the order they were
  * started, so which session finishes first depends only on the order the source starts them.
  */
-function instrumentReads(serial = false): { paths: string[]; readers: Set<TranscriptReader>; maxInFlight(): number } {
+function instrumentReads(serial = false): {
+  paths: string[]; readers: Set<TranscriptReader>; events: string[]; maxInFlight(): number;
+} {
   const paths: string[] = [];
+  /** `start:<path>` and `end:<path>`, in the order they happened. */
+  const events: string[] = [];
   const readers = new Set<TranscriptReader>();
   let inFlight = 0;
   let max = 0;
   let chain: Promise<unknown> = Promise.resolve();
   vi.spyOn(TranscriptReader.prototype, 'refresh').mockImplementation(function (this: TranscriptReader): Promise<TranscriptSummary> {
-    paths.push(pathOf(this));
+    const path = pathOf(this);
+    paths.push(path);
+    events.push(`start:${path}`);
     readers.add(this);
     max = Math.max(max, ++inFlight);
     const read = serial ? chain.then(() => originalRefresh.call(this)) : originalRefresh.call(this);
     chain = read.catch(() => undefined);
-    return read.finally(() => inFlight--);
+    return read.finally(() => {
+      inFlight--;
+      events.push(`end:${path}`);
+    });
   });
-  return { paths, readers, maxInFlight: () => max };
+  return { paths, readers, events, maxInFlight: () => max };
 }
 
 async function tempCacheFile(): Promise<string> {
@@ -496,6 +507,67 @@ describe('ClaudeCodeSource', () => {
     await s.refresh();
 
     expect(s.getRecords()[0]).toMatchObject({ state: 'working', activeSubagents: 1 });
+  });
+
+  it('keeps a card loading until its first read reaches the end', async () => {
+    const claudeHome = await home([session(1, { status: 'idle' }, [aiTitle(id(1), 'Fix the cart total'), endTurn(500)])]);
+    const transcript = join(claudeHome, 'projects', PROJECT, `${id(1)}.jsonl`);
+    const s = source(claudeHome);
+    failNext('open', `${id(1)}.jsonl`);
+
+    await s.refresh();
+    const locked = s.getRecords()[0];
+    await s.refresh();
+    const read = s.getRecords()[0];
+    await appendFile(transcript, JSON.stringify(assistantText('m9', 'Anything else?', at(900))) + '\n', 'utf8');
+    failNext('open', `${id(1)}.jsonl`);
+    await s.refresh();
+    const lockedAgain = s.getRecords()[0];
+
+    expect(locked).toMatchObject({ loading: true, title: 'webshop-01', state: 'idle' });
+    expect(locked?.tokens).toBeUndefined();
+    expect(read?.loading).toBeUndefined();
+    expect(read).toMatchObject({ title: 'Fix the cart total', state: 'yourTurn', tokens: { main: { output: 10 } } });
+    // A later read that fails keeps the last full one and does not turn the marker back on.
+    expect(lockedAgain).toEqual(read);
+  });
+
+  it('counts subagent tokens only after the first pass has read every main transcript', async () => {
+    const finished = (n: number): NonNullable<FakeSession['subagents']> => [
+      { id: `done${n}`, finished: true, background: false, entries: [assistantText(`s${n}`, 'Reviewed.', at(3))] },
+    ];
+    const s = source(await home([1, 2, 3].map((n) => session(n, { status: 'busy', subagents: finished(n) }, many(100, bashTool(at(400)))))));
+    const reads = instrumentReads();
+
+    await s.refresh();
+    await s.whenSettled();
+
+    const isAgent = (event: string): boolean => event.includes('agent-done');
+    const lastMainEnd = reads.events.findLastIndex((e) => e.startsWith('end:') && !isAgent(e));
+    const firstAgentStart = reads.events.findIndex((e) => e.startsWith('start:') && isAgent(e));
+    expect(reads.events.filter(isAgent)).toHaveLength(6);
+    expect(firstAgentStart).toBeGreaterThan(lastMainEnd);
+  });
+
+  it('drops a session on the third registry read in a row without it, not on the second', async () => {
+    const claudeHome = await home([session(1, { status: 'idle' }, [endTurn(2)])]);
+    const registryFile = join(claudeHome, 'sessions', '4101.json');
+    const s = source(claudeHome);
+    const reads = instrumentReads();
+    const missingFor = async (passes: number): Promise<void> => {
+      await rename(registryFile, `${registryFile}.away`);
+      for (let n = 0; n < passes; n++) await s.refresh();
+      await rename(`${registryFile}.away`, registryFile);
+      await s.refresh();
+    };
+    await s.refresh();
+
+    await missingFor(2);
+    const afterTwo = reads.readers.size;
+    await missingFor(3);
+
+    expect(afterTwo).toBe(1);
+    expect(reads.readers.size).toBe(2);
   });
 
   it('keeps a reader across one missing registry read', async () => {

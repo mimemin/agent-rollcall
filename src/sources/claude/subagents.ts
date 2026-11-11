@@ -44,6 +44,27 @@ interface Known {
   count?: { size: number; mtimeMs: number; tokens: TokenTotals; countedAt: number; final: boolean };
   /** When counting it last failed; it is not tried again before `COLD_RECHECK_MS` has passed. */
   failedAt?: number;
+  /** When its meta first said finished. */
+  finishedSeenAt?: number;
+  /** A finished subagent that is never looked at again: its one re-check is done. */
+  settled?: boolean;
+  /** A finished subagent whose count came up short: stat it again at the next scan. */
+  restat?: boolean;
+  /** Listed, but its stat failed before it was ever known: size and time unknown, never counted. */
+  unstated?: boolean;
+}
+
+type StatResult = { size: number; mtimeMs: number } | 'gone' | 'unknown';
+
+/** A transcript's size and time; 'gone' when it no longer exists as a file, 'unknown' on any other failure. */
+async function statOf(path: string): Promise<StatResult> {
+  try {
+    const s = await stat(path);
+    return s.isFile() ? { size: s.size, mtimeMs: s.mtimeMs } : 'gone';
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' || code === 'ENOTDIR' ? 'gone' : 'unknown';
+  }
 }
 
 /** What the meta file says; an absent, unreadable or malformed file says "not finished". */
@@ -98,6 +119,10 @@ export class SubagentTracker {
     let allCounted = true;
     for (const k of this.known.values()) {
       info.total++;
+      if (k.unstated) {
+        allCounted = false;
+        continue;
+      }
       if (info.newestWriteAt === undefined || k.mtimeMs > info.newestWriteAt) info.newestWriteAt = k.mtimeMs;
       if (!k.finished && now - k.mtimeMs <= SUBAGENT_STALE_MS) {
         info.active++;
@@ -112,7 +137,7 @@ export class SubagentTracker {
 
   /**
    * The next transcript to count as of `now`, if any: one never counted, a finished one whose last
-   * count is older than its end, or an unfinished one that changed and was not counted for a while.
+   * count is not of its final size, or an unfinished one that changed and was not counted for a while.
    */
   nextJob(now: number): CountJob | undefined {
     const jobOf = (name: string, k: Known, tokens?: TokenTotals): CountJob => ({
@@ -121,14 +146,15 @@ export class SubagentTracker {
     });
     let recount: CountJob | undefined;
     for (const [name, k] of this.known) {
-      if (k.failedAt !== undefined && now - k.failedAt < COLD_RECHECK_MS) continue;
+      if (k.unstated || (k.failedAt !== undefined && now - k.failedAt < COLD_RECHECK_MS)) continue;
       if (k.count === undefined) return jobOf(name, k);
       if (recount !== undefined) continue;
       const current = k.count.size === k.size && k.count.mtimeMs === k.mtimeMs;
-      if (k.finished && !k.count.final) {
-        // Counted while it ran; if it has not changed since, that count is the final one.
-        recount = jobOf(name, k, current ? k.count.tokens : undefined);
-      } else if (!current && !k.finished && now - k.count.countedAt >= SUBAGENT_RECOUNT_MS) {
+      if (k.finished) {
+        // Counted while it ran and unchanged since: that count is the final one.
+        if (!current) recount = jobOf(name, k);
+        else if (!k.count.final) recount = jobOf(name, k, k.count.tokens);
+      } else if (!current && now - k.count.countedAt >= SUBAGENT_RECOUNT_MS) {
         recount = jobOf(name, k);
       }
     }
@@ -145,10 +171,15 @@ export class SubagentTracker {
     return !sameTokens(before, this.info()?.tokens);
   }
 
-  /** Counting `job` failed; it is tried again after `COLD_RECHECK_MS`. */
+  /**
+   * Counting `job` failed; it is tried again after `COLD_RECHECK_MS`. A finished subagent is stat-ed
+   * again at the next scan, since a short read may mean the file is no longer the size seen once.
+   */
   setFailed(job: CountJob, now: number): void {
     const k = this.known.get(job.name);
-    if (k !== undefined) k.failedAt = now;
+    if (k === undefined) return;
+    k.failedAt = now;
+    if (k.finished) k.restat = true;
   }
 
   private async scan(now: number): Promise<SubagentInfo> {
@@ -163,9 +194,10 @@ export class SubagentTracker {
     const present = new Set<string>();
     for (const { name, isFile } of listed) {
       const k = this.known.get(name);
-      // A finished subagent is never looked at again: being listed is enough.
       if (k?.finished === true) {
-        present.add(name);
+        // Being listed is enough, except for the one re-check after it finished or a re-stat after a short count.
+        const due = k.restat === true || (k.settled !== true && now - (k.finishedSeenAt ?? now) >= COLD_RECHECK_MS);
+        if (!due || await this.restat(name, k, now)) present.add(name);
         continue;
       }
       if (!isFile) continue;
@@ -184,26 +216,47 @@ export class SubagentTracker {
     return this.info() as SubagentInfo;
   }
 
-  /** Reads the meta file, then stats the transcript. False when the transcript is gone. */
+  /**
+   * Reads the meta file, then stats the transcript. False when the transcript is gone. A stat that
+   * fails otherwise keeps what was known (or an unknown placeholder), so the file stays in the
+   * total and no sum without it is reported.
+   */
   private async check(name: string, k: Known | undefined, now: number): Promise<boolean> {
-    // Meta first: a subagent that just finished has written its last line before its meta.
+    // Meta first, so a subagent that just finished is stat-ed after its meta was written.
     const meta = await readMeta(join(this.dir, name.replace(/\.jsonl$/, '.meta.json')));
-    let size: number;
-    let mtimeMs: number;
-    try {
-      const s = await stat(join(this.dir, name));
-      if (!s.isFile()) return false;
-      size = s.size;
-      mtimeMs = s.mtimeMs;
-    } catch {
-      return false; // gone since the listing
+    const s = await statOf(join(this.dir, name));
+    if (s === 'gone') return false;
+    if (s === 'unknown') {
+      if (k === undefined) {
+        this.known.set(name, { finished: false, background: false, size: 0, mtimeMs: 0, checkedAt: -Infinity, unstated: true });
+      }
+      return true;
     }
-    const background = meta.requestShape === 'background';
-    if (k === undefined) {
-      this.known.set(name, { finished: meta.finished, background, size, mtimeMs, checkedAt: now });
-    } else {
-      Object.assign(k, { finished: meta.finished, background, size, mtimeMs, checkedAt: now });
+    const entry: Known = k ?? { finished: false, background: false, size: s.size, mtimeMs: s.mtimeMs, checkedAt: now };
+    if (entry.size !== s.size || entry.mtimeMs !== s.mtimeMs) delete entry.failedAt;
+    Object.assign(entry, { finished: meta.finished, background: meta.requestShape === 'background', ...s, checkedAt: now });
+    delete entry.unstated;
+    if (meta.finished) {
+      entry.finishedSeenAt = now;
+      // Not written for a while: its last line is long written, so there is nothing to re-check.
+      entry.settled = now - s.mtimeMs > COLD_RECHECK_MS;
     }
+    this.known.set(name, entry);
+    return true;
+  }
+
+  /** The one re-stat of a finished subagent. False when the transcript is gone; a failed stat is tried again next scan. */
+  private async restat(name: string, k: Known, now: number): Promise<boolean> {
+    const s = await statOf(join(this.dir, name));
+    if (s === 'gone') return false;
+    if (s === 'unknown') return true;
+    if (k.size !== s.size || k.mtimeMs !== s.mtimeMs) {
+      Object.assign(k, s);
+      delete k.failedAt;
+    }
+    k.checkedAt = now;
+    k.settled = true;
+    delete k.restat;
     return true;
   }
 }

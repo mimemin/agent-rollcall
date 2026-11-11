@@ -97,8 +97,8 @@ export class SubagentTotals {
       const reader = new TranscriptReader(job.path);
       const summary = await reader.refresh();
       if (this.stopped) return;
-      // A read that stopped short of the size the scan saw is no count: it would be a partial sum.
-      if (reader.consumed < job.size) {
+      // A read that failed, or stopped short of the size the scan saw, is no count: it would be a partial sum.
+      if (!reader.atEnd || reader.consumed < job.size) {
         tracker.setFailed(job, this.options.now());
         return;
       }

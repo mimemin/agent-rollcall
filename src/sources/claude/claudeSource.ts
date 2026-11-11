@@ -195,6 +195,8 @@ export class ClaudeCodeSource implements SessionSource {
   private timer?: ReturnType<typeof setInterval>;
   private watcher?: FSWatcher;
   private disposed = false;
+  /** Set when a pass has read every main transcript once; background counting waits for it. */
+  private firstReadsDone = false;
 
   constructor(options: ClaudeSourceOptions) {
     this.home = options.home;
@@ -306,6 +308,9 @@ export class ClaudeCodeSource implements SessionSource {
       const toRead = this.priority.flatMap((id) => this.sessions.get(id) ?? []).filter((s) => s.reader !== undefined);
       await inLanes(toRead, CONCURRENT_READS, (session) => this.load(session, now));
       this.publish();
+      // On a cold start the cards' own reads come first; counting subagents would be a third read.
+      this.firstReadsDone = true;
+      if (!this.disposed) this.totals.kick();
     } catch {
       // Nothing above is expected to throw; refresh() must not reject if it does.
     }
@@ -340,14 +345,18 @@ export class ClaudeCodeSource implements SessionSource {
     }
   }
 
-  /** Reads one session's main transcript and scans its subagents; publishes when the first read is done. */
+  /**
+   * Reads one session's main transcript and scans its subagents; publishes when the first read
+   * that reaches the end is done. A read that stops short keeps the last full summary, or the
+   * loading marker when there is none yet: a partial read is never shown as the session.
+   */
   private async load(session: Session, now: number): Promise<void> {
     const { reader, subagents } = session;
     if (this.disposed || reader === undefined || subagents === undefined) return;
     const first = session.summary === undefined;
     try {
       const [summary] = await Promise.all([reader.refresh(), subagents.refresh(now)]);
-      session.summary = summary;
+      if (reader.atEnd) session.summary = summary;
     } catch {
       // Degrade to the registry record; the next pass looks for the transcript again.
       session.reader = undefined;
@@ -355,8 +364,8 @@ export class ClaudeCodeSource implements SessionSource {
       session.summary = undefined;
     }
     if (this.disposed) return;
-    if (first) this.publish();
-    this.totals.kick();
+    if (first && session.summary !== undefined) this.publish();
+    if (this.firstReadsDone) this.totals.kick();
   }
 
   /** Builds the records from what is known now and tells the listeners when they changed. */

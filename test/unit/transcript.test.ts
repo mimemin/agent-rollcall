@@ -1,9 +1,10 @@
 import { appendFile, mkdtemp, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MAX_LAST_TEXT, TASK_TOOL_NAMES, TranscriptReader } from '../../src/sources/claude/transcript';
 import { aiTitle, assistantText, assistantToolUse, toolResult, userPrompt } from '../helpers/claudeHome';
+import { failNext, restoreFs } from '../helpers/failingFs';
 
 const SESSION = '00000000-0000-4000-8000-00000000abcd';
 /** 2026-11-11T09:00:00Z plus `s` seconds. */
@@ -30,6 +31,11 @@ async function readerFor(entries: object[]): Promise<{ path: string; reader: Tra
   await writeFile(path, jsonl(entries), 'utf8');
   return { path, reader: new TranscriptReader(path) };
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  restoreFs();
+});
 
 describe('TranscriptReader', () => {
   it('counts a response written as several entries once', async () => {
@@ -450,6 +456,26 @@ describe('TranscriptReader', () => {
     const buffers = Object.values(reader).filter((value): value is Buffer => Buffer.isBuffer(value));
     for (const buffer of buffers) expect(buffer.buffer.byteLength).toBeLessThan(64 * 1024);
     expect(reader.consumed).toBeGreaterThan(1024 * 1024);
+  });
+
+  it('reports whether the last read reached the end of the file', async () => {
+    const { path, reader } = await readerFor([aiTitle(SESSION, 'Order form validation')]);
+    const unread = reader.atEnd;
+    failNext('open', `${SESSION}.jsonl`);
+    await reader.refresh();
+    const locked = reader.atEnd;
+
+    const s = await reader.refresh();
+    const done = reader.atEnd;
+    await unlink(path);
+    await reader.refresh();
+
+    expect(unread).toBe(false);
+    expect(locked).toBe(false);
+    expect(s.title).toBe('Order form validation');
+    expect(done).toBe(true);
+    // A transcript that is gone has no end to reach: what it held is unknown now.
+    expect(reader.atEnd).toBe(false);
   });
 
   it('serialises overlapping refreshes so nothing is counted twice', async () => {

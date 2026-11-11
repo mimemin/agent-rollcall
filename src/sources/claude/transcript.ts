@@ -284,12 +284,23 @@ export class TranscriptReader {
   private queue: Promise<unknown> = Promise.resolve();
   /** Which file the bytes so far came from, to notice a transcript replaced by another file. */
   private identity?: FileIdentity;
+  /** Whether the last read reached the size the file had when that read began. */
+  private complete = false;
 
   constructor(private readonly path: string) {}
 
   /** How many bytes of the file have been read so far; less than its size after a failed read. */
   get consumed(): number {
     return this.offset;
+  }
+
+  /**
+   * True when the last `refresh()` read the file to the size it had when that read began. False
+   * before the first read, after a failed open or read, and when the file is gone: the summary
+   * then says nothing about the end of the file.
+   */
+  get atEnd(): boolean {
+    return this.complete;
   }
 
   /** The summary of everything read so far, after reading what was appended. Overlapping calls run one after another. */
@@ -307,6 +318,7 @@ export class TranscriptReader {
   }
 
   private async read(): Promise<TranscriptSummary> {
+    this.complete = false;
     let handle: FileHandle;
     try {
       handle = await open(this.path, 'r');
@@ -328,6 +340,7 @@ export class TranscriptReader {
         this.offset += bytesRead;
         this.consume(buffer.subarray(0, bytesRead));
       }
+      this.complete = this.offset >= size;
     } catch {
       // Read failed part-way: what was consumed stays, the rest is read next time.
     } finally {
