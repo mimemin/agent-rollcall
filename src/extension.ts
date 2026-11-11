@@ -8,7 +8,7 @@ import type { SessionSource } from './sources/sessionSource';
 import { ClaudeCodeSource } from './sources/claude/claudeSource';
 import { resolveClaudeHome } from './sources/claude/paths';
 import { UserStateStore } from './state/userState';
-import { checkCanOpen, OFFICIAL_EXTENSION_ID, openSession } from './view/openSession';
+import { checkCanOpen, OFFICIAL_EXTENSION_ID, openableRecords, openRecord } from './view/openSession';
 import { SessionsViewProvider } from './view/sessionsViewProvider';
 import { buildStatus, OPEN_PANEL_COMMAND, toTooltip } from './view/statusBar';
 import { getStrings } from './view/strings';
@@ -43,7 +43,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   let homeFound = true;
   /** Set once the home folder of the current source has been looked for. */
   let homeChecked = false;
-  /** Set once the current source has finished its first read. */
+  /** Set once the current source has published records, or finished its first read with none. */
   let firstReadDone = false;
   let source: SessionSource | undefined;
   let sourceListener: vscode.Disposable | undefined;
@@ -111,6 +111,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   };
 
   const onRecords = (): void => {
+    // The first records are drawn as they arrive (cards still loading say so), not after the whole first pass.
+    firstReadDone = true;
     const liveIds = source?.getRecords().map((r) => r.id) ?? [];
     // An empty read forgets nothing: a registry that cannot be read must not cost the remembered order.
     if (liveIds.length > 0) void store.prune(liveIds);
@@ -131,6 +133,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     homeChecked = false;
     firstReadDone = false;
     sourceListener = next.onDidChange(onRecords);
+    // With no session at all nothing is published: the end of the first read settles the empty state.
     const firstRead = (): void => {
       if (source !== next) return;
       firstReadDone = true;
@@ -160,19 +163,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const findRecord = (id: string): SessionRecord | undefined => source?.getRecords().find((r) => r.id === id);
 
   /** Marks the session seen, then opens it when this window can, or says why it cannot. Never starts a process. */
-  function openRecord(record: SessionRecord): void {
-    void store.markSeen(record.id, Date.now());
-    const check = checkCanOpen(record, workspaceFolderPaths(), officialInstalled(), process.platform);
-    if (!check.canOpen) {
-      void vscode.window.showInformationMessage(getStrings(vscode.env.language)[`open.${check.reason}`]);
-      return;
-    }
-    void openSession(
-      record.sessionId,
-      (command, ...args) => vscode.commands.executeCommand(command, ...args),
-      (uri) => vscode.env.openExternal(vscode.Uri.parse(uri, true)),
-      vscode.env.uriScheme,
-    ).catch(() => undefined);
+  function open(record: SessionRecord): void {
+    void openRecord(record, {
+      markSeen: (id) => void store.markSeen(id, Date.now()),
+      check: (r) => checkCanOpen(r, workspaceFolderPaths(), officialInstalled(), process.platform),
+      exec: (command, ...args) => vscode.commands.executeCommand(command, ...args),
+      openUri: (uri) => vscode.env.openExternal(vscode.Uri.parse(uri, true)),
+      scheme: vscode.env.uriScheme,
+      strings: getStrings(vscode.env.language),
+      inform: (message) => void vscode.window.showInformationMessage(message),
+      // The message names the session; nothing of it goes into a log.
+      warn: (message) => void vscode.window.showWarningMessage(message),
+    });
   }
 
   /** Stores the new card order: every displayed record keeps its slot, the cards' slots take the new order. */
@@ -187,17 +189,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       case 'ready':
         void checkHome();
         return;
-      case 'setViewMode':
-        void writeViewMode(message.mode);
-        return;
       case 'copyName': {
-        const name = findRecord(message.id)?.peerName;
-        if (name !== undefined) void vscode.env.clipboard.writeText(name);
+        // One line: a name with line breaks or tabs pasted into a terminal would run as several commands.
+        const name = findRecord(message.id)?.peerName?.replace(/\s+/g, ' ').trim();
+        if (name !== undefined && name !== '') void vscode.env.clipboard.writeText(name);
         return;
       }
       case 'open': {
         const record = findRecord(message.id);
-        if (record !== undefined) openRecord(record);
+        if (record !== undefined) open(record);
         return;
       }
       case 'markSeen': {
@@ -215,7 +215,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const tabWatcher = createTabSeenWatcher<vscode.Tab>({
     activeTab: () => vscode.window.tabGroups.activeTabGroup.activeTab,
     describe: describeTab,
-    records: () => source?.getRecords() ?? [],
+    // Only sessions this window can open have a tab here; another folder's session must not block or take the mark.
+    records: () => openableRecords(source?.getRecords() ?? [], workspaceFolderPaths(), officialInstalled(), process.platform),
     markSeen: (id) => void store.markSeen(id, Date.now()),
   });
 

@@ -15,11 +15,13 @@ const EN = {
   'idle.count.one': '1 idle session',
   'action.open': 'Go to session',
   'action.copyName': 'Copy name',
+  'action.copied': 'Copied',
   'action.markSeen': 'Mark as seen',
   'field.unknown': 'unknown',
   'empty.none': 'No live sessions.',
   'empty.noHome': 'Claude Code data was not found on this machine.',
   'summary.needsYou': '{0} need you',
+  'summary.needsYou.one': '1 needs you',
   'card.loading': 'Loading…',
   'tokens.partial': 'Subagents not counted yet',
   'viewMode.auto': 'Auto',
@@ -29,6 +31,7 @@ const EN = {
   'open.notVsCodeSession': 'This session runs outside VS Code, so it cannot be opened from here.',
   'open.otherWindow': 'This session belongs to another VS Code window.',
   'open.extensionMissing': 'The Claude Code extension is not installed in this window.',
+  'open.failed': 'Could not open the session "{0}".',
   'field.state': 'State',
   'field.name': 'Name',
   'field.location': 'Location',
@@ -68,11 +71,13 @@ const TR: Strings = {
   'idle.count.one': '1 boşta oturum',
   'action.open': 'Oturuma git',
   'action.copyName': 'Kimliği kopyala',
+  'action.copied': 'Kopyalandı',
   'action.markSeen': 'Görüldü işaretle',
   'field.unknown': 'bilinmiyor',
   'empty.none': 'Açık oturum yok.',
   'empty.noHome': 'Bu makinede Claude Code verisi bulunamadı.',
   'summary.needsYou': '{0} oturum sizi bekliyor',
+  'summary.needsYou.one': '1 oturum sizi bekliyor',
   'card.loading': 'Yükleniyor…',
   'tokens.partial': 'Alt ajanlar henüz sayılmadı',
   'viewMode.auto': 'Otomatik',
@@ -82,6 +87,7 @@ const TR: Strings = {
   'open.notVsCodeSession': 'Bu oturum VS Code dışında çalışıyor; buradan açılamaz.',
   'open.otherWindow': 'Bu oturum başka bir VS Code penceresine ait.',
   'open.extensionMissing': 'Claude Code eklentisi bu pencerede kurulu değil.',
+  'open.failed': '"{0}" oturumu açılamadı.',
   'field.state': 'Durum',
   'field.name': 'Kimlik',
   'field.location': 'Çalışma yeri',
@@ -117,6 +123,6 @@ export function fill(template: string, ...values: (string | number)[]): string {
 }
 
 /** The text for `count` things: the `.one` form for exactly 1, the `{0}` form for every other count. */
-export function fillCount(strings: Strings, key: 'subagents.count' | 'idle.count', count: number): string {
+export function fillCount(strings: Strings, key: 'subagents.count' | 'idle.count' | 'summary.needsYou', count: number): string {
   return count === 1 ? strings[`${key}.one`] : fill(strings[key], count);
 }

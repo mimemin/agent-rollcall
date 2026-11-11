@@ -44,3 +44,47 @@ export function onActivate(element: HTMLElement, activate: () => void): void {
     activate();
   });
 }
+
+/** How long a copy button says "Copied" after a click. */
+export const COPIED_MS = 1500;
+
+/**
+ * The label of a copy button, which reads "Copied" for `COPIED_MS` after `acknowledge()` and carries
+ * the `copied` class meanwhile. An icon button shows the label as its accessible name and title; a
+ * text button (`asText`) as its text. A redraw that sets the labels again keeps the acknowledgement.
+ */
+export class CopyLabel {
+  private label = '';
+  private copied = '';
+  private timer?: ReturnType<typeof setTimeout>;
+
+  constructor(private readonly button: HTMLElement, private readonly asText = false) {}
+
+  set(label: string, copied: string): void {
+    this.label = label;
+    this.copied = copied;
+    this.apply();
+  }
+
+  acknowledge(): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.apply();
+    }, COPIED_MS);
+    this.apply();
+  }
+
+  private apply(): void {
+    const copied = this.timer !== undefined;
+    const text = copied ? this.copied : this.label;
+    if (this.asText) {
+      // Not `showText`: whether the button is shown is the caller's call.
+      if (this.button.textContent !== text) this.button.textContent = text;
+    } else {
+      setAttr(this.button, 'aria-label', text);
+      setAttr(this.button, 'title', text);
+    }
+    this.button.classList.toggle('copied', copied);
+  }
+}

@@ -9,7 +9,6 @@ describe('parseWebviewMessage', () => {
       { type: 'markSeen', id: 'claude-code:a' },
       { type: 'copyName', id: 'claude-code:a' },
       { type: 'reorder', ids: ['claude-code:a', 'claude-code:b'] },
-      { type: 'setViewMode', mode: 'rows' },
     ];
 
     for (const message of messages) expect(parseWebviewMessage(message)).toEqual(message);
@@ -29,6 +28,8 @@ describe('parseWebviewMessage', () => {
       { type: 'copyName', id: 'x'.repeat(1_000) },
       { type: 'reorder', ids: 'claude-code:a' },
       { type: 'reorder', ids: ['claude-code:a', 7] },
+      // The layout is chosen by the command and the setting only; the webview has no such control.
+      { type: 'setViewMode', mode: 'rows' },
       { type: 'setViewMode', mode: 'grid' },
     ];
 

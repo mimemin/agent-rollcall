@@ -322,6 +322,12 @@ body {
   color: var(--vscode-foreground);
 }
 
+/* A copy control that just copied: its label reads "Copied" for a moment (`CopyLabel`). */
+.copy.copied,
+.preview-action.copied {
+  color: var(--vscode-testing-iconPassed);
+}
+
 .branch {
   padding: 0 4px;
   border: 1px solid var(--vscode-panel-border);

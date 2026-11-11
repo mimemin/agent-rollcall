@@ -1,0 +1,113 @@
+// A minimal stand-in for the `vscode` module: only what `src/extension.ts` and the view provider touch.
+// Everything the extension does to the editor is recorded in `mock`, so a test can read it back.
+// Use with `vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode)`.
+
+type Listener = (...args: unknown[]) => unknown;
+
+const disposable = (): { dispose(): void } => ({ dispose: () => undefined });
+const event = (): ((listener: Listener) => { dispose(): void }) => () => disposable();
+
+/** What the extension did, and the settings it reads. Reset with `resetMock()`. */
+export const mock = {
+  settings: {} as Record<string, unknown>,
+  commands: new Map<string, Listener>(),
+  executed: [] as { command: string; args: unknown[] }[],
+  providers: new Map<string, { resolveWebviewView(view: unknown): void }>(),
+  clipboard: [] as string[],
+  infos: [] as string[],
+  warnings: [] as string[],
+};
+
+export function resetMock(settings: Record<string, unknown> = {}): void {
+  mock.settings = settings;
+  mock.commands.clear();
+  mock.executed = [];
+  mock.providers.clear();
+  mock.clipboard = [];
+  mock.infos = [];
+  mock.warnings = [];
+}
+
+class Uri {
+  private constructor(readonly scheme: string, readonly fsPath: string) {}
+  static file(path: string): Uri { return new Uri('file', path); }
+  static parse(value: string): Uri { return new Uri(value.split(':')[0] ?? '', value); }
+  static joinPath(base: Uri, ...parts: string[]): Uri { return new Uri(base.scheme, [base.fsPath, ...parts].join('/')); }
+  toString(): string { return `${this.scheme}:${this.fsPath}`; }
+}
+
+class MarkdownString {
+  value = '';
+  isTrusted: unknown;
+  supportHtml = false;
+  constructor(value = '') { this.value = value; }
+  appendText(text: string): this { this.value += text; return this; }
+  appendMarkdown(text: string): this { this.value += text; return this; }
+}
+
+/** A webview view as VS Code would hand it to the provider; `posted` holds every message sent to the page. */
+export function fakeWebviewView(): {
+  view: unknown; posted: unknown[]; send(message: unknown): void;
+} {
+  const posted: unknown[] = [];
+  let receive: Listener | undefined;
+  const view = {
+    visible: true,
+    badge: undefined as unknown,
+    webview: {
+      options: {}, html: '', cspSource: 'vscode-resource:',
+      asWebviewUri: (uri: Uri) => uri,
+      postMessage: (message: unknown) => { posted.push(message); return Promise.resolve(true); },
+      onDidReceiveMessage: (listener: Listener) => { receive = listener; return disposable(); },
+    },
+    onDidDispose: () => disposable(),
+  };
+  return { view, posted, send: (message) => receive?.(message) };
+}
+
+export const vscode = {
+  Uri,
+  MarkdownString,
+  ThemeColor: class { constructor(readonly id: string) {} },
+  TabInputWebview: class { constructor(readonly viewType: string) {} },
+  StatusBarAlignment: { Left: 1, Right: 2 },
+  ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
+  env: {
+    language: 'en',
+    uriScheme: 'vscode',
+    clipboard: { writeText: (text: string) => { mock.clipboard.push(text); return Promise.resolve(); } },
+    openExternal: () => Promise.resolve(true),
+  },
+  workspace: {
+    workspaceFolders: undefined,
+    getConfiguration: (section: string) => ({
+      get: (key: string) => mock.settings[`${section}.${key}`],
+      inspect: () => undefined,
+      update: (key: string, value: unknown) => { mock.settings[`${section}.${key}`] = value; return Promise.resolve(); },
+    }),
+    onDidChangeConfiguration: event(),
+    onDidChangeWorkspaceFolders: event(),
+  },
+  extensions: { getExtension: () => undefined, onDidChange: event() },
+  window: {
+    createStatusBarItem: () => ({ show: () => undefined, dispose: () => undefined }),
+    registerWebviewViewProvider: (id: string, provider: { resolveWebviewView(view: unknown): void }) => {
+      mock.providers.set(id, provider);
+      return disposable();
+    },
+    showInformationMessage: (message: string) => { mock.infos.push(message); return Promise.resolve(undefined); },
+    showWarningMessage: (message: string) => { mock.warnings.push(message); return Promise.resolve(undefined); },
+    showQuickPick: () => Promise.resolve(undefined),
+    tabGroups: { activeTabGroup: { activeTab: undefined }, onDidChangeTabs: event(), onDidChangeTabGroups: event() },
+  },
+  commands: {
+    registerCommand: (command: string, callback: Listener) => {
+      mock.commands.set(command, callback);
+      return { dispose: () => mock.commands.delete(command) };
+    },
+    executeCommand: (command: string, ...args: unknown[]) => {
+      mock.executed.push({ command, args });
+      return Promise.resolve(undefined);
+    },
+  },
+};

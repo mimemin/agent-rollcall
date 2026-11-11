@@ -7,7 +7,7 @@ import { isCard } from '../model/order';
 import type { Progress, SessionRecord, TokenTotals } from '../model/sessionRecord';
 import type { StringKey, Strings } from '../view/strings';
 import { chipLabel, line, setAge, titleText, tokenFigure } from './card';
-import { el, setAttr, showText, uniqueId } from './dom';
+import { CopyLabel, el, setAttr, showText, uniqueId } from './dom';
 import type { ViewModel, ViewRecord, WebviewMessage } from './protocol';
 
 /** Longest last output the preview holds; it scrolls inside the preview. */
@@ -78,6 +78,7 @@ class PreviewView {
   private readonly stateAge = el('span', 'age');
   private readonly peer = el('span', 'preview-peer');
   private readonly peerCopy = el('button', 'copy');
+  private readonly peerCopyLabel = new CopyLabel(this.peerCopy);
   private readonly branch = el('span');
   private readonly locationSep = el('span');
   private readonly cwd = el('span', 'preview-path');
@@ -97,6 +98,7 @@ class PreviewView {
   private readonly output = el('div', 'preview-output');
   private readonly openButton = el('button', 'preview-action');
   private readonly copyButton = el('button', 'preview-action');
+  private readonly copyButtonLabel = new CopyLabel(this.copyButton, true);
   private readonly seenButton = el('button', 'preview-action');
 
   constructor(handlers: PreviewHandlers) {
@@ -117,7 +119,10 @@ class PreviewView {
     const name = el('dd');
     this.peerCopy.type = 'button';
     this.peerCopy.textContent = '⧉';
-    this.peerCopy.addEventListener('click', () => handlers.copyName(this.id));
+    this.peerCopy.addEventListener('click', () => {
+      handlers.copyName(this.id);
+      this.peerCopyLabel.acknowledge();
+    });
     name.append(this.peer, this.peerCopy);
     this.cwd.dataset.field = 'cwd';
     this.location.append(this.branch, this.locationSep, this.cwd);
@@ -155,7 +160,10 @@ class PreviewView {
     const footer = el('div', 'preview-footer');
     for (const button of [this.openButton, this.copyButton, this.seenButton]) button.type = 'button';
     this.openButton.addEventListener('click', () => handlers.open(this.id));
-    this.copyButton.addEventListener('click', () => handlers.copyName(this.id));
+    this.copyButton.addEventListener('click', () => {
+      handlers.copyName(this.id);
+      this.copyButtonLabel.acknowledge();
+    });
     this.seenButton.addEventListener('click', () => handlers.markSeen(this.id));
     footer.append(this.openButton, this.copyButton, this.seenButton);
 
@@ -181,8 +189,7 @@ class PreviewView {
     showText(this.peer, peer ?? unknown);
     this.peer.classList.toggle('unknown', peer === undefined);
     this.peerCopy.hidden = peer === undefined;
-    setAttr(this.peerCopy, 'aria-label', strings['action.copyName']);
-    setAttr(this.peerCopy, 'title', strings['action.copyName']);
+    this.peerCopyLabel.set(strings['action.copyName'], strings['action.copied']);
 
     const branch = line(record.branch);
     const cwd = line(record.cwd);
@@ -206,7 +213,7 @@ class PreviewView {
 
     showText(this.openButton, strings['action.open']);
     setAttr(this.openButton, 'title', record.canOpen ? undefined : record.cannotOpenReason);
-    showText(this.copyButton, strings['action.copyName']);
+    this.copyButtonLabel.set(strings['action.copyName'], strings['action.copied']);
     this.copyButton.hidden = peer === undefined;
     showText(this.seenButton, strings['action.markSeen']);
   }

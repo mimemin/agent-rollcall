@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { checkCanOpen, OFFICIAL_EXTENSION_ID, OPEN_COMMAND, openSession, sessionUri } from '../../src/view/openSession';
+import type { SessionRecord } from '../../src/model/sessionRecord';
+import {
+  checkCanOpen, OFFICIAL_EXTENSION_ID, OPEN_COMMAND, openableRecords, openRecord, openSession, sessionUri, type OpenRecordEffects,
+} from '../../src/view/openSession';
+import { getStrings } from '../../src/view/strings';
+import { createTabSeenWatcher } from '../../src/view/tabSeen';
 
 const SESSION = '0b6f7c1e-3d2a-4f5b-9c8d-1a2b3c4d5e6f';
 
@@ -104,5 +109,132 @@ describe('openSession', () => {
   it('builds the fallback URI with the id encoded and nothing else', () => {
     expect(sessionUri(SESSION)).toBe(`vscode://anthropic.claude-code/open?session=${SESSION}`);
     expect(sessionUri(SESSION, 'vscode-insiders')).toBe(`vscode-insiders://anthropic.claude-code/open?session=${SESSION}`);
+  });
+});
+
+const record = (fields: Partial<SessionRecord> = {}): SessionRecord => ({
+  id: `claude-code:${SESSION}`, source: 'claude-code', sessionId: SESSION, state: 'yourTurn', endsWithQuestion: false,
+  title: 'Fix the cart total', activeSubagents: 0, entrypoint: 'claude-vscode', cwd: 'C:\work\webshop', ...fields,
+});
+
+/** Every effect `openRecord` takes, as spies; `exec` and `openUri` succeed unless replaced. */
+function effects(overrides: Partial<OpenRecordEffects> = {}): OpenRecordEffects & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    markSeen: vi.fn((id: string) => { calls.push(`markSeen:${id}`); }),
+    check: vi.fn(() => ({ canOpen: true }) as const),
+    exec: vi.fn(() => { calls.push('exec'); return Promise.resolve(undefined); }),
+    openUri: vi.fn(() => { calls.push('openUri'); return Promise.resolve(true); }),
+    scheme: 'vscode',
+    strings: getStrings('en'),
+    inform: vi.fn((message: string) => { calls.push(`inform:${message}`); }),
+    warn: vi.fn((message: string) => { calls.push(`warn:${message}`); }),
+    ...overrides,
+  };
+}
+
+describe('openRecord', () => {
+  it('marks the session seen, then opens it through the official command', async () => {
+    const fx = effects();
+
+    await openRecord(record(), fx);
+
+    expect(fx.calls).toEqual([`markSeen:claude-code:${SESSION}`, 'exec']);
+    expect(fx.exec).toHaveBeenCalledWith(OPEN_COMMAND, SESSION);
+  });
+
+  it('marks the session seen even when it cannot be opened here, says why, and never runs the command', async () => {
+    const fx = effects({ check: vi.fn(() => ({ canOpen: false, reason: 'otherWindow' }) as const) });
+
+    await openRecord(record(), fx);
+
+    expect(fx.calls).toEqual([`markSeen:claude-code:${SESSION}`, `inform:${getStrings('en')['open.otherWindow']}`]);
+    expect(fx.exec).not.toHaveBeenCalled();
+    expect(fx.openUri).not.toHaveBeenCalled();
+    expect(fx.warn).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Partial<OpenRecordEffects>]>([
+    ['the fallback URI returns false', { exec: () => Promise.reject(new Error('missing')), openUri: () => Promise.resolve(false) }],
+    ['the fallback URI fails', { exec: () => Promise.reject(new Error('missing')), openUri: () => Promise.reject(new Error('no handler')) }],
+  ])('reports a failed jump once, naming the session, when %s', async (_name, overrides) => {
+    const fx = effects(overrides);
+
+    await openRecord(record(), fx);
+
+    expect(fx.warn).toHaveBeenCalledTimes(1);
+    expect(fx.warn).toHaveBeenCalledWith('Could not open the session "Fix the cart total".');
+    expect(fx.inform).not.toHaveBeenCalled();
+  });
+
+  it('reports nothing when the command succeeds or the fallback opens', async () => {
+    const viaCommand = effects();
+    const viaUri = effects({ exec: () => Promise.reject(new Error('missing')) });
+
+    await openRecord(record(), viaCommand);
+    await openRecord(record(), viaUri);
+
+    expect(viaCommand.warn).not.toHaveBeenCalled();
+    expect(viaUri.warn).not.toHaveBeenCalled();
+  });
+
+  it('names the session in Turkish and on one line, with a link pattern defused', async () => {
+    const fx = effects({
+      exec: () => Promise.reject(new Error('missing')), openUri: () => Promise.resolve(false), strings: getStrings('tr'),
+    });
+
+    await openRecord(record({ title: 'Fix\n the [cart](command:x)\u0007 total' }), fx);
+
+    expect(fx.warn).toHaveBeenCalledWith('"Fix the [cart] (command:x) total" oturumu açılamadı.');
+  });
+});
+
+describe('openableRecords', () => {
+  const here = record({ id: 'claude-code:a', title: 'webshop docs', cwd: 'C:\work\webshop' });
+  const elsewhere = record({ id: 'claude-code:b', title: 'webshop docs', cwd: 'C:\work\admin' });
+  const tab = { label: 'webshop docs', viewType: 'claudeVSCodePanel', group: 1 };
+
+  const watch = (records: SessionRecord[]): { markSeen: ReturnType<typeof vi.fn>; activate(): void } => {
+    let active: typeof tab | undefined;
+    const markSeen = vi.fn();
+    const w = createTabSeenWatcher({
+      activeTab: () => active,
+      describe: (t: typeof tab) => t,
+      records: () => openableRecords(records, ['C:\work\webshop'], true, 'win32'),
+      markSeen,
+    });
+    return { markSeen, activate: () => { active = tab; w.check(); } };
+  };
+
+  it('keeps only the records this window can open', () => {
+    expect(openableRecords([here, elsewhere, record({ id: 'claude-code:c', entrypoint: 'cli' })], ['C:\work\webshop'], true, 'win32'))
+      .toEqual([here]);
+    expect(openableRecords([here], ['C:\work\webshop'], false, 'win32')).toEqual([]);
+  });
+
+  it('lets a same-titled session in another folder neither block the tab mark nor receive it', () => {
+    const both = watch([here, elsewhere]);
+    const onlyElsewhere = watch([elsewhere]);
+
+    both.activate();
+    onlyElsewhere.activate();
+
+    expect(both.markSeen).toHaveBeenCalledTimes(1);
+    expect(both.markSeen).toHaveBeenCalledWith('claude-code:a');
+    expect(onlyElsewhere.markSeen).not.toHaveBeenCalled();
+  });
+});
+
+describe('openSession result', () => {
+  it('says whether the session was opened', async () => {
+    const ok = (): Promise<unknown> => Promise.resolve(undefined);
+    const missing = (): Promise<unknown> => Promise.reject(new Error('missing'));
+
+    expect(await openSession(SESSION, ok, () => Promise.resolve(false))).toBe(true);
+    expect(await openSession(SESSION, missing, () => Promise.resolve(true))).toBe(true);
+    expect(await openSession(SESSION, missing, () => Promise.resolve(false))).toBe(false);
+    expect(await openSession(SESSION, missing, () => Promise.reject(new Error('no handler')))).toBe(false);
+    expect(await openSession('../x', ok, () => Promise.resolve(true))).toBe(false);
   });
 });

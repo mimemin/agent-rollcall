@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { parseWebviewMessage, type HostMessage, type ViewModel, type WebviewMessage } from '../webview/protocol';
-import { fill } from './strings';
+import { fillCount } from './strings';
 import { needsYouCount } from './viewModel';
 
 /** What the view needs from the extension: the current model, and somewhere to send the webview's messages. */
@@ -48,7 +48,7 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider, vscode.
     // A webview view's badge can only be set once VS Code has resolved the view, that is once the user
     // has opened the panel in this window. Until then the status bar item is the signal; the view is
     // never opened to make the badge appear.
-    view.badge = waiting > 0 ? { value: waiting, tooltip: fill(model.strings['summary.needsYou'], waiting) } : undefined;
+    view.badge = waiting > 0 ? { value: waiting, tooltip: fillCount(model.strings, 'summary.needsYou', waiting) } : undefined;
     // A hidden view has no page (retainContextWhenHidden is off); it asks again with `ready` when shown.
     if (!view.visible) return;
     const message: HostMessage = { type: 'model', model };

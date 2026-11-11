@@ -5,7 +5,9 @@
 // it a second time (docs/design/claude-code-internals.md, "When the jump must not be attempted").
 // So the jump is only ever attempted for a record that passes `checkCanOpen`.
 import { posix, win32 } from 'node:path';
+import { clampStart, stripControl } from '../model/format';
 import type { SessionRecord } from '../model/sessionRecord';
+import { fill, type Strings } from './strings';
 
 export const OFFICIAL_EXTENSION_ID = 'anthropic.claude-code';
 /** The official extension's "open in a tab" command; for a session it already shows, it focuses that tab. */
@@ -59,23 +61,80 @@ export function sessionUri(sessionId: string, scheme = 'vscode'): string {
   return `${scheme}://${OFFICIAL_EXTENSION_ID}/open?session=${encodeURIComponent(sessionId)}`;
 }
 
+/** The records `checkCanOpen` lets this window open: the only ones a session tab may be matched to. */
+export function openableRecords<T extends Pick<SessionRecord, 'entrypoint' | 'cwd'>>(
+  records: T[],
+  workspaceFolders: string[],
+  officialInstalled: boolean,
+  platform: NodeJS.Platform,
+): T[] {
+  return records.filter((record) => checkCanOpen(record, workspaceFolders, officialInstalled, platform).canOpen);
+}
+
 /**
  * Opens a session that passed `checkCanOpen`: through `OPEN_COMMAND` with the session id only (no
  * prompt, no options), and through the URI only when that command is missing or fails. Never both.
- * A session id that is not a plain id is refused without doing anything.
+ * A session id that is not a plain id is refused without doing anything. Resolves true when the
+ * command ran or the URI was handled, false otherwise; never rejects.
  */
 export async function openSession(
   sessionId: string,
   exec: (command: string, ...args: unknown[]) => Thenable<unknown>,
   openUri: (uri: string) => Thenable<boolean>,
   scheme = 'vscode',
-): Promise<void> {
-  if (!PLAIN_SESSION_ID.test(sessionId)) return;
+): Promise<boolean> {
+  if (!PLAIN_SESSION_ID.test(sessionId)) return false;
   try {
     await exec(OPEN_COMMAND, sessionId);
-    return;
+    return true;
   } catch {
     // Not registered, or it failed: the URI is the fallback.
   }
-  await openUri(sessionUri(sessionId, scheme));
+  try {
+    return (await openUri(sessionUri(sessionId, scheme))) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Longest session title a notification names. */
+const MAX_NOTICE_TITLE = 120;
+
+/**
+ * A session title for a notification: one line, no control characters, bounded. VS Code turns
+ * `[text](target)` in a notification into a link, so the pattern is broken apart.
+ */
+function noticeTitle(record: Pick<SessionRecord, 'title' | 'sessionId'>): string {
+  const clean = stripControl(record.title ?? '').replace(/\s+/g, ' ').trim().replace(/\]\(/g, '] (');
+  return clampStart(clean === '' ? record.sessionId.slice(0, 8) : clean, MAX_NOTICE_TITLE);
+}
+
+/** What `openRecord` does to the world, passed in so the composition is testable. */
+export interface OpenRecordEffects {
+  markSeen(id: string): void;
+  check(record: SessionRecord): OpenCheck;
+  exec(command: string, ...args: unknown[]): Thenable<unknown>;
+  openUri(uri: string): Thenable<boolean>;
+  scheme: string;
+  strings: Strings;
+  /** Why the session cannot be opened from this window. */
+  inform(message: string): void;
+  /** That the jump was tried and failed. */
+  warn(message: string): void;
+}
+
+/**
+ * Marks the session seen, then opens it when this window can, or says why it cannot; a jump that
+ * fails is reported once, naming the session. Never starts a process and never rejects.
+ */
+export async function openRecord(record: SessionRecord, fx: OpenRecordEffects): Promise<void> {
+  fx.markSeen(record.id);
+  const check = fx.check(record);
+  if (!check.canOpen) {
+    fx.inform(fx.strings[`open.${check.reason}`]);
+    return;
+  }
+  if (!(await openSession(record.sessionId, fx.exec, fx.openUri, fx.scheme))) {
+    fx.warn(fill(fx.strings['open.failed'], noticeTitle(record)));
+  }
 }

@@ -338,12 +338,50 @@ describe('renderApp', () => {
   it('copies the peer name without opening the session', () => {
     renderApp(root, model([rec('a', { peerName: 'webshop-98' })]), post);
     const copy = card('a').querySelector<HTMLButtonElement>('button.copy');
+    const label = copy?.getAttribute('aria-label');
 
     copy?.click();
     copy?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 
-    expect(copy?.getAttribute('aria-label')).toBe('Copy name');
+    expect(label).toBe('Copy name');
     expect(posted).toEqual([{ type: 'copyName', id: 'claude-code:a' }]);
+  });
+
+  it('says "Copied" on the copy button for about 1.5 s, also across a redraw, then goes back', () => {
+    vi.useFakeTimers();
+    try {
+      renderApp(root, model([rec('a', { peerName: 'webshop-98' })]), post);
+      const copy = card('a').querySelector<HTMLButtonElement>('button.copy');
+
+      copy?.click();
+      const right = [copy?.getAttribute('aria-label'), copy?.getAttribute('title'), copy?.classList.contains('copied')];
+      vi.advanceTimersByTime(1000);
+      renderApp(root, model([rec('a', { peerName: 'webshop-98', lastOutput: 'More.' })]), post);
+      const redrawn = [copy?.getAttribute('aria-label'), copy?.classList.contains('copied')];
+      vi.advanceTimersByTime(500);
+
+      expect(right).toEqual(['Copied', 'Copied', true]);
+      expect(redrawn).toEqual(['Copied', true]);
+      expect([copy?.getAttribute('aria-label'), copy?.getAttribute('title'), copy?.classList.contains('copied')])
+        .toEqual(['Copy name', 'Copy name', false]);
+      expect(copy?.getAttribute('style')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says "Copied" in Turkish', () => {
+    vi.useFakeTimers();
+    try {
+      renderApp(root, model([rec('a', { peerName: 'webshop-98' })], { locale: 'tr', strings: getStrings('tr') }), post);
+      const copy = card('a').querySelector<HTMLButtonElement>('button.copy');
+
+      copy?.click();
+
+      expect(copy?.getAttribute('aria-label')).toBe('Kopyalandı');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows the empty states', () => {

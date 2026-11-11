@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fill, getStrings } from '../../src/view/strings';
+import { fill, fillCount, getStrings } from '../../src/view/strings';
 
 /** The copy pinned by the design, English and Turkish. */
 const PINNED: [string, string, string][] = [
@@ -17,16 +17,19 @@ const PINNED: [string, string, string][] = [
   ['subagents.count.one', '1 subagent', '1 alt ajan'],
   ['action.open', 'Go to session', 'Oturuma git'],
   ['action.copyName', 'Copy name', 'Kimliği kopyala'],
+  ['action.copied', 'Copied', 'Kopyalandı'],
   ['action.markSeen', 'Mark as seen', 'Görüldü işaretle'],
   ['field.unknown', 'unknown', 'bilinmiyor'],
   ['empty.none', 'No live sessions.', 'Açık oturum yok.'],
   ['empty.noHome', 'Claude Code data was not found on this machine.', 'Bu makinede Claude Code verisi bulunamadı.'],
   ['summary.needsYou', '{0} need you', '{0} oturum sizi bekliyor'],
+  ['summary.needsYou.one', '1 needs you', '1 oturum sizi bekliyor'],
   ['card.loading', 'Loading…', 'Yükleniyor…'],
   ['tokens.partial', 'Subagents not counted yet', 'Alt ajanlar henüz sayılmadı'],
   ['open.notVsCodeSession', 'This session runs outside VS Code, so it cannot be opened from here.', 'Bu oturum VS Code dışında çalışıyor; buradan açılamaz.'],
   ['open.otherWindow', 'This session belongs to another VS Code window.', 'Bu oturum başka bir VS Code penceresine ait.'],
   ['open.extensionMissing', 'The Claude Code extension is not installed in this window.', 'Claude Code eklentisi bu pencerede kurulu değil.'],
+  ['open.failed', 'Could not open the session "{0}".', '"{0}" oturumu açılamadı.'],
   ['field.state', 'State', 'Durum'],
   ['field.name', 'Name', 'Kimlik'],
   ['field.location', 'Location', 'Çalışma yeri'],
@@ -76,6 +79,12 @@ describe('strings', () => {
     expect(getStrings('en-US')['state.idle']).toBe('Idle');
     expect(getStrings('de')['state.idle']).toBe('Idle');
     expect(getStrings('')['state.idle']).toBe('Idle');
+  });
+
+  it('says the badge count in the singular for one session', () => {
+    expect(fillCount(getStrings('en'), 'summary.needsYou', 1)).toBe('1 needs you');
+    expect(fillCount(getStrings('en'), 'summary.needsYou', 2)).toBe('2 need you');
+    expect(fillCount(getStrings('tr'), 'summary.needsYou', 1)).toBe('1 oturum sizi bekliyor');
   });
 
   it('fills numbered placeholders', () => {

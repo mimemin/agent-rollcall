@@ -27,7 +27,7 @@ export type HostMessage = { type: 'model'; model: ViewModel };
 
 export type WebviewMessage =
   | { type: 'ready' } | { type: 'open'; id: string } | { type: 'markSeen'; id: string }
-  | { type: 'copyName'; id: string } | { type: 'reorder'; ids: string[] } | { type: 'setViewMode'; mode: ViewMode };
+  | { type: 'copyName'; id: string } | { type: 'reorder'; ids: string[] };
 
 /** Longest record id accepted from the webview; real ones are `claude-code:` plus a UUID. */
 const MAX_ID = 300;
@@ -54,8 +54,6 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       return Array.isArray(m.ids) && m.ids.length <= MAX_IDS && m.ids.every(isId)
         ? { type: 'reorder', ids: [...m.ids] }
         : undefined;
-    case 'setViewMode':
-      return isViewMode(m.mode) ? { type: 'setViewMode', mode: m.mode } : undefined;
     default:
       return undefined;
   }

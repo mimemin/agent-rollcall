@@ -373,6 +373,24 @@ describe('attachPreview', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('says "Copied" on both copy controls for about 1.5 s', () => {
+    show(makeModel([rec('a', { peerName: 'webshop-9c' }), rec('b')]));
+    hover(card('a'));
+    vi.advanceTimersByTime(DELAY);
+    const inline = openDialog().querySelector<HTMLButtonElement>('dd .copy');
+    const footer = [...openDialog().querySelectorAll<HTMLButtonElement>('.preview-footer button')].find((b) => text(b) === 'Copy name');
+    if (footer === undefined) throw new Error('no footer copy button');
+
+    footer.click();
+    inline?.click();
+    const copied = [text(footer), footer.classList.contains('copied'), inline?.getAttribute('aria-label'), inline?.classList.contains('copied')];
+    vi.advanceTimersByTime(1500);
+
+    expect(copied).toEqual(['Copied', true, 'Copied', true]);
+    expect([text(footer), footer.classList.contains('copied'), inline?.getAttribute('aria-label'), inline?.classList.contains('copied')])
+      .toEqual(['Copy name', false, 'Copy name', false]);
+  });
+
   it('copies the name from the name line too, and offers no copy without a name', () => {
     show(makeModel([rec('a', { peerName: 'webshop-9c' }), rec('b')]));
     hover(card('a'));

@@ -2,7 +2,7 @@
 import { clampStart, clampText, formatAge, formatTokens, stripControl } from '../model/format';
 import type { SessionRecord, TokenTotals } from '../model/sessionRecord';
 import { fillCount, type StringKey, type Strings } from '../view/strings';
-import { el, onActivate, setAttr, showText, uniqueId } from './dom';
+import { CopyLabel, el, onActivate, setAttr, showText, uniqueId } from './dom';
 import type { ViewModel, ViewRecord } from './protocol';
 
 /** Longest last output a card holds; the stylesheet clamps it further to a few lines. */
@@ -93,6 +93,7 @@ export class CardView {
   private readonly peer = el('span', 'peer');
   private readonly peerName = el('span', 'peer-name');
   private readonly copy = el('button', 'copy');
+  private readonly copyLabel = new CopyLabel(this.copy);
   private readonly branch = el('span', 'branch');
   private readonly model = el('span', 'model');
   private readonly tokens = el('span', 'tokens');
@@ -126,6 +127,7 @@ export class CardView {
     this.copy.addEventListener('click', (event) => {
       event.stopPropagation();
       handlers.copyName(this.id);
+      this.copyLabel.acknowledge();
     });
     this.peer.dataset.field = 'peer';
     this.peer.append(this.peerName, this.copy);
@@ -182,8 +184,7 @@ export class CardView {
     const peer = line(record.peerName);
     showText(this.peerName, peer);
     this.peer.hidden = peer === undefined;
-    setAttr(this.copy, 'aria-label', strings['action.copyName']);
-    setAttr(this.copy, 'title', strings['action.copyName']);
+    this.copyLabel.set(strings['action.copyName'], strings['action.copied']);
 
     showText(this.branch, line(record.branch));
     const modelEffort = [line(record.model), line(record.effort)].filter((part) => part !== undefined).join(' · ');
