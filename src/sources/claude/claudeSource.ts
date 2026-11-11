@@ -2,17 +2,24 @@
 // into one `SessionRecord` per live interactive session (docs/design/claude-code-internals.md).
 // Read-only and defensive: a session that cannot be read degrades to what the registry says,
 // and nothing here throws or rejects.
+//
+// Cost model (spec §7 "Performance"): a refresh pass reads the registry, then the main
+// transcripts in priority order, two at a time, publishing as each first read completes; the
+// subagent activity scan rides along. Subagent token totals are counted in the background by
+// `SubagentTotals`, one file at a time, and finished ones are kept in a `TokenCache`.
 import { watch, type FSWatcher } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { deriveState, endsWithQuestion } from '../../model/deriveState';
 import { clampStart, stripControl } from '../../model/format';
-import { zeroTokens, type SessionRecord } from '../../model/sessionRecord';
+import type { SessionRecord } from '../../model/sessionRecord';
 import type { Disposable, SessionSource } from '../sessionSource';
 import { isPidAlive, readRegistry, type RegistryEntry } from './registry';
+import { SubagentTotals } from './subagentTotals';
 import { SubagentTracker, type SubagentInfo } from './subagents';
 import { readTaskProgress } from './taskList';
-import { TranscriptReader, type TranscriptSummary } from './transcript';
+import { TokenCache } from './tokenCache';
+import { AGENT_TOOL_NAMES, TranscriptReader, type TranscriptSummary } from './transcript';
 
 export const POLL_MS = 2000;
 
@@ -22,6 +29,8 @@ export interface ClaudeSourceOptions {
   isAlive?(pid: number): boolean;
   now?(): number;
   pollMs?: number;                // 0 disables the timer (tests call refresh())
+  /** Where finished-subagent token totals are persisted (its folder must exist); omitted = memory only. */
+  cacheFile?: string;
 }
 
 const SOURCE_ID = 'claude-code';
@@ -29,9 +38,27 @@ const MAX_FIELD = 200;
 const MAX_PATH = 1024;
 /** A session id used in a file path: Claude Code writes UUIDs, so anything with a separator or a dot is refused. */
 const PATH_SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+/** Main transcripts read at the same time within one pass. */
+const CONCURRENT_READS = 2;
+/** A session without a transcript has every project folder searched at most this often. */
+const FULL_SCAN_MS = 30_000;
+/** A session absent from this many registry reads in a row loses its reader and tracker. */
+const MISSES_BEFORE_DROP = 3;
+const AGENT_TOOLS: ReadonlySet<string> = new Set(AGENT_TOOL_NAMES);
 
-/** What is kept between refreshes for one session, once its transcript is found. */
-interface Tracked { reader: TranscriptReader; subagents: SubagentTracker }
+/** What is kept between refreshes for one session. */
+interface Session {
+  reader?: TranscriptReader;
+  subagents?: SubagentTracker;
+  /** Set once the main transcript has been read to its end. */
+  summary?: TranscriptSummary;
+  /** The seen mark, asked once per pass. */
+  seenAt?: number;
+  /** Registry reads in a row that did not list the session. */
+  missed: number;
+  /** When every project folder was last searched for its transcript. */
+  scannedAt?: number;
+}
 
 /** A registry string without control characters, cut to `max`; blank counts as unknown. */
 function bounded(text: string | undefined, max = MAX_FIELD): string | undefined {
@@ -42,6 +69,14 @@ function bounded(text: string | undefined, max = MAX_FIELD): string | undefined 
 
 /** The project folder name Claude Code derives from a working folder; only a hint for where to look first. */
 const projectSlug = (cwd: string): string => cwd.replace(/[^A-Za-z0-9-]/g, '-');
+
+async function isFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile();
+  } catch {
+    return false;
+  }
+}
 
 /** One entry per session id: two processes on one session keep the one whose status changed last. */
 function onePerSession(entries: RegistryEntry[]): RegistryEntry[] {
@@ -55,17 +90,35 @@ function onePerSession(entries: RegistryEntry[]): RegistryEntry[] {
   return entries.filter((entry) => byId.get(entry.sessionId) === entry);
 }
 
+/** Waiting sessions first, then busy, then the rest; latest status change first within each. */
+function byPriority(entries: RegistryEntry[]): RegistryEntry[] {
+  const rank = (e: RegistryEntry): number => (e.status === 'waiting' ? 0 : e.status === 'busy' ? 1 : 2);
+  return [...entries].sort((a, b) => rank(a) - rank(b) || (b.statusUpdatedAt ?? 0) - (a.statusUpdatedAt ?? 0));
+}
+
+/** Runs `task` over `items` in order, at most `width` at a time. `task` must not reject. */
+async function inLanes<T>(items: T[], width: number, task: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const lane = async (): Promise<void> => {
+    while (next < items.length) await task(items[next++] as T);
+  };
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, lane));
+}
+
 /**
- * The record for one session. Without a transcript summary it holds only what the registry says;
- * that is also the degraded record of a session whose files could not be read.
+ * The record for one session. Without a transcript summary it holds only what the registry
+ * (and the subagent scan) says: the record of a session still loading, of one without a
+ * transcript, and of one whose files could not be read.
  */
-function assemble(entry: RegistryEntry, summary?: TranscriptSummary, subagents?: SubagentInfo, seenAt?: number): SessionRecord {
+function assemble(entry: RegistryEntry, summary?: TranscriptSummary, subagents?: SubagentInfo, seenAt?: number, loading = false): SessionRecord {
   const activeSubagents = subagents?.active ?? 0;
+  const pendingTool = summary?.pendingTool;
   const state = deriveState({
     registryStatus: entry.status,
     turnEnded: summary?.turnEnded ?? false,
     activeSubagents,
-    subagentsBlocking: subagents?.blocking ?? false,
+    // A foreground subagent blocks only while the main session waits on the call that started it.
+    subagentsBlocking: (subagents?.blocking ?? false) && pendingTool !== undefined && AGENT_TOOLS.has(pendingTool.name),
     lastAssistantAt: summary?.lastAssistantAt,
     seenAt,
   });
@@ -79,7 +132,7 @@ function assemble(entry: RegistryEntry, summary?: TranscriptSummary, subagents?:
 
   const peerName = bounded(entry.name);
   const detail = state === 'waitingForYou'
-    ? [bounded(entry.waitingFor), summary?.pendingTool?.label].filter((part) => part !== undefined).join(' · ')
+    ? [bounded(entry.waitingFor), pendingTool?.label].filter((part) => part !== undefined).join(' · ')
     : '';
 
   const record: SessionRecord = {
@@ -97,9 +150,10 @@ function assemble(entry: RegistryEntry, summary?: TranscriptSummary, subagents?:
     branch: summary?.branch,
     model: summary?.model,
     effort: summary?.effort,
+    loading: loading || undefined,
     tokens: summary && {
       main: summary.tokens,
-      subagents: subagents?.tokens ?? zeroTokens(),
+      subagents: subagents?.tokens,
       contextSize: summary.contextSize,
     },
     lastOutput: summary?.lastText,
@@ -110,6 +164,7 @@ function assemble(entry: RegistryEntry, summary?: TranscriptSummary, subagents?:
     entrypoint: bounded(entry.entrypoint),
   };
   // Unknown fields are left out, so equal records serialise equally.
+  if (record.tokens?.subagents === undefined) delete record.tokens?.subagents;
   if (record.tokens?.contextSize === undefined) delete record.tokens?.contextSize;
   for (const key of Object.keys(record) as (keyof SessionRecord)[]) {
     if (record[key] === undefined) delete record[key];
@@ -124,9 +179,14 @@ export class ClaudeCodeSource implements SessionSource {
   private readonly isAlive: (pid: number) => boolean;
   private readonly now: () => number;
   private readonly pollMs: number;
+  private readonly totals: SubagentTotals;
 
-  /** Readers of the sessions whose transcript was found, by session id. */
-  private readonly tracked = new Map<string, Tracked>();
+  /** Every session seen in a recent registry read, by session id. */
+  private readonly sessions = new Map<string, Session>();
+  /** The last registry read, in registry order: the records are listed in this order. */
+  private entries: RegistryEntry[] = [];
+  /** Session ids of the last pass, most important first: the order subagent totals are counted in. */
+  private priority: string[] = [];
   private records: SessionRecord[] = [];
   private serialised = '[]';
   private readonly listeners = new Set<() => void>();
@@ -142,6 +202,12 @@ export class ClaudeCodeSource implements SessionSource {
     this.isAlive = options.isAlive?.bind(options) ?? isPidAlive;
     this.now = options.now?.bind(options) ?? Date.now;
     this.pollMs = options.pollMs ?? POLL_MS;
+    this.totals = new SubagentTotals({
+      cache: new TokenCache(options.cacheFile),
+      trackers: () => this.priority.flatMap((id) => this.sessions.get(id)?.subagents ?? []),
+      now: this.now,
+      onTotalChanged: () => this.publish(),
+    });
   }
 
   async start(): Promise<void> {
@@ -154,7 +220,10 @@ export class ClaudeCodeSource implements SessionSource {
     }
   }
 
-  /** A call made while a refresh runs shares it, and one more pass follows so the request is not lost. */
+  /**
+   * Resolves when the records reflect the registry and every main transcript as of the call.
+   * A call made while a refresh runs shares it, and one more pass follows so the request is not lost.
+   */
   refresh(): Promise<void> {
     if (this.disposed) return Promise.resolve();
     if (this.running !== undefined) {
@@ -163,6 +232,14 @@ export class ClaudeCodeSource implements SessionSource {
     }
     this.running = this.runPasses();
     return this.running;
+  }
+
+  /** Resolves when no refresh pass and no background count is queued or running. */
+  async whenSettled(): Promise<void> {
+    while (this.running !== undefined || this.totals.busy) {
+      await this.running;
+      await this.totals.settled();
+    }
   }
 
   getRecords(): SessionRecord[] {
@@ -181,7 +258,9 @@ export class ClaudeCodeSource implements SessionSource {
     this.watcher?.close();
     this.watcher = undefined;
     this.listeners.clear();
-    this.tracked.clear();
+    this.totals.dispose();
+    this.sessions.clear();
+    this.priority = [];
   }
 
   /** Registry changes arrive as folder events; a missing folder or a watch error leaves the timer alone to poll. */
@@ -210,21 +289,88 @@ export class ClaudeCodeSource implements SessionSource {
   }
 
   private async pass(): Promise<void> {
-    let records: SessionRecord[];
+    let entries: RegistryEntry[];
     try {
-      const entries = onePerSession(await readRegistry(this.home, this.isAlive));
-      const live = new Set(entries.map((entry) => entry.sessionId));
-      for (const sessionId of [...this.tracked.keys()]) {
-        if (!live.has(sessionId)) this.tracked.delete(sessionId);
-      }
-      await this.findTranscripts(entries.filter((entry) => !this.tracked.has(entry.sessionId)));
-      const now = this.now();
-      records = await Promise.all(entries.map((entry) => this.build(entry, now).catch(() => assemble(entry))));
+      entries = onePerSession(await readRegistry(this.home, this.isAlive));
     } catch {
       return; // the registry could not be read at all: keep the last records
     }
     if (this.disposed) return;
+    try {
+      const now = this.now();
+      this.track(entries);
+      await this.findTranscripts(now);
+      if (this.disposed) return;
+      this.publish(); // every card at once; the ones not read yet say they are loading
+      this.priority = byPriority(entries).map((entry) => entry.sessionId);
+      const toRead = this.priority.flatMap((id) => this.sessions.get(id) ?? []).filter((s) => s.reader !== undefined);
+      await inLanes(toRead, CONCURRENT_READS, (session) => this.load(session, now));
+      this.publish();
+    } catch {
+      // Nothing above is expected to throw; refresh() must not reject if it does.
+    }
+  }
 
+  /** Takes a registry read: new sessions are added, absent ones are dropped after a few reads in a row. */
+  private track(entries: RegistryEntry[]): void {
+    const live = new Set(entries.map((entry) => entry.sessionId));
+    for (const [sessionId, session] of this.sessions) {
+      // A half-written registry file must not cost a full re-read of the transcript.
+      if (!live.has(sessionId) && ++session.missed >= MISSES_BEFORE_DROP) this.sessions.delete(sessionId);
+    }
+    for (const entry of entries) {
+      let session = this.sessions.get(entry.sessionId);
+      if (session === undefined) {
+        session = { missed: 0 };
+        this.sessions.set(entry.sessionId, session);
+      }
+      session.missed = 0;
+      session.seenAt = this.safeSeenAt(`${SOURCE_ID}:${entry.sessionId}`);
+    }
+    this.entries = entries;
+  }
+
+  /** A seen mark that cannot be read counts as "never seen"; the rest of the record stays. */
+  private safeSeenAt(recordId: string): number | undefined {
+    try {
+      const seenAt = this.seenAt(recordId);
+      return typeof seenAt === 'number' ? seenAt : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Reads one session's main transcript and scans its subagents; publishes when the first read is done. */
+  private async load(session: Session, now: number): Promise<void> {
+    const { reader, subagents } = session;
+    if (this.disposed || reader === undefined || subagents === undefined) return;
+    const first = session.summary === undefined;
+    try {
+      const [summary] = await Promise.all([reader.refresh(), subagents.refresh(now)]);
+      session.summary = summary;
+    } catch {
+      // Degrade to the registry record; the next pass looks for the transcript again.
+      session.reader = undefined;
+      session.subagents = undefined;
+      session.summary = undefined;
+    }
+    if (this.disposed) return;
+    if (first) this.publish();
+    this.totals.kick();
+  }
+
+  /** Builds the records from what is known now and tells the listeners when they changed. */
+  private publish(): void {
+    if (this.disposed) return;
+    const records = this.entries.map((entry) => {
+      const s = this.sessions.get(entry.sessionId);
+      try {
+        const loading = s?.reader !== undefined && s.summary === undefined;
+        return assemble(entry, s?.summary, s?.subagents?.info(), s?.seenAt, loading);
+      } catch {
+        return assemble(entry);
+      }
+    });
     const serialised = JSON.stringify(records);
     if (serialised === this.serialised) return;
     this.records = records;
@@ -238,47 +384,57 @@ export class ClaudeCodeSource implements SessionSource {
     }
   }
 
-  private async build(entry: RegistryEntry, now: number): Promise<SessionRecord> {
-    const tracked = this.tracked.get(entry.sessionId);
-    const [summary, subagents] = tracked === undefined
-      ? [undefined, undefined]
-      : await Promise.all([tracked.reader.refresh(), tracked.subagents.refresh(now)]);
-    return assemble(entry, summary, subagents, this.seenAt(`${SOURCE_ID}:${entry.sessionId}`));
-  }
-
   /**
-   * Looks for `projects/<folder>/<sessionId>.jsonl` of sessions not found before, starting with the
-   * folder named after the working folder. Found paths are kept, so this costs nothing once every
-   * live session has its transcript.
+   * Looks for `projects/<folder>/<sessionId>.jsonl` of sessions without a transcript yet: in the
+   * folder named after the working folder on every pass, in every folder at most every
+   * `FULL_SCAN_MS`. Found paths are kept, so this costs nothing once every live session has one.
    */
-  private async findTranscripts(entries: RegistryEntry[]): Promise<void> {
-    const wanted = entries.filter((entry) => PATH_SAFE_ID.test(entry.sessionId));
+  private async findTranscripts(now: number): Promise<void> {
+    const wanted = this.entries.filter((entry) =>
+      PATH_SAFE_ID.test(entry.sessionId) && this.sessions.get(entry.sessionId)?.reader === undefined);
     if (wanted.length === 0) return;
     const projects = join(this.home, 'projects');
+    const hintOf = (entry: RegistryEntry): string | undefined => (entry.cwd === undefined ? undefined : projectSlug(entry.cwd));
+
+    const notInHint: RegistryEntry[] = [];
+    await Promise.all(wanted.map(async (entry) => {
+      const hint = hintOf(entry);
+      if (hint !== undefined && await isFile(join(projects, hint, `${entry.sessionId}.jsonl`))) {
+        this.attach(entry.sessionId, projects, hint);
+      } else {
+        notInHint.push(entry);
+      }
+    }));
+
+    const due = notInHint.filter((entry) => {
+      const session = this.sessions.get(entry.sessionId);
+      if (session === undefined || (session.scannedAt !== undefined && now - session.scannedAt < FULL_SCAN_MS)) return false;
+      session.scannedAt = now;
+      return true;
+    });
+    if (due.length === 0) return;
     let folders: string[];
     try {
       folders = (await readdir(projects, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
     } catch {
       return;
     }
-
-    await Promise.all(wanted.map(async (entry) => {
-      const hint = entry.cwd === undefined ? undefined : projectSlug(entry.cwd);
-      const ordered = hint !== undefined && folders.includes(hint) ? [hint, ...folders.filter((f) => f !== hint)] : folders;
-      for (const folder of ordered) {
-        const path = join(projects, folder, `${entry.sessionId}.jsonl`);
-        try {
-          if (!(await stat(path)).isFile()) continue;
-        } catch {
-          continue;
+    await Promise.all(due.map(async (entry) => {
+      const hint = hintOf(entry);
+      for (const folder of folders) {
+        if (folder === hint) continue;
+        if (await isFile(join(projects, folder, `${entry.sessionId}.jsonl`))) {
+          this.attach(entry.sessionId, projects, folder);
+          return;
         }
-        if (this.disposed) return;
-        this.tracked.set(entry.sessionId, {
-          reader: new TranscriptReader(path),
-          subagents: new SubagentTracker(join(projects, folder, entry.sessionId, 'subagents')),
-        });
-        return;
       }
     }));
+  }
+
+  private attach(sessionId: string, projects: string, folder: string): void {
+    const session = this.sessions.get(sessionId);
+    if (this.disposed || session === undefined) return;
+    session.reader = new TranscriptReader(join(projects, folder, `${sessionId}.jsonl`));
+    session.subagents = new SubagentTracker(join(projects, folder, sessionId, 'subagents'));
   }
 }

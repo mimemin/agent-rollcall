@@ -15,6 +15,9 @@ const MAX_ACTIVITY = 80;
 export const TASK_TOOL_NAMES: readonly string[] = ['TaskCreate', 'TaskUpdate', 'TodoWrite'];
 const TASK_TOOLS: ReadonlySet<string> = new Set(TASK_TOOL_NAMES);
 
+/** The tool names that start a subagent (`Agent`, and `Task` in older versions). */
+export const AGENT_TOOL_NAMES: readonly string[] = ['Agent', 'Task'];
+
 const ENDED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'stop_sequence']);
 /** Every other free-text field that leaves the reader is cut to this many characters. */
 const MAX_FIELD = 200;
@@ -269,6 +272,8 @@ function isOtherFile(before: FileIdentity | undefined, now: FileIdentity): boole
 /**
  * Reads one transcript file. Each `refresh()` reads only the bytes appended since the previous
  * call; a shorter file than last time means it was rewritten, and reading starts over from 0.
+ * The read buffer belongs to one call: between calls a reader holds only the summary state and
+ * the bytes of an unterminated last line.
  */
 export class TranscriptReader {
   private accumulator = new TranscriptAccumulator();
@@ -281,6 +286,11 @@ export class TranscriptReader {
   private identity?: FileIdentity;
 
   constructor(private readonly path: string) {}
+
+  /** How many bytes of the file have been read so far; less than its size after a failed read. */
+  get consumed(): number {
+    return this.offset;
+  }
 
   /** The summary of everything read so far, after reading what was appended. Overlapping calls run one after another. */
   refresh(): Promise<TranscriptSummary> {

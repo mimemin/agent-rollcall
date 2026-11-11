@@ -25,7 +25,10 @@ export interface SessionRecord {
   branch?: string;
   model?: string;
   effort?: string;
-  tokens?: { main: TokenTotals; subagents: TokenTotals; contextSize?: number };
+  /** True until the main transcript has been read once to its end; left out otherwise. */
+  loading?: boolean;
+  /** `subagents` is left out until every subagent transcript of the session has been counted. */
+  tokens?: { main: TokenTotals; subagents?: TokenTotals; contextSize?: number };
   lastOutput?: string;
   lastOutputAt?: number;
   activity?: string;          // e.g. 'Bash: npm run test'

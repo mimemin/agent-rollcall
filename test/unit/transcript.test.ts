@@ -439,6 +439,19 @@ describe('TranscriptReader', () => {
     expect(s.lastText?.endsWith('aend')).toBe(true);
   });
 
+  it('holds no read buffer between refreshes', async () => {
+    // More than one read chunk, so a kept chunk buffer would be at least a megabyte.
+    const filler = 'x'.repeat(2000);
+    const { path, reader } = await readerFor(Array.from({ length: 700 }, (_, n) => assistantText(`m${n}`, filler, at(n))));
+    await reader.refresh();
+    await appendFile(path, line(assistantText('m-last', 'Done', at(800))).slice(0, 40), 'utf8');
+    await reader.refresh();
+
+    const buffers = Object.values(reader).filter((value): value is Buffer => Buffer.isBuffer(value));
+    for (const buffer of buffers) expect(buffer.buffer.byteLength).toBeLessThan(64 * 1024);
+    expect(reader.consumed).toBeGreaterThan(1024 * 1024);
+  });
+
   it('serialises overlapping refreshes so nothing is counted twice', async () => {
     const { reader } = await readerFor([assistantToolUse('m1', 'tu1', 'TaskCreate', { subject: 'Validate' }, at(1))]);
 

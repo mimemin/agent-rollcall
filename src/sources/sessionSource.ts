@@ -11,9 +11,9 @@ export interface SessionSource {
   start(): Promise<void>;
   /** Reads now. Never rejects; an overlapping call shares the read already running. */
   refresh(): Promise<void>;
-  /** The records as of the last completed refresh. */
+  /** The records as last published. */
   getRecords(): SessionRecord[];
-  /** Called after a refresh whose records differ from the previous ones. */
+  /** Called whenever the records differ from the previous ones: during or after a refresh, or when background work completes. */
   onDidChange(listener: () => void): Disposable;
   /** Stops watching; later calls to `refresh()` and `start()` do nothing. */
   dispose(): void;

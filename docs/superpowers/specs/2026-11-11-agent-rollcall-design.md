@@ -318,13 +318,19 @@ Not verified, for the builder to settle with real samples:
 **Tokens — Design call.** The card shows one number: all tokens the session has
 processed since it started (input + cache write + cache read + output), main
 session plus its subagents. The preview breaks it down (input, output, cache
-read, cache write; main vs subagents) and shows the current context size.
+read, cache write; main vs subagents) and shows the current context size. The
+subagent share is counted in the background; until it is known, the card shows
+the main session's total followed by `+`.
 
 **Performance.** Transcripts reach many megabytes and grow constantly. Read
 incrementally from the last offset, watch for changes rather than re-reading,
 compute totals once per file and keep them up to date. The panel must stay
 responsive with 20 live sessions and must not noticeably load the machine while
-hidden.
+hidden. Main transcripts load in priority order (waiting, then busy, then idle),
+two at a time, and each card is published as soon as its first read completes.
+Each subagent transcript is counted once, in the background, and the totals of
+finished subagents are cached across restarts. A card carries a `loading` marker
+until its main transcript has been read once to its end.
 
 ## 8. Privacy and safety
 
@@ -333,7 +339,8 @@ hidden.
 - Webview: strict CSP, no remote resources, all transcript text inserted as
   text.
 - The panel displays excerpts of private conversations on screen by design; it
-  stores none of them. Only seen marks, order and settings are persisted.
+  stores none of them. Only seen marks, order, settings and a cache of token
+  totals (numbers keyed by a hash of the file path) are persisted.
 
 ## 9. Build order hints
 

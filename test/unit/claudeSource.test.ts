@@ -1,8 +1,10 @@
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { SessionRecord } from '../../src/model/sessionRecord';
 import { ClaudeCodeSource, type ClaudeSourceOptions } from '../../src/sources/claude/claudeSource';
+import { TranscriptReader, type TranscriptSummary } from '../../src/sources/claude/transcript';
 import {
   aiTitle, assistantText, assistantToolUse, makeClaudeHome, toolResult, userPrompt, type FakeSession,
 } from '../helpers/claudeHome';
@@ -18,6 +20,7 @@ const sources: ClaudeCodeSource[] = [];
 afterEach(() => {
   for (const s of sources.splice(0)) s.dispose();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 async function home(sessions: FakeSession[]): Promise<string> {
@@ -47,6 +50,43 @@ const endTurn = (s: number): object => assistantText('m1', 'The cart total is fi
 const subagent = (background: boolean): NonNullable<FakeSession['subagents']>[number] => ({
   id: 'a1', finished: false, background, entries: [assistantText('s1', 'Reviewing the cart.', at(3))],
 });
+
+/** `count` assistant entries with a few hundred characters each: large enough to take a real read. */
+const many = (count: number, last: object): object[] => [
+  ...Array.from({ length: count }, (_, n) => assistantText(`m${n}`, `Step ${n}: ${'reading the cart code '.repeat(20)}`, at(2))),
+  last,
+];
+
+const originalRefresh = TranscriptReader.prototype.refresh;
+/** The path a reader reads; private, so read structurally. */
+const pathOf = (reader: TranscriptReader): string => (reader as unknown as { path: string }).path;
+
+/**
+ * Wraps every transcript read. `serial` makes reads run one after another in the order they were
+ * started, so which session finishes first depends only on the order the source starts them.
+ */
+function instrumentReads(serial = false): { paths: string[]; readers: Set<TranscriptReader>; maxInFlight(): number } {
+  const paths: string[] = [];
+  const readers = new Set<TranscriptReader>();
+  let inFlight = 0;
+  let max = 0;
+  let chain: Promise<unknown> = Promise.resolve();
+  vi.spyOn(TranscriptReader.prototype, 'refresh').mockImplementation(function (this: TranscriptReader): Promise<TranscriptSummary> {
+    paths.push(pathOf(this));
+    readers.add(this);
+    max = Math.max(max, ++inFlight);
+    const read = serial ? chain.then(() => originalRefresh.call(this)) : originalRefresh.call(this);
+    chain = read.catch(() => undefined);
+    return read.finally(() => inFlight--);
+  });
+  return { paths, readers, maxInFlight: () => max };
+}
+
+async function tempCacheFile(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'rollcall-cache-'));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  return join(dir, 'token-cache.json');
+}
 
 describe('ClaudeCodeSource', () => {
   it.each<[string, FakeSession, number | undefined, string]>([
@@ -82,6 +122,7 @@ describe('ClaudeCodeSource', () => {
     const s = source(await home([fake]));
 
     await s.refresh();
+    await s.whenSettled();
 
     expect(s.getRecords()).toEqual([{
       id: `claude-code:${id(1)}`, source: 'claude-code', sessionId: id(1),
@@ -160,17 +201,21 @@ describe('ClaudeCodeSource', () => {
     const s = source(claudeHome, { now: () => (clock += 1000) });
     const listener = vi.fn();
     s.onDidChange(listener);
+    await s.refresh();
+    await s.whenSettled();
+    expect(listener).toHaveBeenCalled();
+    listener.mockClear();
 
     await s.refresh();
-    await s.refresh();
+    await s.whenSettled();
 
-    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).not.toHaveBeenCalled();
 
     await appendFile(join(claudeHome, 'projects', PROJECT, `${id(1)}.jsonl`),
       JSON.stringify(assistantText('m9', 'Anything else?', at(9))) + '\n', 'utf8');
     await s.refresh();
 
-    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenCalledTimes(1);
     expect(s.getRecords()[0]).toMatchObject({ lastOutput: 'Anything else?', lastOutputAt: at(9), endsWithQuestion: true });
   });
 
@@ -194,12 +239,13 @@ describe('ClaudeCodeSource', () => {
     s.onDidChange(listener);
     await s.refresh();
     expect(s.getRecords()).toHaveLength(1);
+    listener.mockClear();
 
     alive = false;
     await s.refresh();
 
     expect(s.getRecords()).toEqual([]);
-    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 
   it('takes the working folder from the registry, else from the transcript', async () => {
@@ -294,23 +340,26 @@ describe('ClaudeCodeSource', () => {
     expect(s.getRecords()).toMatchObject([{ id: `claude-code:${id(1)}`, state: 'waitingForYou' }]);
   });
 
-  it('degrades only the session that failed and never rejects', async () => {
+  it('keeps the transcript data when seenAt throws', async () => {
     const s = source(await home([
       session(1, { status: 'busy' }, [aiTitle(id(1), 'Fix the cart total'), bashTool(at(2))]),
-      session(2, { status: 'waiting', waitingFor: 'input needed' }, [aiTitle(id(2), 'Add a coupon field'), bashTool(at(2))]),
+      session(2, { status: 'idle' }, [aiTitle(id(2), 'Add a coupon field'), endTurn(500)]),
     ]), {
       seenAt: (recordId) => {
         if (recordId === `claude-code:${id(2)}`) throw new Error('storage unavailable');
-        return undefined;
+        return at(600);
       },
     });
 
     await expect(s.refresh()).resolves.toBeUndefined();
 
-    const [ok, failed] = s.getRecords();
+    const [ok, unseen] = s.getRecords();
     expect(ok).toMatchObject({ title: 'Fix the cart total', state: 'working', activity: 'Bash: npm run test' });
-    expect(failed).toMatchObject({ title: 'webshop-02', state: 'waitingForYou', stateDetail: 'input needed', stateSince: at(100) });
-    expect(failed?.tokens).toBeUndefined();
+    // The seen mark is unknown, so the finished turn counts as never seen.
+    expect(unseen).toMatchObject({
+      title: 'Add a coupon field', state: 'yourTurn', lastOutput: 'The cart total is fixed.', stateSince: at(500),
+    });
+    expect(unseen?.tokens?.main).toBeDefined();
   });
 
   it('keeps the last records when the registry cannot be read', async () => {
@@ -342,6 +391,148 @@ describe('ClaudeCodeSource', () => {
     expect(third).toBe(first);
     // One pass for the first call, one follow-up for the two calls made while it ran.
     expect(seenAt).toHaveBeenCalledTimes(2);
+  });
+
+  it('publishes waiting sessions before idle ones and marks unread ones as loading', async () => {
+    const s = source(await home([
+      session(1, { status: 'idle', statusUpdatedAt: at(300) }, many(300, endTurn(400))),
+      session(2, { status: 'busy', statusUpdatedAt: at(200) }, many(300, bashTool(at(400)))),
+      session(3, { status: 'waiting', waitingFor: 'input needed', statusUpdatedAt: at(100) }, many(300, bashTool(at(400)))),
+    ]));
+    const reads = instrumentReads(true);
+    const snapshots: SessionRecord[][] = [];
+    s.onDidChange(() => snapshots.push(s.getRecords()));
+
+    await s.refresh();
+
+    const loadingOf = (records: SessionRecord[]): boolean[] => records.map((r) => r.loading === true);
+    expect(reads.paths.map((p) => p.endsWith(`${id(3)}.jsonl`) ? 3 : p.endsWith(`${id(2)}.jsonl`) ? 2 : 1)).toEqual([3, 2, 1]);
+    // Every card is listed before any transcript has been read, from the registry alone.
+    expect(snapshots[0]).toMatchObject([
+      { state: 'idle', loading: true, title: 'webshop-01' },
+      { state: 'working', loading: true },
+      { state: 'waitingForYou', stateDetail: 'input needed', loading: true },
+    ]);
+    expect(snapshots[0]?.every((r) => r.tokens === undefined)).toBe(true);
+    const firstLoaded = snapshots.find((records) => records.some((r) => r.loading !== true));
+    expect(loadingOf(firstLoaded ?? [])).toEqual([true, true, false]);
+    expect(firstLoaded?.[2]).toMatchObject({ stateDetail: 'input needed · Bash: npm run test', tokens: { main: { output: 3000 } } });
+    expect(loadingOf(s.getRecords())).toEqual([false, false, false]);
+    expect(s.getRecords().map((r) => r.state)).toEqual(['yourTurn', 'working', 'waitingForYou']);
+  });
+
+  it('reads at most two transcripts at a time', async () => {
+    const s = source(await home([1, 2, 3, 4, 5].map((n) => session(n, { status: 'idle' }, many(100, endTurn(400))))));
+    const reads = instrumentReads();
+
+    await s.refresh();
+
+    expect(reads.paths).toHaveLength(5);
+    expect(reads.maxInFlight()).toBe(2);
+    expect(s.getRecords().every((r) => r.loading !== true && r.tokens !== undefined)).toBe(true);
+  });
+
+  it('adds the subagent total after the main total, then caches it', async () => {
+    const usage = { input: 10, output: 5, cacheRead: 100, cacheWrite: 2 };
+    const claudeHome = await home([session(1, { status: 'busy', subagents: [
+      { id: 'done1', finished: true, background: false, entries: [assistantText('s1', 'Reviewed.', at(3), { usage })] },
+      { id: 'run1', finished: false, background: true, entries: [assistantText('s2', 'Scanning.', at(4), { usage })] },
+    ] }, [bashTool(at(2))])]);
+    const cacheFile = await tempCacheFile();
+    const first = source(claudeHome, { cacheFile });
+
+    await first.refresh();
+    const before = first.getRecords()[0]?.tokens;
+    await first.whenSettled();
+    const after = first.getRecords()[0]?.tokens;
+    first.dispose();
+
+    const reads = instrumentReads();
+    const second = source(claudeHome, { cacheFile });
+    await second.refresh();
+    await second.whenSettled();
+
+    expect(before?.main).toEqual({ input: 3, output: 10, cacheRead: 0, cacheWrite: 0 });
+    expect(before?.subagents).toBeUndefined();
+    expect(after?.subagents).toEqual({ input: 20, output: 10, cacheRead: 200, cacheWrite: 4 });
+    expect(second.getRecords()[0]?.tokens?.subagents).toEqual(after?.subagents);
+    expect(reads.paths.some((p) => p.endsWith('agent-run1.jsonl'))).toBe(true);
+    expect(reads.paths.some((p) => p.endsWith('agent-done1.jsonl'))).toBe(false);
+  });
+
+  it('stops counting after the current file on dispose and writes what it counted', async () => {
+    const finished = (n: number): NonNullable<FakeSession['subagents']>[number] => ({
+      id: `done${n}`, finished: true, background: false, entries: [assistantText(`s${n}`, 'Reviewed.', at(3))],
+    });
+    const claudeHome = await home([session(1, { status: 'busy', subagents: [1, 2, 3, 4].map(finished) }, [bashTool(at(2))])]);
+    const cacheFile = await tempCacheFile();
+    const s = source(claudeHome, { cacheFile });
+    const opened: string[] = [];
+    vi.spyOn(TranscriptReader.prototype, 'refresh').mockImplementation(function (this: TranscriptReader): Promise<TranscriptSummary> {
+      const path = pathOf(this);
+      if (path.includes('agent-done')) {
+        opened.push(path);
+        if (opened.length === 3) s.dispose();
+      }
+      return originalRefresh.call(this);
+    });
+
+    await s.refresh();
+    await s.whenSettled();
+
+    expect(opened).toHaveLength(3);
+    // The first count was written at once, the second waited for the 10-second slot and was written on dispose.
+    const stored = JSON.parse(await readFile(cacheFile, 'utf8')) as { entries: Record<string, unknown> };
+    expect(Object.keys(stored.entries)).toHaveLength(2);
+  });
+
+  it('does not call a stale foreground subagent blocking once the main session works again', async () => {
+    const s = source(await home([session(1, { status: 'busy', subagents: [subagent(false)] }, [
+      assistantToolUse('m1', 't1', 'Agent', { description: 'Review the cart' }, at(2)),
+      toolResult('t1', at(3)),
+      assistantToolUse('m2', 't2', 'Bash', { command: 'npm run test' }, at(4)),
+    ])]));
+
+    await s.refresh();
+
+    expect(s.getRecords()[0]).toMatchObject({ state: 'working', activeSubagents: 1 });
+  });
+
+  it('keeps a reader across one missing registry read', async () => {
+    const claudeHome = await home([session(1, { status: 'idle' }, [endTurn(2)])]);
+    const registryFile = join(claudeHome, 'sessions', '4101.json');
+    const s = source(claudeHome);
+    const reads = instrumentReads();
+    await s.refresh();
+
+    await rename(registryFile, `${registryFile}.away`);
+    await s.refresh();
+    const whileMissing = s.getRecords();
+    await rename(`${registryFile}.away`, registryFile);
+    await s.refresh();
+
+    expect(whileMissing).toEqual([]);
+    expect(s.getRecords()).toHaveLength(1);
+    expect(reads.readers.size).toBe(1);
+  });
+
+  it('looks for a transcript outside the working-folder project at most every 30 seconds', async () => {
+    let clock = NOW;
+    const claudeHome = await home([session(1, { status: 'idle' }, null)]);
+    const s = source(claudeHome, { now: () => clock });
+    await s.refresh();
+    await mkdir(join(claudeHome, 'projects', 'C--work-webshop-renamed'), { recursive: true });
+    await writeFile(join(claudeHome, 'projects', 'C--work-webshop-renamed', `${id(1)}.jsonl`),
+      JSON.stringify(aiTitle(id(1), 'Fix the cart total')) + '\n', 'utf8');
+
+    clock = NOW + 1000;
+    await s.refresh();
+    const soon = s.getRecords()[0]?.title;
+    clock = NOW + 31_000;
+    await s.refresh();
+
+    expect(soon).toBe('webshop-01');
+    expect(s.getRecords()[0]?.title).toBe('Fix the cart total');
   });
 
   it('does nothing once disposed', async () => {

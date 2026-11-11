@@ -2,8 +2,11 @@ import { appendFile, mkdir, mkdtemp, rm, unlink, utimes, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { zeroTokens } from '../../src/model/sessionRecord';
-import { SUBAGENT_STALE_MS, SubagentTracker } from '../../src/sources/claude/subagents';
+import { zeroTokens, type TokenTotals } from '../../src/model/sessionRecord';
+import {
+  COLD_RECHECK_MS, SUBAGENT_RECOUNT_MS, SUBAGENT_STALE_MS, SubagentTracker, type CountJob,
+} from '../../src/sources/claude/subagents';
+import { TranscriptReader } from '../../src/sources/claude/transcript';
 import { assistantText, makeClaudeHome, type FakeSession } from '../helpers/claudeHome';
 
 const SESSION = '00000000-0000-4000-8000-00000000beef';
@@ -20,6 +23,18 @@ async function subagentsDir(subagents: NonNullable<FakeSession['subagents']>): P
 
 const mtimeAgo = (path: string, now: number, ms: number): Promise<void> =>
   utimes(path, new Date(now - ms), new Date(now - ms));
+
+/** The token totals of one job, read the way the background worker reads them. */
+async function readTokens(job: CountJob): Promise<TokenTotals> {
+  return (await new TranscriptReader(job.path).refresh()).tokens;
+}
+
+/** Counts every job the tracker asks for as of `now`. */
+async function countAll(tracker: SubagentTracker, now: number): Promise<void> {
+  for (let job = tracker.nextJob(now); job !== undefined; job = tracker.nextJob(now)) {
+    tracker.setCount(job, await readTokens(job), now);
+  }
+}
 
 describe('SubagentTracker', () => {
   it('counts unfinished, recently written subagents as active', async () => {
@@ -57,33 +72,118 @@ describe('SubagentTracker', () => {
     expect(info.newestWriteAt).toBeCloseTo(now - SUBAGENT_STALE_MS, -1);
   });
 
-  it('sums subagent tokens and tolerates a missing folder', async () => {
+  it('tolerates a missing folder', async () => {
+    const dir = await subagentsDir([{ id: 'a1', finished: true, background: false, entries: [] }]);
+    const missing = new SubagentTracker(join(dir, '..', 'no-such-folder'));
+
+    expect(await missing.refresh(Date.now())).toEqual({ active: 0, total: 0, blocking: false, tokens: zeroTokens() });
+  });
+
+  it('reports tokens only when every subagent has been counted', async () => {
     const dir = await subagentsDir([
       { id: 'a1', finished: true, background: false, entries: [assistantText('m1', 'Done.', at(1), usage(10, 5, 100, 2))] },
       { id: 'a2', finished: false, background: true, entries: [assistantText('m2', 'Scanning.', at(2), usage(1, 2, 3, 4))] },
     ]);
-    const missing = new SubagentTracker(join(dir, '..', 'no-such-folder'));
+    const tracker = new SubagentTracker(dir);
+    const now = Date.now();
 
-    expect((await new SubagentTracker(dir).refresh(Date.now())).tokens)
-      .toEqual({ input: 11, output: 7, cacheRead: 103, cacheWrite: 6 });
-    expect(await missing.refresh(Date.now())).toEqual({ active: 0, total: 0, blocking: false, tokens: zeroTokens() });
+    const before = await tracker.refresh(now);
+    const first = tracker.nextJob(now)!;
+    const firstChanged = tracker.setCount(first, await readTokens(first), now);
+    const half = tracker.info();
+    const second = tracker.nextJob(now)!;
+    const secondChanged = tracker.setCount(second, await readTokens(second), now);
+
+    expect(before.tokens).toBeUndefined();
+    expect(firstChanged).toBe(false);
+    expect(half?.tokens).toBeUndefined();
+    expect(secondChanged).toBe(true);
+    expect(tracker.info()?.tokens).toEqual({ input: 11, output: 7, cacheRead: 103, cacheWrite: 6 });
+    expect(tracker.nextJob(now)).toBeUndefined();
+    expect((await tracker.refresh(now)).tokens).toEqual({ input: 11, output: 7, cacheRead: 103, cacheWrite: 6 });
   });
 
-  it('keeps one reader per file between refreshes and drops a file that is gone', async () => {
+  it('asks for a recount of a grown unfinished subagent at most every 10 seconds and drops a file that is gone', async () => {
     const dir = await subagentsDir([
       { id: 'a1', finished: false, background: true, entries: [assistantText('m1', 'Scanning.', at(1), usage(10, 1))] },
       { id: 'a2', finished: false, background: true, entries: [assistantText('m2', 'Reading.', at(2), usage(5, 1))] },
     ]);
     const tracker = new SubagentTracker(dir);
-    await tracker.refresh(Date.now());
+    const now = Date.now();
+    await tracker.refresh(now);
+    await countAll(tracker, now);
     await appendFile(join(dir, 'agent-a1.jsonl'), JSON.stringify(assistantText('m3', 'More.', at(3), usage(20, 2))) + '\n');
 
-    const grown = await tracker.refresh(Date.now());
+    await tracker.refresh(now + 1000);
+    const tooSoon = tracker.nextJob(now + 1000);
+    await tracker.refresh(now + SUBAGENT_RECOUNT_MS);
+    const recount = tracker.nextJob(now + SUBAGENT_RECOUNT_MS);
+    await countAll(tracker, now + SUBAGENT_RECOUNT_MS);
+    const grown = tracker.info();
     await unlink(join(dir, 'agent-a2.jsonl'));
-    const shrunk = await tracker.refresh(Date.now());
+    const shrunk = await tracker.refresh(now + SUBAGENT_RECOUNT_MS);
 
+    expect(tooSoon).toBeUndefined();
+    expect(recount).toMatchObject({ path: join(dir, 'agent-a1.jsonl'), finished: false, uncounted: false });
     expect(grown).toMatchObject({ total: 2, tokens: { input: 35, output: 4 } });
     expect(shrunk).toMatchObject({ active: 1, total: 1, tokens: { input: 30, output: 3 } });
+  });
+
+  it('keeps the count of a subagent that finished without writing again as its final count', async () => {
+    const dir = await subagentsDir([
+      { id: 'a1', finished: false, background: true, entries: [assistantText('m1', 'Scanning.', at(1), usage(10, 1))] },
+    ]);
+    const tracker = new SubagentTracker(dir);
+    const now = Date.now();
+    await tracker.refresh(now);
+    await countAll(tracker, now);
+
+    await writeFile(join(dir, 'agent-a1.meta.json'), JSON.stringify({ finished: true, requestShape: 'background' }), 'utf8');
+    await tracker.refresh(now + 1000);
+    const final = tracker.nextJob(now + 1000);
+    tracker.setCount(final!, final!.tokens!, now + 1000);
+
+    expect(final).toMatchObject({ finished: true, uncounted: false, tokens: { input: 10, output: 1 } });
+    expect(tracker.nextJob(now + 1000)).toBeUndefined();
+    expect(tracker.info()).toMatchObject({ active: 0, total: 1, tokens: { input: 10, output: 1 } });
+  });
+
+  it('never touches a finished subagent again', async () => {
+    const dir = await subagentsDir([
+      { id: 'a1', finished: true, background: false, entries: [assistantText('m1', 'Done.', at(1))] },
+      { id: 'a2', finished: false, background: true, entries: [assistantText('m2', 'Scanning.', at(2))] },
+    ]);
+    const tracker = new SubagentTracker(dir);
+    const now = Date.now();
+    const first = await tracker.refresh(now);
+
+    // A directory cannot be read, stat-ed as a file or parsed: any touch would change the answer or throw.
+    await rm(join(dir, 'agent-a1.jsonl'));
+    await rm(join(dir, 'agent-a1.meta.json'));
+    await mkdir(join(dir, 'agent-a1.jsonl'));
+    await mkdir(join(dir, 'agent-a1.meta.json'));
+    const second = await tracker.refresh(now + 1000);
+
+    expect(first).toMatchObject({ active: 1, total: 2 });
+    expect(second).toMatchObject({ active: 1, total: 2, newestWriteAt: first.newestWriteAt });
+  });
+
+  it('re-checks a cold unfinished subagent at most every 30 seconds', async () => {
+    const dir = await subagentsDir([
+      { id: 'a1', finished: false, background: false, entries: [assistantText('m1', 'Reading.', at(1))] },
+    ]);
+    const now = Date.now();
+    await mtimeAgo(join(dir, 'agent-a1.jsonl'), now, SUBAGENT_STALE_MS + 1);
+    const tracker = new SubagentTracker(dir);
+    const cold = await tracker.refresh(now);
+    await appendFile(join(dir, 'agent-a1.jsonl'), JSON.stringify(assistantText('m2', 'Back.', Date.now())) + '\n');
+
+    const soon = await tracker.refresh(now + 1000);
+    const later = await tracker.refresh(now + COLD_RECHECK_MS + 1000);
+
+    expect(cold).toMatchObject({ active: 0, total: 1 });
+    expect(soon).toMatchObject({ active: 0, total: 1 });
+    expect(later).toMatchObject({ active: 1, total: 1, blocking: true });
   });
 
   it('counts a subagent with a missing or malformed meta file as not finished', async () => {
