@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isCard, moveId, needsYou, sortRecords } from '../../src/model/order';
+import { isCard, mergeCardOrder, moveId, needsYou, sortRecords } from '../../src/model/order';
 import type { SessionState } from '../../src/model/sessionRecord';
 
 const ids = (records: { id: string }[]): string[] => records.map((r) => r.id);
@@ -81,5 +81,45 @@ describe('needsYou and isCard', () => {
   ])('%s: needsYou %s, isCard %s', (state, needs, card) => {
     expect(needsYou(state)).toBe(needs);
     expect(isCard(state)).toBe(card);
+  });
+});
+
+describe('mergeCardOrder', () => {
+  // Displayed: card a, idle i1, card b, idle i2, card c.
+  const displayed = ['a', 'i1', 'b', 'i2', 'c'];
+  const cardIds = ['a', 'b', 'c'];
+
+  it('puts the new card order into the card slots and keeps idle ids in their slots', () => {
+    expect(mergeCardOrder(displayed, cardIds, ['c', 'a', 'b'])).toEqual(['c', 'i1', 'a', 'i2', 'b']);
+    expect(mergeCardOrder(displayed, cardIds, ['b', 'c', 'a'])).toEqual(['b', 'i1', 'c', 'i2', 'a']);
+  });
+
+  it('ignores ids it does not know as cards, idle ones included', () => {
+    expect(mergeCardOrder(displayed, cardIds, ['ghost', 'c', 'i1', 'a', 'b'])).toEqual(['c', 'i1', 'a', 'i2', 'b']);
+  });
+
+  it('keeps cards missing from the message in their place', () => {
+    expect(mergeCardOrder(displayed, cardIds, ['c', 'a'])).toEqual(['c', 'i1', 'b', 'i2', 'a']);
+    expect(mergeCardOrder(displayed, cardIds, [])).toEqual(displayed);
+  });
+
+  it('uses a repeated id once', () => {
+    expect(mergeCardOrder(displayed, cardIds, ['c', 'c', 'a', 'b'])).toEqual(['c', 'i1', 'a', 'i2', 'b']);
+  });
+
+  it('lets an idle session return to its remembered slot when it becomes active again', () => {
+    const order = mergeCardOrder(displayed, cardIds, ['c', 'a', 'b']);
+    const records = order.map((id) => ({ id }));
+
+    // i1 turns active: sorting by the stored order puts it back between c and a.
+    expect(sortRecords(records, order).map((r) => r.id)).toEqual(['c', 'i1', 'a', 'i2', 'b']);
+  });
+
+  it('does not change its inputs', () => {
+    const shown = [...displayed];
+    const moved = ['c', 'a', 'b'];
+    mergeCardOrder(shown, cardIds, moved);
+    expect(shown).toEqual(displayed);
+    expect(moved).toEqual(['c', 'a', 'b']);
   });
 });

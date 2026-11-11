@@ -1,0 +1,440 @@
+// The hover preview (spec §5.8): a panel inside the view, beside the card, with the session's
+// details, its task list, a longer stretch of the last output and three actions. It opens after the
+// preview delay of hovering a card, or on Space on a focused card, and is updated in place by every
+// model. Every text enters through `textContent`; transcript text is untrusted.
+import { clampText, formatTokens } from '../model/format';
+import { isCard } from '../model/order';
+import type { Progress, SessionRecord, TokenTotals } from '../model/sessionRecord';
+import type { StringKey, Strings } from '../view/strings';
+import { chipLabel, line, setAge, titleText, tokenFigure } from './card';
+import { el, setAttr, showText, uniqueId } from './dom';
+import type { ViewModel, ViewRecord, WebviewMessage } from './protocol';
+
+/** Longest last output the preview holds; it scrolls inside the preview. */
+export const MAX_PREVIEW_TEXT = 4000;
+/** How long the pointer may be outside both card and preview (crossing the gap) before it closes. */
+const CLOSE_GRACE_MS = 150;
+/** Space between the card and the preview, and between the preview and the edge of the view. */
+const GAP = 6;
+const MARGIN = 4;
+
+const CARD = '[data-card]';
+const TOKEN_ROWS: [keyof TokenTotals, StringKey][] = [
+  ['input', 'field.input'], ['output', 'field.output'], ['cacheRead', 'field.cacheRead'], ['cacheWrite', 'field.cacheWrite'],
+];
+const TASK_MARKERS: Record<Progress['items'][number]['status'], string> = { done: '✓', inProgress: '▸', pending: '○' };
+
+export interface Box { left: number; top: number; right: number; bottom: number }
+
+/**
+ * Where the preview's top-left corner goes, in the coordinates of `anchor` and `area`: beside the
+ * card (right, then left) where there is room, else below or above it, else over it. The result
+ * always keeps a preview of `size` inside `area` (less a small margin), as long as it fits at all.
+ */
+export function placePreview(anchor: Box, size: { width: number; height: number }, area: Box): { left: number; top: number } {
+  const minX = area.left + MARGIN;
+  const maxX = area.right - MARGIN - size.width;
+  const minY = area.top + MARGIN;
+  const maxY = area.bottom - MARGIN - size.height;
+  const clampX = (x: number): number => Math.max(minX, Math.min(x, maxX));
+  const clampY = (y: number): number => Math.max(minY, Math.min(y, maxY));
+
+  const right = anchor.right + GAP;
+  if (right <= maxX) return { left: right, top: clampY(anchor.top) };
+  const left = anchor.left - GAP - size.width;
+  if (left >= minX) return { left, top: clampY(anchor.top) };
+  const below = anchor.bottom + GAP;
+  if (below <= maxY) return { left: clampX(anchor.left), top: below };
+  const above = anchor.top - GAP - size.height;
+  if (above >= minY) return { left: clampX(anchor.left), top: above };
+  return { left: clampX(anchor.left), top: clampY(anchor.top) };
+}
+
+interface PreviewHandlers {
+  open(id: string): void;
+  copyName(id: string): void;
+  markSeen(id: string): void;
+  close(): void;
+}
+
+/** A labelled line of the key/value block. */
+function fieldRow(list: HTMLElement, value: HTMLElement): HTMLElement {
+  const label = el('dt', 'preview-key');
+  value.classList.add('preview-value');
+  list.append(label, value);
+  return label;
+}
+
+/** The preview's DOM: built once, then updated in place for whichever record it shows. */
+class PreviewView {
+  readonly element = el('section', 'preview');
+  id = '';
+  private readonly title = el('div', 'preview-title');
+  private readonly closeButton = el('button', 'preview-close');
+  private readonly fields = el('dl', 'preview-fields');
+  private readonly labels = new Map<StringKey, HTMLElement>();
+  private readonly stateLabel = el('span', 'preview-state');
+  private readonly stateSep = el('span');
+  private readonly stateAge = el('span', 'age');
+  private readonly peer = el('span', 'preview-peer');
+  private readonly peerCopy = el('button', 'copy');
+  private readonly branch = el('span');
+  private readonly locationSep = el('span');
+  private readonly cwd = el('span', 'preview-path');
+  private readonly location = el('dd');
+  private readonly model = el('dd');
+  private readonly tokens = el('dd', 'preview-figure');
+  private readonly context = el('dd', 'preview-figure');
+  private readonly tokenTable = el('table', 'preview-tokens');
+  private readonly mainHead = el('th', 'preview-token-head');
+  private readonly subHead = el('th', 'preview-token-head');
+  private readonly tokenCells = new Map<keyof TokenTotals, { label: HTMLElement; main: HTMLElement; sub: HTMLElement }>();
+  private readonly tasks = el('section', 'preview-tasks-block');
+  private readonly tasksLabel = el('span', 'preview-tasks-label');
+  private readonly tasksCount = el('span', 'preview-tasks-count');
+  private readonly taskList = el('ol', 'preview-tasks');
+  private taskSignature = '';
+  private readonly output = el('div', 'preview-output');
+  private readonly openButton = el('button', 'preview-action');
+  private readonly copyButton = el('button', 'preview-action');
+  private readonly seenButton = el('button', 'preview-action');
+
+  constructor(handlers: PreviewHandlers) {
+    const preview = this.element;
+    preview.setAttribute('role', 'dialog');
+    preview.tabIndex = -1;
+    this.title.id = uniqueId('preview-title');
+    preview.setAttribute('aria-labelledby', this.title.id);
+
+    const header = el('div', 'preview-header');
+    this.closeButton.type = 'button';
+    this.closeButton.textContent = '×';
+    this.closeButton.addEventListener('click', () => handlers.close());
+    header.append(this.title, this.closeButton);
+
+    const state = el('dd');
+    state.append(this.stateLabel, this.stateSep, this.stateAge);
+    const name = el('dd');
+    this.peerCopy.type = 'button';
+    this.peerCopy.textContent = '⧉';
+    this.peerCopy.addEventListener('click', () => handlers.copyName(this.id));
+    name.append(this.peer, this.peerCopy);
+    this.cwd.dataset.field = 'cwd';
+    this.location.append(this.branch, this.locationSep, this.cwd);
+    const rows: [StringKey, HTMLElement][] = [
+      ['field.state', state], ['field.name', name], ['field.location', this.location],
+      ['field.model', this.model], ['field.tokens', this.tokens], ['field.context', this.context],
+    ];
+    for (const [key, value] of rows) this.labels.set(key, fieldRow(this.fields, value));
+
+    const head = el('thead');
+    const headRow = el('tr');
+    const corner = el('td', 'preview-token-corner');
+    for (const th of [this.mainHead, this.subHead]) th.setAttribute('scope', 'col');
+    headRow.append(corner, this.mainHead, this.subHead);
+    head.append(headRow);
+    const body = el('tbody');
+    for (const [part] of TOKEN_ROWS) {
+      const label = el('th', 'preview-token-label');
+      label.setAttribute('scope', 'row');
+      const cells = { label, main: el('td', 'preview-token-value'), sub: el('td', 'preview-token-value') };
+      const row = el('tr');
+      row.append(cells.label, cells.main, cells.sub);
+      body.append(row);
+      this.tokenCells.set(part, cells);
+    }
+    this.tokenTable.append(head, body);
+
+    const tasksHeading = el('div', 'preview-tasks-heading');
+    tasksHeading.append(this.tasksLabel, this.tasksCount);
+    this.tasks.append(tasksHeading, this.taskList);
+
+    const content = el('div', 'preview-body');
+    content.append(this.fields, this.tokenTable, this.tasks, this.output);
+
+    const footer = el('div', 'preview-footer');
+    for (const button of [this.openButton, this.copyButton, this.seenButton]) button.type = 'button';
+    this.openButton.addEventListener('click', () => handlers.open(this.id));
+    this.copyButton.addEventListener('click', () => handlers.copyName(this.id));
+    this.seenButton.addEventListener('click', () => handlers.markSeen(this.id));
+    footer.append(this.openButton, this.copyButton, this.seenButton);
+
+    preview.append(header, content, footer);
+  }
+
+  update(record: ViewRecord, model: ViewModel): void {
+    const { strings, locale, now } = model;
+    const unknown = strings['field.unknown'];
+    this.id = record.id;
+    if (this.element.dataset.state !== record.state) this.element.dataset.state = record.state;
+    showText(this.title, titleText(record, strings));
+    this.title.classList.toggle('unknown', line(record.title) === undefined);
+    for (const [key, label] of this.labels) showText(label, strings[key]);
+    setAttr(this.closeButton, 'aria-label', strings['preview.close']);
+    setAttr(this.closeButton, 'title', strings['preview.close']);
+
+    showText(this.stateLabel, chipLabel(record, strings));
+    setAge(this.stateAge, record.stateSince, now, locale);
+    showText(this.stateSep, this.stateAge.hidden ? undefined : ' · ');
+
+    const peer = line(record.peerName);
+    showText(this.peer, peer ?? unknown);
+    this.peer.classList.toggle('unknown', peer === undefined);
+    this.peerCopy.hidden = peer === undefined;
+    setAttr(this.peerCopy, 'aria-label', strings['action.copyName']);
+    setAttr(this.peerCopy, 'title', strings['action.copyName']);
+
+    const branch = line(record.branch);
+    const cwd = line(record.cwd);
+    showText(this.branch, branch ?? (cwd === undefined ? unknown : undefined));
+    showText(this.locationSep, branch !== undefined && cwd !== undefined ? ' · ' : undefined);
+    showText(this.cwd, cwd);
+    this.location.classList.toggle('unknown', branch === undefined && cwd === undefined);
+
+    const modelEffort = [line(record.model), line(record.effort)].filter((part) => part !== undefined).join(' · ');
+    this.setValue(this.model, modelEffort || undefined, unknown);
+
+    this.updateTokens(record, strings, locale);
+    this.updateTasks(record.progress, strings);
+
+    const loading = record.loading === true;
+    this.output.classList.toggle('quiet', loading);
+    let output: string | undefined;
+    if (loading) output = strings['card.loading'];
+    else if (record.lastOutput !== undefined) output = clampText(record.lastOutput, MAX_PREVIEW_TEXT).trim();
+    showText(this.output, output);
+
+    showText(this.openButton, strings['action.open']);
+    setAttr(this.openButton, 'title', record.canOpen ? undefined : record.cannotOpenReason);
+    showText(this.copyButton, strings['action.copyName']);
+    this.copyButton.hidden = peer === undefined;
+    showText(this.seenButton, strings['action.markSeen']);
+  }
+
+  private setValue(element: HTMLElement, text: string | undefined, unknown: string): void {
+    showText(element, text ?? unknown);
+    element.hidden = false;
+    element.classList.toggle('unknown', text === undefined);
+  }
+
+  private updateTokens(record: SessionRecord, strings: Strings, locale: string): void {
+    const unknown = strings['field.unknown'];
+    const tokens = record.loading === true ? undefined : record.tokens;
+    const figure = tokenFigure(record, locale);
+    this.setValue(this.tokens, figure && (figure.partial ? `${figure.text} · ${strings['tokens.partial']}` : figure.text), unknown);
+    const context = tokens?.contextSize;
+    this.setValue(this.context, context === undefined ? undefined : formatTokens(context, locale), unknown);
+
+    this.tokenTable.hidden = tokens === undefined;
+    if (tokens === undefined) return;
+    showText(this.mainHead, strings['field.main']);
+    showText(this.subHead, strings['field.subagents']);
+    const subagents = tokens.subagents;
+    for (const [part, key] of TOKEN_ROWS) {
+      const cells = this.tokenCells.get(part);
+      if (cells === undefined) continue;
+      showText(cells.label, strings[key]);
+      showText(cells.main, formatTokens(tokens.main[part], locale));
+      // The subagent lines stay unknown until every subagent transcript has been counted.
+      showText(cells.sub, subagents === undefined ? unknown : formatTokens(subagents[part], locale));
+      cells.sub.classList.toggle('unknown', subagents === undefined);
+    }
+  }
+
+  private updateTasks(progress: Progress | undefined, strings: Strings): void {
+    const known = progress !== undefined && Number.isFinite(progress.done) && Number.isFinite(progress.total) && progress.total > 0;
+    this.tasks.hidden = !known;
+    if (!known) return;
+    showText(this.tasksLabel, strings['field.tasks']);
+    showText(this.tasksCount, `${progress.done}/${progress.total}`);
+    const items = progress.items.map((item) => ({ status: item.status, label: line(item.label) ?? strings['field.unknown'] }));
+    const signature = JSON.stringify(items);
+    this.taskList.hidden = items.length === 0;
+    if (signature === this.taskSignature) return;
+    this.taskSignature = signature;
+    this.taskList.replaceChildren(...items.map((item) => {
+      const li = el('li', 'task');
+      li.dataset.status = item.status;
+      if (item.status === 'inProgress') li.setAttribute('aria-current', 'step');
+      const marker = el('span', 'task-marker');
+      marker.setAttribute('aria-hidden', 'true');
+      marker.textContent = TASK_MARKERS[item.status];
+      const label = el('span', 'task-label');
+      label.textContent = item.label;
+      li.append(marker, label);
+      return li;
+    }));
+  }
+}
+
+export interface PreviewController {
+  /** Call after every model: updates the open preview in place, or closes it when its card is gone. */
+  update(): void;
+}
+
+/**
+ * Adds the hover preview to `root`. `getRecord` and `model` read the current model; the preview posts
+ * `open`, `copyName` and `markSeen` through `post`. Listeners sit on `root` (and Escape on its
+ * document), so cards added by later models take part.
+ */
+export function attachPreview(
+  root: HTMLElement,
+  getRecord: (id: string) => ViewRecord | undefined,
+  model: () => ViewModel | undefined,
+  post: (m: WebviewMessage) => void,
+): PreviewController {
+  const view = new PreviewView({
+    open: (id) => { post({ type: 'open', id }); close(); },
+    copyName: (id) => post({ type: 'copyName', id }),
+    markSeen: (id) => post({ type: 'markSeen', id }),
+    close: () => close(),
+  });
+  const preview = view.element;
+  /** The card the open preview belongs to, and how it was opened. */
+  let anchor: HTMLElement | undefined;
+  let mode: 'hover' | 'keyboard' | undefined;
+  let pending: HTMLElement | undefined;
+  let openTimer: ReturnType<typeof setTimeout> | undefined;
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const cardOf = (target: EventTarget | null): HTMLElement | undefined => {
+    if (!(target instanceof Element) || preview.contains(target)) return undefined;
+    const card = target.closest<HTMLElement>(CARD);
+    return card !== null && root.contains(card) ? card : undefined;
+  };
+  const within = (node: EventTarget | null): boolean =>
+    node instanceof Node && (preview.contains(node) || (anchor?.contains(node) ?? false));
+
+  const cancelOpen = (): void => {
+    clearTimeout(openTimer);
+    openTimer = undefined;
+    pending = undefined;
+  };
+  const cancelClose = (): void => {
+    clearTimeout(closeTimer);
+    closeTimer = undefined;
+  };
+
+  function position(): void {
+    if (anchor === undefined) return;
+    const frame = root.getBoundingClientRect();
+    const area = {
+      left: frame.left + root.clientLeft,
+      top: frame.top + root.clientTop,
+      right: frame.left + root.clientLeft + root.clientWidth,
+      bottom: frame.top + root.clientTop + root.clientHeight,
+    };
+    preview.style.setProperty('max-width', `${Math.max(0, area.right - area.left - 2 * MARGIN)}px`);
+    preview.style.setProperty('max-height', `${Math.max(0, area.bottom - area.top - 2 * MARGIN)}px`);
+    const box = preview.getBoundingClientRect();
+    const place = placePreview(anchor.getBoundingClientRect(), { width: box.width, height: box.height }, area);
+    preview.style.setProperty('left', `${Math.round(place.left - area.left + root.scrollLeft)}px`);
+    preview.style.setProperty('top', `${Math.round(place.top - area.top + root.scrollTop)}px`);
+  }
+
+  function open(card: HTMLElement, how: 'hover' | 'keyboard'): void {
+    const id = card.dataset.id;
+    const record = id === undefined ? undefined : getRecord(id);
+    const current = model();
+    cancelOpen();
+    cancelClose();
+    if (record === undefined || current === undefined || !isCard(record.state)) return;
+    anchor = card;
+    mode = how;
+    view.update(record, current);
+    if (preview.parentElement !== root) root.append(preview);
+    position();
+    if (how === 'keyboard') preview.focus({ preventScroll: true });
+  }
+
+  /** Closes the preview; focus inside it goes back to its card. */
+  function close(): void {
+    cancelClose();
+    if (anchor === undefined) return;
+    const card = anchor;
+    const focusInside = preview.contains(document.activeElement);
+    anchor = undefined;
+    mode = undefined;
+    preview.remove();
+    if (focusInside && card.isConnected) card.focus({ preventScroll: true });
+  }
+
+  const scheduleClose = (): void => {
+    if (closeTimer !== undefined) return;
+    closeTimer = setTimeout(() => {
+      closeTimer = undefined;
+      if (mode === 'hover') close();
+    }, CLOSE_GRACE_MS);
+  };
+
+  const scheduleOpen = (card: HTMLElement): void => {
+    cancelOpen();
+    pending = card;
+    openTimer = setTimeout(() => {
+      openTimer = undefined;
+      const target = pending;
+      pending = undefined;
+      if (target?.isConnected && mode !== 'keyboard') open(target, 'hover');
+    }, model()?.previewDelayMs ?? 0);
+  };
+
+  root.addEventListener('mouseover', (event) => {
+    if (anchor !== undefined && within(event.target)) cancelClose();
+    const card = cardOf(event.target);
+    if (card === undefined || card === anchor || card === pending || mode === 'keyboard') return;
+    scheduleOpen(card);
+  });
+
+  root.addEventListener('mouseout', (event) => {
+    const to = event.relatedTarget;
+    if (pending !== undefined && !(to instanceof Node && pending.contains(to))) cancelOpen();
+    if (mode === 'hover' && !within(to)) scheduleClose();
+  });
+
+  root.addEventListener('keydown', (event) => {
+    if (event.key !== ' ' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const card = cardOf(event.target);
+    if (card === undefined || card !== event.target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    open(card, 'keyboard');
+  });
+
+  root.ownerDocument.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || anchor === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  });
+
+  // A keyboard-opened preview closes once focus has settled outside both the card and the preview.
+  root.addEventListener('focusout', () => {
+    if (mode !== 'keyboard') return;
+    setTimeout(() => {
+      if (mode === 'keyboard' && !within(document.activeElement)) close();
+    }, 0);
+  });
+
+  root.addEventListener('dragstart', () => {
+    cancelOpen();
+    close();
+  });
+  root.addEventListener('scroll', position);
+  root.ownerDocument.defaultView?.addEventListener('resize', position);
+
+  return {
+    update(): void {
+      if (pending !== undefined && !pending.isConnected) cancelOpen();
+      if (anchor === undefined) return;
+      const id = anchor.dataset.id;
+      const record = id === undefined ? undefined : getRecord(id);
+      const current = model();
+      if (record === undefined || current === undefined || !isCard(record.state) || !anchor.isConnected) {
+        close();
+        return;
+      }
+      view.update(record, current);
+      position();
+    },
+  };
+}

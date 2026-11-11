@@ -24,6 +24,23 @@ const PINNED: [string, string, string][] = [
   ['summary.needsYou', '{0} need you', '{0} oturum sizi bekliyor'],
   ['card.loading', 'Loading…', 'Yükleniyor…'],
   ['tokens.partial', 'Subagents not counted yet', 'Alt ajanlar henüz sayılmadı'],
+  ['open.notVsCodeSession', 'This session runs outside VS Code, so it cannot be opened from here.', 'Bu oturum VS Code dışında çalışıyor; buradan açılamaz.'],
+  ['open.otherWindow', 'This session belongs to another VS Code window.', 'Bu oturum başka bir VS Code penceresine ait.'],
+  ['open.extensionMissing', 'The Claude Code extension is not installed in this window.', 'Claude Code eklentisi bu pencerede kurulu değil.'],
+  ['field.state', 'State', 'Durum'],
+  ['field.name', 'Name', 'Kimlik'],
+  ['field.location', 'Location', 'Çalışma yeri'],
+  ['field.model', 'Model', 'Model'],
+  ['field.tokens', 'Tokens', 'Token'],
+  ['field.context', 'Context', 'Bağlam'],
+  ['field.input', 'Input', 'Girdi'],
+  ['field.output', 'Output', 'Çıktı'],
+  ['field.cacheRead', 'Cache read', 'Önbellek okuma'],
+  ['field.cacheWrite', 'Cache write', 'Önbellek yazma'],
+  ['field.main', 'Main session', 'Ana oturum'],
+  ['field.subagents', 'Subagents', 'Alt ajanlar'],
+  ['field.tasks', 'Tasks', 'Görevler'],
+  ['preview.close', 'Close', 'Kapat'],
 ];
 
 describe('strings', () => {

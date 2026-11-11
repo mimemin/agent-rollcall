@@ -2,18 +2,35 @@ import { mkdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { isCard, mergeCardOrder, sortRecords } from './model/order';
+import type { SessionRecord } from './model/sessionRecord';
 import type { SessionSource } from './sources/sessionSource';
 import { ClaudeCodeSource } from './sources/claude/claudeSource';
 import { resolveClaudeHome } from './sources/claude/paths';
 import { UserStateStore } from './state/userState';
+import { checkCanOpen, OFFICIAL_EXTENSION_ID, openSession } from './view/openSession';
 import { SessionsViewProvider } from './view/sessionsViewProvider';
 import { getStrings } from './view/strings';
+import { createTabSeenWatcher } from './view/tabSeen';
 import { buildViewModel } from './view/viewModel';
 import { VIEW_MODES, type ViewMode, type WebviewMessage } from './webview/protocol';
 
 const SECTION = 'agentRollcall';
 
 const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration(SECTION);
+
+/** This window's local workspace folders, as file system paths. */
+const workspaceFolderPaths = (): string[] =>
+  (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath);
+
+const officialInstalled = (): boolean => vscode.extensions.getExtension(OFFICIAL_EXTENSION_ID) !== undefined;
+
+/** What the seen watcher needs to know of a tab. */
+const describeTab = (tab: vscode.Tab): { label: string; viewType?: string; group: number } => ({
+  label: tab.label,
+  viewType: tab.input instanceof vscode.TabInputWebview ? tab.input.viewType : undefined,
+  group: tab.group.viewColumn,
+});
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const storage = context.globalStorageUri.fsPath;
@@ -41,6 +58,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       homeFound,
       // No sessions shown as "none" before they were read: only a missing home settles it sooner.
       loaded: homeChecked && (firstReadDone || !homeFound),
+      workspaceFolders: workspaceFolderPaths(),
+      officialInstalled: officialInstalled(),
+      platform: process.platform,
     }),
     onMessage: (message) => handleMessage(message),
   });
@@ -101,6 +121,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (picked !== undefined) await writeViewMode(picked.mode);
   }
 
+  /** The live record with this id; an id from the webview is only ever used to look one up. */
+  const findRecord = (id: string): SessionRecord | undefined => source?.getRecords().find((r) => r.id === id);
+
+  /** Marks the session seen, then opens it when this window can, or says why it cannot. Never starts a process. */
+  function openRecord(record: SessionRecord): void {
+    void store.markSeen(record.id, Date.now());
+    const check = checkCanOpen(record, workspaceFolderPaths(), officialInstalled(), process.platform);
+    if (!check.canOpen) {
+      void vscode.window.showInformationMessage(getStrings(vscode.env.language)[`open.${check.reason}`]);
+      return;
+    }
+    void openSession(
+      record.sessionId,
+      (command, ...args) => vscode.commands.executeCommand(command, ...args),
+      (uri) => vscode.env.openExternal(vscode.Uri.parse(uri, true)),
+      vscode.env.uriScheme,
+    ).catch(() => undefined);
+  }
+
+  /** Stores the new card order: every displayed record keeps its slot, the cards' slots take the new order. */
+  function reorder(cardOrder: string[]): void {
+    const displayed = sortRecords(source?.getRecords() ?? [], store.order());
+    const cards = displayed.filter((r) => isCard(r.state)).map((r) => r.id);
+    void store.setOrder(mergeCardOrder(displayed.map((r) => r.id), cards, cardOrder));
+  }
+
   function handleMessage(message: WebviewMessage): void {
     switch (message.type) {
       case 'ready':
@@ -110,15 +156,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         void writeViewMode(message.mode);
         return;
       case 'copyName': {
-        const name = source?.getRecords().find((r) => r.id === message.id)?.peerName;
+        const name = findRecord(message.id)?.peerName;
         if (name !== undefined) void vscode.env.clipboard.writeText(name);
         return;
       }
-      default:
-        // 'open' (the jump), 'markSeen' and 'reorder' arrive with the tasks that build them.
+      case 'open': {
+        const record = findRecord(message.id);
+        if (record !== undefined) openRecord(record);
+        return;
+      }
+      case 'markSeen': {
+        const record = findRecord(message.id);
+        if (record !== undefined) void store.markSeen(record.id, Date.now());
+        return;
+      }
+      case 'reorder':
+        reorder(message.ids);
         return;
     }
   }
+
+  // Switching to a session's tab marks it seen. Only a change of the active tab counts; nothing is focused or revealed.
+  const tabWatcher = createTabSeenWatcher<vscode.Tab>({
+    activeTab: () => vscode.window.tabGroups.activeTabGroup.activeTab,
+    describe: describeTab,
+    records: () => source?.getRecords() ?? [],
+    markSeen: (id) => void store.markSeen(id, Date.now()),
+  });
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(SessionsViewProvider.viewId, provider),
@@ -130,6 +194,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       void source?.refresh();
     }),
     { dispose: () => { sourceListener?.dispose(); source?.dispose(); } },
+    vscode.window.tabGroups.onDidChangeTabs(() => tabWatcher.check()),
+    vscode.window.tabGroups.onDidChangeTabGroups(() => tabWatcher.check()),
+    // Whether a record can be opened depends on the window's folders and on the official extension.
+    vscode.workspace.onDidChangeWorkspaceFolders(() => provider.update()),
+    vscode.extensions.onDidChange(() => provider.update()),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration(`${SECTION}.claudeHome`)) startSource();
       else if (event.affectsConfiguration(`${SECTION}.viewMode`) || event.affectsConfiguration(`${SECTION}.previewDelayMs`)) {

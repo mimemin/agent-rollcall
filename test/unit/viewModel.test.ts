@@ -23,6 +23,9 @@ const inputs = (over: Partial<Parameters<typeof buildViewModel>[0]> = {}): Param
   now: 5_000,
   homeFound: true,
   loaded: true,
+  workspaceFolders: ['/work/webshop'],
+  officialInstalled: true,
+  platform: 'linux',
   ...over,
 });
 
@@ -39,11 +42,30 @@ describe('buildViewModel', () => {
     expect(model.records.map((r) => r.sessionId)).toEqual(['a', 'b', 'c']);
   });
 
-  it('marks every record as not openable, with no reason yet', () => {
-    const model = buildViewModel(inputs({ records: [record('a'), record('b')] }));
+  it('lets only official-extension sessions of this window be opened, and says why the others cannot', () => {
+    const model = buildViewModel(inputs({
+      records: [
+        record('here', { entrypoint: 'claude-vscode', cwd: '/work/webshop/api' }),
+        record('cli', { entrypoint: 'cli', cwd: '/work/webshop' }),
+        record('other', { entrypoint: 'claude-vscode', cwd: '/work/other' }),
+      ],
+    }));
+    const byId = (sessionId: string) => model.records.find((r) => r.sessionId === sessionId);
 
-    expect(model.records.every((r) => r.canOpen === false && r.cannotOpenReason === undefined)).toBe(true);
-    expect(model.records.every((r) => !('cannotOpenReason' in r))).toBe(true);
+    expect(byId('here')?.canOpen).toBe(true);
+    expect('cannotOpenReason' in (byId('here') ?? {})).toBe(false);
+    expect(byId('cli')).toMatchObject({ canOpen: false, cannotOpenReason: 'This session runs outside VS Code, so it cannot be opened from here.' });
+    expect(byId('other')).toMatchObject({ canOpen: false, cannotOpenReason: 'This session belongs to another VS Code window.' });
+  });
+
+  it('says so when the official extension is missing, in the language of the user', () => {
+    const model = buildViewModel(inputs({
+      records: [record('here', { entrypoint: 'claude-vscode', cwd: '/work/webshop' })],
+      officialInstalled: false,
+      locale: 'tr',
+    }));
+
+    expect(model.records[0]).toMatchObject({ canOpen: false, cannotOpenReason: 'Claude Code eklentisi bu pencerede kurulu değil.' });
   });
 
   it('does not change the records it is given', () => {

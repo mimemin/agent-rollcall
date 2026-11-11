@@ -10,4 +10,13 @@ describe('extension manifest', () => {
     expect(pkg.activationEvents).toEqual(['onStartupFinished']);
     expect((pkg as { dependencies?: object }).dependencies ?? {}).toEqual({});
   });
+  it('puts the view mode control in the Sessions view title bar, with an icon', () => {
+    const menus = (pkg.contributes as { menus?: Record<string, { command: string; when?: string; group?: string }[]> }).menus ?? {};
+    const entry = (menus['view/title'] ?? []).find((m) => m.command === 'agentRollcall.setViewMode');
+    const command = (pkg.contributes.commands as { command: string; icon?: string }[]).find((c) => c.command === 'agentRollcall.setViewMode');
+
+    expect(entry?.when).toBe('view == agentRollcall.sessions');
+    expect(entry?.group).toBe('navigation');
+    expect(command?.icon).toMatch(/^\$\([a-z-]+\)$/);
+  });
 });

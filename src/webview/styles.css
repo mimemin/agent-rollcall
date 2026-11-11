@@ -23,6 +23,8 @@ body {
 
 .app {
   container: app / size;
+  /* The hover preview is placed inside this box, in its scrolled content coordinates. */
+  position: relative;
   box-sizing: border-box;
   height: 100%;
   overflow: auto;
@@ -89,16 +91,24 @@ body {
 .card:focus-visible,
 .idle-row:focus-visible,
 .idle-toggle:focus-visible,
-.copy:focus-visible {
+.copy:focus-visible,
+.preview:focus-visible,
+.preview-close:focus-visible,
+.preview-action:focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: 1px;
 }
 
-.card[data-state="working"] { --state-colour: var(--vscode-charts-green); }
+.card[data-state="working"],
+.preview[data-state="working"] { --state-colour: var(--vscode-charts-green); }
 .card[data-state="waitingOnSubagents"],
-.card[data-state="waitingOnBackground"] { --state-colour: var(--vscode-charts-purple); }
-.card[data-state="waitingForYou"] { --state-colour: var(--vscode-charts-orange); }
-.card[data-state="yourTurn"] { --state-colour: var(--vscode-charts-blue); }
+.card[data-state="waitingOnBackground"],
+.preview[data-state="waitingOnSubagents"],
+.preview[data-state="waitingOnBackground"] { --state-colour: var(--vscode-charts-purple); }
+.card[data-state="waitingForYou"],
+.preview[data-state="waitingForYou"] { --state-colour: var(--vscode-charts-orange); }
+.card[data-state="yourTurn"],
+.preview[data-state="yourTurn"] { --state-colour: var(--vscode-charts-blue); }
 
 /* The two states that need the user carry their colour on the edge as well. */
 .card[data-state="waitingForYou"],
@@ -424,6 +434,242 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---- Reordering: a dragged card fades, the card whose place it would take gets a dashed edge -- */
+
+.card.dragging {
+  opacity: 0.5;
+}
+
+.card.drop-target {
+  outline: 1px dashed var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+/* ---- Hover preview: laid out like the editor's rich hover, bounded by the view ---------------- */
+
+.preview {
+  --meta-size: calc(var(--vscode-font-size) - 1px);
+  --state-colour: var(--vscode-descriptionForeground);
+  position: absolute;
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 26rem;
+  border: 1px solid var(--vscode-editorHoverWidget-border);
+  border-radius: 6px;
+  background: var(--vscode-editorHoverWidget-background);
+  color: var(--vscode-editorHoverWidget-foreground);
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow);
+  overflow: hidden;
+}
+
+.preview *,
+.preview *::before,
+.preview *::after {
+  box-sizing: border-box;
+}
+
+.preview:focus {
+  outline: none;
+}
+
+.preview-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border-bottom: 1px solid var(--vscode-editorHoverWidget-border);
+}
+
+.preview-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 2px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.preview-close {
+  flex: none;
+  padding: 0 6px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1.2em;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.preview-close:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+/* The only part that scrolls: the header and the actions stay in view in a short panel. */
+.preview-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.preview-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0;
+  font-size: var(--meta-size);
+}
+
+.preview-key {
+  color: var(--vscode-descriptionForeground);
+}
+
+.preview-value {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.preview-state {
+  color: var(--state-colour);
+  font-weight: 600;
+}
+
+.preview-peer,
+.preview-path {
+  font-family: var(--vscode-editor-font-family);
+}
+
+.preview .unknown {
+  color: var(--vscode-descriptionForeground);
+  font-weight: 400;
+}
+
+.preview-figure,
+.preview-tokens {
+  font-variant-numeric: tabular-nums;
+}
+
+.preview-tokens {
+  align-self: flex-start;
+  border-collapse: collapse;
+  font-size: var(--meta-size);
+}
+
+.preview-token-head,
+.preview-token-label,
+.preview-token-value {
+  padding: 1px 0 1px 16px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.preview-token-head,
+.preview-token-label {
+  color: var(--vscode-descriptionForeground);
+}
+
+.preview-token-label {
+  padding-left: 0;
+  text-align: left;
+}
+
+.preview-token-head,
+.preview-token-value {
+  text-align: right;
+}
+
+.preview-tasks-heading {
+  display: flex;
+  gap: 6px;
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--meta-size);
+}
+
+.preview-tasks-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.preview-tasks {
+  display: grid;
+  gap: 1px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--meta-size);
+}
+
+/* Each task shows its status as a shape (done, current, pending); the colour only repeats it. */
+.task {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  color: var(--vscode-descriptionForeground);
+}
+
+.task[data-status="inProgress"] {
+  color: var(--vscode-editorHoverWidget-foreground);
+  font-weight: 600;
+}
+
+.task[data-status="done"] .task-marker {
+  color: var(--vscode-charts-green);
+}
+
+.task-marker {
+  flex: none;
+  width: 1em;
+  text-align: center;
+}
+
+.task-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.preview-output {
+  padding-top: 8px;
+  border-top: 1px solid var(--vscode-editorHoverWidget-border);
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.preview-output.quiet {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+.preview-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--vscode-editorHoverWidget-border);
+  background: var(--vscode-editorHoverWidget-statusBarBackground);
+  font-size: var(--meta-size);
+}
+
+.preview-action {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--vscode-textLink-foreground);
+  font: inherit;
+  cursor: pointer;
+}
+
+.preview-action:hover {
+  color: var(--vscode-textLink-activeForeground);
+  text-decoration: underline;
 }
 
 /* ---- Panel size ---------------------------------------------------------------------------- */

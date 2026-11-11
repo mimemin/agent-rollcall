@@ -1,6 +1,9 @@
 // Webview entry: receives models from the host, draws them, and keeps the ages ticking between models.
+// The hover preview and card reordering are attached once; they follow the cards of every model.
+import { attachPreview } from './preview';
 import type { HostMessage, ViewModel, WebviewMessage } from './protocol';
 import { readUiState, renderApp, tickAges, type UiStateStore } from './render';
+import { attachReorder } from './reorder';
 
 interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
@@ -23,11 +26,15 @@ const post = (message: WebviewMessage): void => vscode.postMessage(message);
 
 let model: ViewModel | undefined;
 
+const preview = attachPreview(root, (id) => model?.records.find((r) => r.id === id), () => model, post);
+attachReorder(root, post);
+
 window.addEventListener('message', (event: MessageEvent<unknown>) => {
   const message = event.data as Partial<HostMessage> | null;
   if (message?.type !== 'model' || typeof message.model !== 'object' || message.model === null) return;
   model = message.model;
   renderApp(root, model, post, ui);
+  preview.update();
 });
 
 setInterval(() => {

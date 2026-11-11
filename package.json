@@ -56,9 +56,19 @@
       {
         "command": "agentRollcall.setViewMode",
         "title": "%command.setViewMode.title%",
-        "category": "Agent Rollcall"
+        "category": "Agent Rollcall",
+        "icon": "$(layout)"
       }
     ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "agentRollcall.setViewMode",
+          "when": "view == agentRollcall.sessions",
+          "group": "navigation"
+        }
+      ]
+    },
     "configuration": {
       "title": "Agent Rollcall",
       "properties": {

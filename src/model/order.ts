@@ -37,6 +37,22 @@ export function moveId(order: string[], id: string, beforeId: string | undefined
   return [...without.slice(0, at), id, ...without.slice(at)];
 }
 
+/**
+ * The order to remember after the user reordered the cards: `displayedIds` (every record, cards and
+ * idle ones, as shown) with the slots of the cards in `newCardOrder` refilled in that new order.
+ * Idle ids keep their slots, so an idle session returns to its place when it becomes active again.
+ * Ids of `newCardOrder` that are not shown cards are ignored, a repeated id counts once, and a card
+ * missing from `newCardOrder` keeps its slot. Returns a new array; the inputs are not changed.
+ */
+export function mergeCardOrder(displayedIds: string[], cardIds: string[], newCardOrder: string[]): string[] {
+  const shown = new Set(displayedIds);
+  const cards = new Set(cardIds.filter((id) => shown.has(id)));
+  const moved = [...new Set(newCardOrder.filter((id) => cards.has(id)))];
+  const slots = new Set(moved);
+  let next = 0;
+  return displayedIds.map((id) => (slots.has(id) ? moved[next++] ?? id : id));
+}
+
 /** States in which the session waits for the user. */
 export function needsYou(state: SessionState): boolean {
   return state === 'waitingForYou' || state === 'yourTurn';

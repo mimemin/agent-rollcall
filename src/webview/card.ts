@@ -102,6 +102,8 @@ export class CardView {
     card.dataset.card = '';
     card.dataset.id = id;
     card.tabIndex = 0;
+    // Dragged to reorder (`reorder.ts`); idle rows are not cards and never draggable.
+    card.setAttribute('draggable', 'true');
     // A group, not a button: a button's content is presentational, which would hide the message
     // and the footer from assistive technology and strip the copy control of its role.
     card.setAttribute('role', 'group');
