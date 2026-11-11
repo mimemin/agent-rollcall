@@ -63,6 +63,25 @@ describe('SubagentTracker', () => {
     expect(await new SubagentTracker(dir).refresh(Date.now())).toMatchObject({ active: 1, activeBackground: 1, total: 2, blocking: false });
   });
 
+  it('keeps a background subagent background when its meta file cannot be read on a later scan', async () => {
+    const dir = await subagentsDir([
+      { id: 'a1', finished: false, background: true, entries: [assistantText('m1', 'Scanning.', at(1))] },
+    ]);
+    const tracker = new SubagentTracker(dir);
+    const now = Date.now();
+    const first = await tracker.refresh(now);
+
+    // Caught mid-write: the run shape is unreadable for this scan.
+    await writeFile(join(dir, 'agent-a1.meta.json'), '{ "requestShape": "backgr', 'utf8');
+    const halfWritten = await tracker.refresh(now + 1000);
+    await unlink(join(dir, 'agent-a1.meta.json'));
+    const missing = await tracker.refresh(now + 2000);
+
+    expect(first).toMatchObject({ active: 1, activeBackground: 1, blocking: false });
+    expect(halfWritten).toMatchObject({ active: 1, activeBackground: 1, blocking: false });
+    expect(missing).toMatchObject({ active: 1, activeBackground: 1, blocking: false });
+  });
+
   it('ignores an unfinished subagent that has been silent for 30 minutes', async () => {
     const dir = await subagentsDir([
       { id: 'a1', finished: false, background: false, entries: [assistantText('m1', 'Reading.', at(1))] },

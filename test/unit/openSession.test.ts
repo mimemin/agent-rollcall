@@ -114,7 +114,7 @@ describe('openSession', () => {
 
 const record = (fields: Partial<SessionRecord> = {}): SessionRecord => ({
   id: `claude-code:${SESSION}`, source: 'claude-code', sessionId: SESSION, state: 'yourTurn', endsWithQuestion: false,
-  title: 'Fix the cart total', activeSubagents: 0, entrypoint: 'claude-vscode', cwd: 'C:\work\webshop', ...fields,
+  title: 'Fix the cart total', activeSubagents: 0, entrypoint: 'claude-vscode', cwd: 'C:\\work\\webshop', ...fields,
 });
 
 /** Every effect `openRecord` takes, as spies; `exec` and `openUri` succeed unless replaced. */
@@ -191,8 +191,8 @@ describe('openRecord', () => {
 });
 
 describe('openableRecords', () => {
-  const here = record({ id: 'claude-code:a', title: 'webshop docs', cwd: 'C:\work\webshop' });
-  const elsewhere = record({ id: 'claude-code:b', title: 'webshop docs', cwd: 'C:\work\admin' });
+  const here = record({ id: 'claude-code:a', title: 'webshop docs', cwd: 'C:\\work\\webshop' });
+  const elsewhere = record({ id: 'claude-code:b', title: 'webshop docs', cwd: 'C:\\work\\admin' });
   const tab = { label: 'webshop docs', viewType: 'claudeVSCodePanel', group: 1 };
 
   const watch = (records: SessionRecord[]): { markSeen: ReturnType<typeof vi.fn>; activate(): void } => {
@@ -201,16 +201,16 @@ describe('openableRecords', () => {
     const w = createTabSeenWatcher({
       activeTab: () => active,
       describe: (t: typeof tab) => t,
-      records: () => openableRecords(records, ['C:\work\webshop'], true, 'win32'),
+      records: () => openableRecords(records, ['C:\\work\\webshop'], true, 'win32'),
       markSeen,
     });
     return { markSeen, activate: () => { active = tab; w.check(); } };
   };
 
   it('keeps only the records this window can open', () => {
-    expect(openableRecords([here, elsewhere, record({ id: 'claude-code:c', entrypoint: 'cli' })], ['C:\work\webshop'], true, 'win32'))
+    expect(openableRecords([here, elsewhere, record({ id: 'claude-code:c', entrypoint: 'cli' })], ['C:\\work\\webshop'], true, 'win32'))
       .toEqual([here]);
-    expect(openableRecords([here], ['C:\work\webshop'], false, 'win32')).toEqual([]);
+    expect(openableRecords([here], ['C:\\work\\webshop'], false, 'win32')).toEqual([]);
   });
 
   it('lets a same-titled session in another folder neither block the tab mark nor receive it', () => {

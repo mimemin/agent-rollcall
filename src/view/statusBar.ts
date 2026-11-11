@@ -60,7 +60,8 @@ function ariaOf(count: number, strings: Strings, loaded: boolean): string {
 /**
  * The status model for `records`: the sessions that need the user, those waiting for the user first,
  * each group in the order of the cards (`order` is the remembered card order). `loaded` is whether the
- * sessions have been read once (the view's `loaded`); until then "no session needs you" is a guess.
+ * sessions have been read once (the view's `loaded`); until then, and while any record is still
+ * `loading` (its transcript not yet read to its end), "no session needs you" is a guess.
  */
 export function buildStatus(records: SessionRecord[], strings: Strings, order: string[] = [], loaded = true): StatusModel {
   const count = needsYouCount(records);
@@ -76,7 +77,7 @@ export function buildStatus(records: SessionRecord[], strings: Strings, order: s
       excerpt: excerptOf(r),
     })),
     anyWaiting: waiting.length > 0,
-    aria: ariaOf(count, strings, loaded),
+    aria: ariaOf(count, strings, loaded && !records.some((r) => r.loading === true)),
   };
 }
 

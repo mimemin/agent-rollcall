@@ -157,6 +157,15 @@ describe('buildStatus', () => {
     // A session already known to need the user is not a guess.
     expect(buildStatus([record('a', { state: 'yourTurn' })], strings, [], false).aria).toBe('1 session needs you');
   });
+
+  it('keeps the loading wording while a record has not been read to its end', () => {
+    const loading = buildStatus([record('a', { state: 'idle', loading: true }), record('b', { state: 'idle' })], strings, [], true);
+    const read = buildStatus([record('a', { state: 'idle' }), record('b', { state: 'idle' })], strings, [], true);
+
+    expect(loading.aria).toBe('Sessions');
+    expect(loading.text).toBe('Sessions');
+    expect(read.aria).toBe('No session needs you');
+  });
 });
 
 describe('defuseAutolinks', () => {

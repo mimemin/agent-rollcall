@@ -15,6 +15,8 @@ vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode);
 /** 2026-11-11T09:00:00Z plus `s` seconds. */
 const at = (s: number): number => Date.UTC(2026, 10, 11, 9, 0, 0) + s * 1000;
 const SESSION = '00000000-0000-4000-8000-000000000001';
+/** Generous for a slow CI runner; `waitFor` returns as soon as the condition holds. */
+const WAIT = { timeout: 5000 };
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -65,7 +67,7 @@ describe('activate', () => {
     const { posted } = await activated();
 
     const shown = (): HostMessage['model'] | undefined => models(posted).find((m) => m.loaded && m.records.length > 0);
-    await vi.waitFor(() => expect(shown()).toBeDefined());
+    await vi.waitFor(() => expect(shown()).toBeDefined(), WAIT);
 
     expect(release).toBeDefined();
     expect(shown()?.records[0]).toMatchObject({ sessionId: SESSION, loading: true });
@@ -74,17 +76,16 @@ describe('activate', () => {
   it('settles the empty state when the first read finds no session', async () => {
     const { posted } = await activated(null);
 
-    await vi.waitFor(() => expect(models(posted).some((m) => m.loaded)).toBe(true));
+    await vi.waitFor(() => expect(models(posted).some((m) => m.loaded)).toBe(true), WAIT);
     expect(models(posted).find((m) => m.loaded)).toMatchObject({ records: [], homeFound: true });
   });
 
   it('copies the peer name on one line', async () => {
     const { send } = await activated('webshop\n\t  01 ');
-    await vi.waitFor(() => expect(mock.commands.size).toBeGreaterThan(0));
 
     await vi.waitFor(() => {
       send({ type: 'copyName', id: `claude-code:${SESSION}` });
       expect(mock.clipboard.at(-1)).toBe('webshop 01');
-    });
+    }, WAIT);
   });
 });

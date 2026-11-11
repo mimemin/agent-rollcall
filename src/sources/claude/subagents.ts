@@ -241,7 +241,9 @@ export class SubagentTracker {
     }
     const entry: Known = k ?? { finished: false, background: false, size: s.size, mtimeMs: s.mtimeMs, checkedAt: now };
     if (entry.size !== s.size || entry.mtimeMs !== s.mtimeMs) delete entry.failedAt;
-    Object.assign(entry, { finished: meta.finished, background: meta.requestShape === 'background', ...s, checkedAt: now });
+    // The run shape never changes: once seen as background, a meta caught mid-write or gone does not undo it.
+    const background = entry.background || meta.requestShape === 'background';
+    Object.assign(entry, { finished: meta.finished, background, ...s, checkedAt: now });
     delete entry.unstated;
     if (meta.finished) {
       entry.finishedSeenAt = now;
