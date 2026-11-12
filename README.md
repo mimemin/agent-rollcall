@@ -19,7 +19,8 @@ will replace it.*
 
 > **Status: pre-release.** Version 0.1.0 has not been released yet. Its behaviour is covered by automated tests
 > and was checked in a browser harness; it has not yet been accepted in day-to-day use in a real VS Code window.
-> Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic.
+> Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic; see
+> [Trademarks](#trademarks).
 
 ## What it shows
 
@@ -214,6 +215,23 @@ Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING
 try the extension against a synthetic set of sessions (`node scripts/demo-home.mjs`). Please report security issues
 privately, as [SECURITY.md](SECURITY.md) describes. Everyone taking part is expected to follow the
 [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Trademarks
+
+Agent Rollcall is an independent, non-commercial open-source project. It is not made by, endorsed by, sponsored by
+or affiliated with Anthropic, OpenAI, GitHub, Microsoft, Google or any other company whose product it reads or
+names.
+
+- *Claude* and *Claude Code* are trademarks of Anthropic, PBC. *Visual Studio Code* is a trademark of Microsoft
+  Corporation. Every other product name on this page is a trademark of its owner.
+- These names are used for one purpose: to say which tool a session belongs to and which software the extension
+  works with. No name is used in a way meant to suggest a partnership or an approval.
+- The [MIT licence](LICENSE) covers this project's own code, documentation and icon. It grants no right in anyone
+  else's names, logos or marks.
+
+**If you own one of these marks** and want the way it is used here changed or removed, open an
+[issue](https://github.com/mimemin/agent-rollcall/issues) and say which one. It will be changed or taken out
+promptly; no formal notice is needed.
 
 ## License
 
