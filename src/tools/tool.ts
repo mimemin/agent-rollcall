@@ -16,9 +16,12 @@ export interface ToolStatus {
   loaded: boolean;
 }
 
+/**
+ * After `dispose()`, `start()`, `refresh()` and `checkHome()` do nothing: no read, no event, nothing left to dispose.
+ */
 export interface Tool {
   readonly info: ToolInfo;
-  /** Reads its settings and starts reading; a second call replaces the first run. */
+  /** Reads its settings and starts reading; a second call replaces the first run. Never throws. */
   start(): void;
   /** Reads now and looks for the data folder again. Never rejects. */
   refresh(): Promise<void>;
@@ -41,6 +44,7 @@ export interface Tool {
    * `ToolHost.setting`; the host adds the extension's section. Never throws.
    */
   affectedBy(affects: (key: string) => boolean): boolean;
+  /** Stops reading and drops every subscription and listener; a second call does nothing. */
   dispose(): void;
 }
 

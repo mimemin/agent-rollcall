@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { SessionRecord } from '../../src/model/sessionRecord';
+import { ClaudeCodeSource } from '../../src/sources/claude/claudeSource';
 import { CLAUDE_FACTORY } from '../../src/tools/claude/claudeTool';
 import type { Tool } from '../../src/tools/tool';
 import { getStrings } from '../../src/view/strings';
@@ -43,7 +44,7 @@ const record = (over: Partial<SessionRecord> = {}): SessionRecord => ({
 async function created(
   name: string | null = 'webshop-01',
   options: { pid?: number; remembered?: unknown; folders?: string[]; home?: string } = {},
-): Promise<{ tool: Tool; workspace: Map<string, unknown>; marked: string[] }> {
+): Promise<{ tool: Tool; workspace: Map<string, unknown>; marked: string[]; home: string }> {
   const made = await makeClaudeHome(name === null ? [] : [{
     pid: options.pid ?? process.pid, sessionId: SESSION, name, status: 'idle',
     transcript: [userPrompt('Fix the cart total.', at(1)), assistantText('m1', 'The cart total is fixed.', at(2))],
@@ -72,7 +73,7 @@ async function created(
     setting: <T>(key: string) => mock.settings[`agentRollcall.${key}`] as T | undefined,
   });
   onTestFinished(() => tool.dispose());
-  return { tool, workspace, marked };
+  return { tool, workspace, marked, home: made.home };
 }
 
 describe('the Claude Code tool', () => {
@@ -102,6 +103,34 @@ describe('the Claude Code tool', () => {
 
     expect(tool.affectedBy((key) => key === 'claudeHome')).toBe(true);
     expect(tool.affectedBy((key) => key === 'viewMode')).toBe(false);
+  });
+
+  it('reads nothing and fires nothing once it is disposed', async () => {
+    const { tool } = await created();
+    const read = vi.spyOn(ClaudeCodeSource.prototype, 'start');
+    onTestFinished(() => { read.mockRestore(); });
+    tool.dispose();
+    const fired = vi.fn();
+    tool.onDidChange(fired);
+
+    tool.start();
+    await tool.refresh();
+    await tool.checkHome();
+
+    expect(read).not.toHaveBeenCalled();
+    expect(fired).not.toHaveBeenCalled();
+    expect(tool.getRecords()).toEqual([]);
+  });
+
+  it('does not throw from start when the home setting is not text, and reads the home it falls back to', async () => {
+    const { tool, home } = await created();
+    vi.stubEnv('CLAUDE_CONFIG_DIR', home);
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    mock.settings['agentRollcall.claudeHome'] = 42;
+
+    expect(() => tool.start()).not.toThrow();
+
+    await vi.waitFor(() => expect(tool.getRecords().map((r) => r.id)).toEqual([`claude-code:${SESSION}`]), WAIT);
   });
 
   it('says in the user\'s language why a terminal session cannot be opened', async () => {

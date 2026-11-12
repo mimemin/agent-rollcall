@@ -55,6 +55,8 @@ class ClaudeTool implements Tool {
   private firstReadDone = false;
   private source: ClaudeCodeSource | undefined;
   private sourceListener: Disposable | undefined;
+  /** Set by `dispose()`: from then on nothing is read and nothing fires. */
+  private disposed = false;
 
   constructor(private readonly host: ToolHost) {
     const workspaceState = host.context.workspaceState;
@@ -85,9 +87,12 @@ class ClaudeTool implements Tool {
   }
 
   start(): void {
+    if (this.disposed) return;
     this.sourceListener?.dispose();
     this.source?.dispose();
-    this.home = resolveClaudeHome(this.host.setting<string>(HOME_SETTING), process.env, homedir());
+    // A setting that is not text (a hand-edited settings file) counts as not set.
+    const setting = this.host.setting<unknown>(HOME_SETTING);
+    this.home = resolveClaudeHome(typeof setting === 'string' ? setting : undefined, process.env, homedir());
     const next = new ClaudeCodeSource({
       home: this.home,
       seenAt: (id) => this.host.seenAt(id),
@@ -111,11 +116,13 @@ class ClaudeTool implements Tool {
   }
 
   async refresh(): Promise<void> {
+    if (this.disposed) return;
     await Promise.all([this.source?.refresh(), this.checkHome()]);
   }
 
   /** Looks for the Claude home again and fires when the answer changed. */
   async checkHome(): Promise<void> {
+    if (this.disposed) return;
     const checked = this.home;
     const found = await stat(checked).then((s) => s.isDirectory(), () => false);
     if (checked !== this.home || (this.homeChecked && found === this.homeFound)) return;
@@ -180,6 +187,8 @@ class ClaudeTool implements Tool {
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     this.sourceListener?.dispose();
     this.source?.dispose();
     for (const subscription of this.subscriptions) subscription.dispose();
@@ -205,6 +214,7 @@ class ClaudeTool implements Tool {
   }
 
   private fire(): void {
+    if (this.disposed) return;
     for (const listener of [...this.listeners]) {
       try {
         listener();
