@@ -2,6 +2,7 @@
 // The same root is updated in place by every later call; see `keyed.ts`.
 import { formatAge } from '../model/format';
 import { isCard } from '../model/order';
+import { fill } from '../view/strings';
 import { CardView } from './card';
 import { el, showText } from './dom';
 import { IdleStrip, type UiStateStore } from './idle';
@@ -49,13 +50,17 @@ class AppView {
 /**
  * The line shown where the cards would be, or undefined when there are cards (`activeCount` of them).
  * With idle sessions only it says that none is active: the idle line is pinned to the bottom edge,
- * and the space above it would otherwise be blank.
+ * and the space above it would otherwise be blank. With no record: every tool off says so; else no data
+ * folder found names the tools looked for, joined with the reader's "or".
  */
 function emptyText(model: ViewModel, activeCount: number): string | undefined {
   if (!model.loaded) return model.strings['card.loading'];
   if (activeCount > 0) return undefined;
   if (model.records.length > 0) return model.strings['empty.noActive'];
-  return model.strings[model.homeFound ? 'empty.none' : 'empty.noHome'];
+  if (model.lookedFor.length === 0) return model.strings['empty.noTools'];
+  if (model.homeFound) return model.strings['empty.none'];
+  const names = new Intl.ListFormat(model.locale, { style: 'long', type: 'disjunction' }).format(model.lookedFor);
+  return fill(model.strings['empty.noHome'], names);
 }
 
 const apps = new WeakMap<HTMLElement, AppView>();

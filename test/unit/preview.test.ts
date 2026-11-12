@@ -28,6 +28,7 @@ const makeModel = (records: ViewRecord[], over: Partial<ViewModel> = {}): ViewMo
   strings: getStrings('en'),
   previewDelayMs: DELAY,
   homeFound: true,
+  lookedFor: ['Claude Code'],
   loaded: true,
   ...over,
 });

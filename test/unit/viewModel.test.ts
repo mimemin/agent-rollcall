@@ -23,6 +23,7 @@ const inputs = (over: Partial<Parameters<typeof buildViewModel>[0]> = {}): Param
   locale: 'en',
   now: 5_000,
   homeFound: true,
+  lookedFor: ['Claude Code'],
   loaded: true,
   check: () => ({ canOpen: true }),
   ...over,
@@ -90,6 +91,11 @@ describe('buildViewModel', () => {
     expect(model.strings).toEqual(getStrings('tr-TR'));
     expect(model.now).toBe(42);
     expect(model.homeFound).toBe(false);
+  });
+
+  it('names the tools it looked for, in their order, and none when every tool is off', () => {
+    expect(buildViewModel(inputs({ lookedFor: ['Claude Code', 'Codex'] })).lookedFor).toEqual(['Claude Code', 'Codex']);
+    expect(buildViewModel(inputs({ lookedFor: [] })).lookedFor).toEqual([]);
   });
 
   it('says whether the sessions have been read once', () => {

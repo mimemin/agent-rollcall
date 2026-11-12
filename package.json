@@ -114,6 +114,11 @@
           "scope": "machine",
           "description": "%config.claudeHome.description%"
         },
+        "agentRollcall.claudeCode.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.claudeCode.enabled.description%"
+        },
         "agentRollcall.previewDelayMs": {
           "type": "number",
           "default": 350,

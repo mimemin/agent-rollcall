@@ -4,7 +4,8 @@ import * as vscode from 'vscode';
 import { isCard, mergeCardOrder, sortRecords } from './model/order';
 import { UserStateStore } from './state/userState';
 import { TOOL_FACTORIES } from './tools';
-import type { ToolHost } from './tools/tool';
+import type { Disposable } from './sources/sessionSource';
+import type { Tool, ToolFactory, ToolHost } from './tools/tool';
 import { ToolSet } from './tools/toolSet';
 import { SessionsViewProvider } from './view/sessionsViewProvider';
 import { buildStatus, OPEN_PANEL_COMMAND, toTooltip } from './view/statusBar';
@@ -15,6 +16,12 @@ import { VIEW_MODES, type ViewMode, type WebviewMessage } from './webview/protoc
 const SECTION = 'agentRollcall';
 
 const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration(SECTION);
+
+/** The tool's on/off setting, under `agentRollcall`. */
+const enabledKey = (factory: ToolFactory): string => `${factory.settingsKey}.enabled`;
+
+/** A tool is on unless its setting is exactly false. */
+const isEnabled = (factory: ToolFactory): boolean => settings().get(enabledKey(factory)) !== false;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const storage = context.globalStorageUri.fsPath;
@@ -30,7 +37,55 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     markSeen: (id) => void store.markSeen(id, Date.now()),
     setting: <T>(key: string) => settings().get<T>(key),
   };
-  const set = new ToolSet(TOOL_FACTORIES.map((factory) => factory.create(host)));
+
+  // A tool subscribes to VS Code events when it is created, so a tool that is off does not exist.
+  const running = new Map<ToolFactory, { tool: Tool; listener: Disposable }>();
+  let set = new ToolSet([]);
+  /** Set once the seen marks are read: a tool starts only then, so its first records already use them. */
+  let marksRead = false;
+  /** Set by the tools' only disposer, so a late settings change creates nothing. */
+  let toolsDisposed = false;
+
+  /**
+   * Creates the tools that are on and missing (and starts them once the seen marks are read), disposes the ones
+   * that are off, and rebuilds the set in factory order. Returns the tools it created.
+   */
+  function applyEnabled(): Tool[] {
+    if (toolsDisposed) return [];
+    const created: Tool[] = [];
+    for (const factory of TOOL_FACTORIES) {
+      const on = isEnabled(factory);
+      if (on && !running.has(factory)) {
+        const tool = factory.create(host);
+        running.set(factory, { tool, listener: tool.onDidChange(onToolChange) });
+        created.push(tool);
+      } else if (!on) {
+        stopTool(factory);
+      }
+    }
+    set = new ToolSet(TOOL_FACTORIES.flatMap((factory) => running.get(factory)?.tool ?? []));
+    if (marksRead) for (const tool of created) tool.start();
+    return created;
+  }
+
+  /** Disposes the factory's tool, if it runs, with the listener attached to it. */
+  function stopTool(factory: ToolFactory): void {
+    const current = running.get(factory);
+    if (current === undefined) return;
+    running.delete(factory);
+    current.listener.dispose();
+    current.tool.dispose();
+  }
+
+  const toolsDisposable = {
+    dispose: (): void => {
+      toolsDisposed = true;
+      for (const factory of running.keys()) stopTool(factory);
+      set = new ToolSet([]);
+    },
+  };
+
+  applyEnabled();
 
   const provider = new SessionsViewProvider(context.extensionUri, {
     model: () => buildViewModel({
@@ -41,6 +96,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       locale: vscode.env.language,
       now: Date.now(),
       homeFound: set.homeFound(),
+      lookedFor: set.names(),
       loaded: set.loaded(),
       check: (record) => set.checkCanOpen(record, getStrings(vscode.env.language)),
     }),
@@ -79,13 +135,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     updateStatus();
   };
 
-  const onToolChange = (): void => {
+  function onToolChange(): void {
     // Only the tools with a session that runs are pruned. An empty read forgets nothing: sessions that cannot
     // be read must not cost the remembered order. Closed cards are no sign that the running sessions were read.
+    // A tool that is off is no live source, so the order of its sessions is kept for when it is on again.
     const live = set.liveSources();
     if (live.length > 0) void store.prune(set.records().map((r) => r.id), live);
     redraw();
-  };
+  }
 
   async function writeViewMode(mode: ViewMode): Promise<void> {
     const inspected = settings().inspect('viewMode');
@@ -150,8 +207,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     provider,
     statusDisposable,
     store,
-    ...set.tools,
-    ...set.tools.map((tool) => tool.onDidChange(onToolChange)),
+    toolsDisposable,
     store.onDidChange(() => {
       redraw();
       // A seen mark decides "Your turn" and a set-aside mark ends an unanswered question: read again now, not at the next poll.
@@ -159,9 +215,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       const affects = (key: string): boolean => event.affectsConfiguration(key);
-      const restarted = set.tools.filter((tool) => tool.affectedBy(affects));
+      // A tool switched on or off takes effect now, without a reload of the window.
+      const switched = TOOL_FACTORIES.some((factory) => affects(`${SECTION}.${enabledKey(factory)}`));
+      const created = switched ? applyEnabled() : [];
+      // A tool just created read its settings when it started.
+      const restarted = set.tools.filter((tool) => !created.includes(tool) && tool.affectedBy(affects));
       for (const tool of restarted) tool.start();
-      if (restarted.length === 0 && (affects(`${SECTION}.viewMode`) || affects(`${SECTION}.previewDelayMs`))) {
+      if (switched) {
+        redraw();
+      } else if (restarted.length === 0 && (affects(`${SECTION}.viewMode`) || affects(`${SECTION}.previewDelayMs`))) {
         provider.update();
       }
     }),
@@ -176,6 +238,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   // Seen marks first, so the first records already use them (never rejects).
   await store.load();
+  marksRead = true;
   for (const tool of set.tools) tool.start();
 }
 

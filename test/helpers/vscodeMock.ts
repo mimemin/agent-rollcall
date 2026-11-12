@@ -24,6 +24,10 @@ export const mock = {
   activeTab: undefined as unknown,
   /** Listeners of the tab and tab-group events. */
   tabListeners: new Set<Listener>(),
+  /** Listeners of `workspace.onDidChangeConfiguration`. */
+  configListeners: new Set<Listener>(),
+  /** The last status bar item created, with what the extension set on it. */
+  statusItem: undefined as { text?: string } | undefined,
 };
 
 export function resetMock(settings: Record<string, unknown> = {}): void {
@@ -38,6 +42,16 @@ export function resetMock(settings: Record<string, unknown> = {}): void {
   mock.officialInstalled = false;
   mock.activeTab = undefined;
   mock.tabListeners.clear();
+  mock.configListeners.clear();
+  mock.statusItem = undefined;
+}
+
+/** Sets the full `key` ('agentRollcall.claudeHome') to `value` and reports the change as VS Code does. */
+export function changeSetting(key: string, value: unknown): void {
+  mock.settings[key] = value;
+  // VS Code counts a change as affecting the key itself and every section above it.
+  const event = { affectsConfiguration: (section: string) => key === section || key.startsWith(`${section}.`) };
+  for (const listener of [...mock.configListeners]) listener(event);
 }
 
 /** Makes `tab` the active one and reports the change as VS Code does, through the tab events. */
@@ -110,12 +124,19 @@ export const vscode = {
       inspect: () => undefined,
       update: (key: string, value: unknown) => { mock.settings[`${section}.${key}`] = value; return Promise.resolve(); },
     }),
-    onDidChangeConfiguration: event(),
+    onDidChangeConfiguration: (listener: Listener) => {
+      mock.configListeners.add(listener);
+      return { dispose: () => mock.configListeners.delete(listener) };
+    },
     onDidChangeWorkspaceFolders: event(),
   },
   extensions: { getExtension: () => (mock.officialInstalled ? {} : undefined), onDidChange: event() },
   window: {
-    createStatusBarItem: () => ({ show: () => undefined, dispose: () => undefined }),
+    createStatusBarItem: () => {
+      const item: { text?: string; show(): void; dispose(): void } = { show: () => undefined, dispose: () => undefined };
+      mock.statusItem = item;
+      return item;
+    },
     registerWebviewViewProvider: (id: string, provider: { resolveWebviewView(view: unknown): void }) => {
       mock.providers.set(id, provider);
       return disposable();

@@ -26,6 +26,7 @@ const model = (records: ViewRecord[]): ViewModel => ({
   strings: getStrings('en'),
   previewDelayMs: 350,
   homeFound: true,
+  lookedFor: ['Claude Code'],
   loaded: true,
 });
 

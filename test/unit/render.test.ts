@@ -26,6 +26,7 @@ const model = (records: ViewRecord[], over: Partial<ViewModel> = {}): ViewModel 
   strings: getStrings('en'),
   previewDelayMs: 350,
   homeFound: true,
+  lookedFor: ['Claude Code'],
   loaded: true,
   ...over,
 });
@@ -423,6 +424,29 @@ describe('renderApp', () => {
     renderApp(root, model([rec('a')]), post);
 
     expect(root.querySelector<HTMLElement>('.empty')?.hidden).toBe(true);
+  });
+
+  it('names the tool whose data was not found', () => {
+    renderApp(root, model([], { homeFound: false, lookedFor: ['Claude Code'] }), post);
+
+    expect(text(root.querySelector('.empty'))).toBe('Claude Code data was not found on this machine.');
+  });
+
+  it('joins several tools with "or" in the reader\'s language', () => {
+    renderApp(root, model([], { homeFound: false, lookedFor: ['Claude Code', 'Codex'] }), post);
+
+    expect(text(root.querySelector('.empty'))).toBe('Claude Code or Codex data was not found on this machine.');
+
+    renderApp(root, model([], { homeFound: false, lookedFor: ['Claude Code', 'Codex'], locale: 'tr', strings: getStrings('tr') }), post);
+
+    expect(text(root.querySelector('.empty'))).toBe('Bu makinede Claude Code veya Codex verisi bulunamadı.');
+  });
+
+  it('says that every tool is switched off', () => {
+    // With no tool there is no data folder either: the line says why, not that data is missing.
+    renderApp(root, model([], { homeFound: false, lookedFor: [] }), post);
+
+    expect(text(root.querySelector('.empty'))).toBe(getStrings('en')['empty.noTools']);
   });
 
   it('uses the singular for one idle session', () => {

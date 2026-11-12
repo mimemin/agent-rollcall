@@ -1,5 +1,5 @@
 // Activation against a stand-in `vscode` module and a synthetic Claude home; never the real one.
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -7,9 +7,12 @@ import pkg from '../../package.json';
 import { activate } from '../../src/extension';
 import { TranscriptReader, type TranscriptSummary } from '../../src/sources/claude/transcript';
 import { UserStateStore } from '../../src/state/userState';
+import { CLAUDE_FACTORY } from '../../src/tools/claude/claudeTool';
+import { buildStatus } from '../../src/view/statusBar';
+import { getStrings } from '../../src/view/strings';
 import type { HostMessage } from '../../src/webview/protocol';
-import { assistantText, makeClaudeHome, userPrompt } from '../helpers/claudeHome';
-import { fakeWebviewView, mock, resetMock, vscode } from '../helpers/vscodeMock';
+import { assistantText, makeClaudeHome, userPrompt, type FakeSession } from '../helpers/claudeHome';
+import { changeSetting, fakeWebviewView, mock, resetMock, vscode } from '../helpers/vscodeMock';
 
 vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode);
 
@@ -26,16 +29,27 @@ afterEach(() => {
 /** Activates the extension on a fake home holding one session; everything is disposed when the test ends. */
 async function activated(
   name: string | null = 'webshop-01',
-  options: { pid?: number; remembered?: unknown; folders?: string[]; lastText?: string } = {},
+  options: {
+    pid?: number; remembered?: unknown; folders?: string[]; lastText?: string;
+    /** Sessions besides the first one. */
+    more?: FakeSession[];
+    /** The card order stored before activation. */
+    order?: string[];
+    /** Settings besides the Claude home and the preview delay. */
+    settings?: Record<string, unknown>;
+  } = {},
 ): Promise<{ posted: unknown[]; send(message: unknown): void; workspace: Map<string, unknown> }> {
-  const made = await makeClaudeHome(name === null ? [] : [{
-    pid: options.pid ?? process.pid, sessionId: SESSION, name, status: 'idle',
+  const made = await makeClaudeHome([...(name === null ? [] : [{
+    pid: options.pid ?? process.pid, sessionId: SESSION, name, status: 'idle' as const,
     transcript: [userPrompt('Fix the cart total.', at(1)), assistantText('m1', options.lastText ?? 'The cart total is fixed.', at(2))],
-  }]);
+  }]), ...(options.more ?? [])]);
   onTestFinished(made.cleanup);
   const storage = await mkdtemp(join(tmpdir(), 'rollcall-storage-'));
   onTestFinished(() => rm(storage, { recursive: true, force: true }));
-  resetMock({ 'agentRollcall.claudeHome': made.home, 'agentRollcall.previewDelayMs': 350 });
+  if (options.order !== undefined) {
+    await writeFile(join(storage, 'state.json'), JSON.stringify({ version: 1, baselineAt: at(0), seen: {}, order: options.order }), 'utf8');
+  }
+  resetMock({ 'agentRollcall.claudeHome': made.home, 'agentRollcall.previewDelayMs': 350, ...options.settings });
 
   // With folders given, the window has them open and the official extension installed.
   mock.folders = options.folders ?? [];
@@ -99,6 +113,41 @@ describe('activate', () => {
       send({ type: 'copyName', id: `claude-code:${SESSION}` });
       expect(mock.clipboard.at(-1)).toBe('webshop 01');
     }, WAIT);
+  });
+});
+
+describe('the on/off setting of a tool', () => {
+  const ENABLED = 'agentRollcall.claudeCode.enabled';
+
+  it('shows no card and reads nothing while Claude Code is switched off', async () => {
+    const create = vi.spyOn(CLAUDE_FACTORY, 'create');
+
+    const { posted, send } = await activated('webshop-01', { settings: { [ENABLED]: false } });
+    send({ type: 'ready' });
+
+    expect(create).not.toHaveBeenCalled();
+    expect(models(posted).at(-1)).toMatchObject({ records: [], lookedFor: [], loaded: true });
+    expect(mock.statusItem?.text).toBe(buildStatus([], getStrings('en')).text);
+  });
+
+  it('brings the cards back in their remembered order when the tool is switched on again', async () => {
+    const second = '00000000-0000-4000-8000-000000000002';
+    // The parent process runs as long as the test does, so the second session counts as running too.
+    const { posted } = await activated('webshop-01', {
+      more: [{ pid: process.ppid, sessionId: second, name: 'webshop-02', status: 'idle', transcript: [userPrompt('Add a coupon field.', at(3))] }],
+      order: [`claude-code:${second}`, `claude-code:${SESSION}`],
+    });
+    const shown = (): string[] | undefined => models(posted).at(-1)?.records.map((r) => r.sessionId);
+    await vi.waitFor(() => expect(shown()).toEqual([second, SESSION]), WAIT);
+
+    changeSetting(ENABLED, false);
+
+    expect(models(posted).at(-1)).toMatchObject({ records: [], lookedFor: [] });
+
+    changeSetting(ENABLED, true);
+
+    await vi.waitFor(() => expect(shown()).toEqual([second, SESSION]), WAIT);
+    expect(models(posted).at(-1)?.lookedFor).toEqual(['Claude Code']);
   });
 });
 

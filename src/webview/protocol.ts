@@ -17,8 +17,10 @@ export interface ViewModel {
   locale: string;
   strings: Strings;
   previewDelayMs: number;
-  /** False when the Claude Code folder does not exist: the empty view says so instead of "no sessions". */
+  /** False when no enabled tool's data folder exists: the empty view says so instead of "no sessions". */
   homeFound: boolean;
+  /** The names of the enabled tools, in their order: the tools whose data was looked for. Empty when every tool is off. */
+  lookedFor: string[];
   /** False until the sessions have been read once: the view shows a quiet loading line, never a guessed empty state. */
   loaded: boolean;
 }

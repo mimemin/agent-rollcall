@@ -18,6 +18,18 @@ describe('extension manifest', () => {
 
     expect(properties['agentRollcall.claudeHome']?.scope).toBe('machine');
   });
+  it('offers one on/off setting per tool, on by default', () => {
+    const properties = pkg.contributes.configuration.properties as Record<string, object>;
+
+    expect(properties['agentRollcall.claudeCode.enabled']).toMatchObject({
+      type: 'boolean', default: true, description: '%config.claudeCode.enabled.description%',
+    });
+    expect(properties['agentRollcall.claudeCode.enabled']).not.toHaveProperty('scope');
+    const nls = (file: string): Record<string, string> =>
+      JSON.parse(readFileSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)), 'utf8')) as Record<string, string>;
+    expect(nls('package.nls.json')['config.claudeCode.enabled.description']).toBe('Show Claude Code sessions.');
+    expect(nls('package.nls.tr.json')['config.claudeCode.enabled.description']).toBe('Claude Code oturumlarını göster.');
+  });
   it('puts the view mode control in the Sessions view title bar, with an icon', () => {
     const menus = (pkg.contributes as { menus?: Record<string, { command: string; when?: string; group?: string }[]> }).menus ?? {};
     const entry = (menus['view/title'] ?? []).find((m) => m.command === 'agentRollcall.setViewMode');

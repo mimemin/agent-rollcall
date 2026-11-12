@@ -18,6 +18,8 @@ export interface ViewModelInputs {
   locale: string;
   now: number;
   homeFound: boolean;
+  /** The names of the enabled tools, in their order. */
+  lookedFor: string[];
   /** Whether the sessions have been read once (or there is no data folder to read). */
   loaded: boolean;
   /** Whether this window can open the record, and if not why, in the user's language. */
@@ -54,6 +56,7 @@ export function buildViewModel(inputs: ViewModelInputs): ViewModel {
     strings,
     previewDelayMs: readPreviewDelay(inputs.previewDelayMs),
     homeFound: inputs.homeFound,
+    lookedFor: [...inputs.lookedFor],
     loaded: inputs.loaded,
   };
 }
