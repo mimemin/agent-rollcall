@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import pkg from '../../package.json';
+import { STATUS_ICON_ID } from '../../src/view/statusBar';
 
 describe('extension manifest', () => {
   it('puts the Sessions webview view in the bottom panel', () => {
@@ -23,5 +26,17 @@ describe('extension manifest', () => {
     expect(entry?.when).toBe('view == agentRollcall.sessions');
     expect(entry?.group).toBe('navigation');
     expect(command?.icon).toMatch(/^\$\([a-z-]+\)$/);
+  });
+  it('contributes the status bar glyph as an icon font that ships with the extension', () => {
+    type Icon = { description: string; default: { fontPath: string; fontCharacter: string } };
+    const logo = ((pkg.contributes as { icons?: Record<string, Icon> }).icons ?? {})[STATUS_ICON_ID];
+    const font = readFileSync(fileURLToPath(new URL(`../../${logo?.default.fontPath ?? 'missing'}`, import.meta.url)));
+
+    expect(logo?.default.fontPath).toBe('media/agent-rollcall.ttf');
+    // A backslash and the code point of the font's only glyph, in the private use area.
+    expect(logo?.default.fontCharacter).toBe(`${String.fromCharCode(92)}E001`);
+    expect(logo?.description.startsWith('%')).toBe(true);
+    // TrueType outlines: the sfnt version of a .ttf file.
+    expect(font.readUInt32BE(0)).toBe(0x00010000);
   });
 });

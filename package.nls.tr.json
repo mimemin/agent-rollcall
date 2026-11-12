@@ -1,5 +1,6 @@
 {
   "view.title": "Oturumlar",
+  "icon.logo.description": "Agent Rollcall logosu",
   "command.focus.title": "Oturumları Göster",
   "command.refresh.title": "Oturumları Yenile",
   "command.setViewMode.title": "Görünüm Modunu Seç",

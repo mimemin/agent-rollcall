@@ -1,5 +1,6 @@
 {
   "view.title": "Sessions",
+  "icon.logo.description": "Agent Rollcall logo",
   "command.focus.title": "Show Sessions",
   "command.refresh.title": "Refresh Sessions",
   "command.setViewMode.title": "Choose View Mode",

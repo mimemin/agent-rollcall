@@ -10,6 +10,10 @@ import type { SessionRecord } from '../model/sessionRecord';
 import { fill, type Strings } from './strings';
 import { needsYouCount } from './viewModel';
 
+/** The id of the glyph the manifest contributes (`contributes.icons`): the roll-call list of the extension icon. */
+export const STATUS_ICON_ID = 'agent-rollcall-logo';
+const STATUS_ICON = `$(${STATUS_ICON_ID})`;
+
 /** The command the hover's link runs; the hover's MarkdownString trusts this command and no other. */
 export const OPEN_PANEL_COMMAND = 'agentRollcall.focus';
 
@@ -23,7 +27,7 @@ const PARAGRAPH_BREAK = '\n\n';
 export interface StatusLine { state: string; title: string; excerpt: string }
 
 export interface StatusModel {
-  /** The view title, followed by a colon and the count when it is above 0 ("Sessions: 2"). */
+  /** The glyph, then the view title, followed by a colon and the count when it is above 0 ("Sessions: 2"). */
   text: string;
   /** Sessions that need the user. */
   count: number;
@@ -69,7 +73,7 @@ export function buildStatus(records: SessionRecord[], strings: Strings, order: s
   const waiting = needing.filter((r) => r.state === 'waitingForYou');
   const grouped = [...waiting, ...needing.filter((r) => r.state !== 'waitingForYou')];
   return {
-    text: count > 0 ? `${strings['view.title']}: ${count}` : strings['view.title'],
+    text: `${STATUS_ICON} ${count > 0 ? `${strings['view.title']}: ${count}` : strings['view.title']}`,
     count,
     lines: grouped.slice(0, MAX_LINES).map((r) => ({
       state: strings[`state.${r.state}`],

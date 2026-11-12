@@ -59,6 +59,15 @@
         }
       ]
     },
+    "icons": {
+      "agent-rollcall-logo": {
+        "description": "%icon.logo.description%",
+        "default": {
+          "fontPath": "media/agent-rollcall.ttf",
+          "fontCharacter": "\\E001"
+        }
+      }
+    },
     "commands": [
       {
         "command": "agentRollcall.focus",
