@@ -52,6 +52,9 @@ const card = (sessionId: string): HTMLElement => {
   return found;
 };
 const text = (el: Element | null): string => el?.textContent ?? '';
+/** The texts of the elements that label `el`, in order. */
+const labelOf = (el: Element | null): string[] =>
+  (el?.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => text(document.getElementById(id)));
 /** The footer items that are shown. */
 const footerItems = (el: HTMLElement): HTMLElement[] =>
   [...el.querySelectorAll<HTMLElement>('.footer > *')].filter((item) => !item.hidden);
@@ -365,7 +368,7 @@ describe('renderApp', () => {
     expect(root.querySelectorAll('[style]')).toHaveLength(0);
   });
 
-  it('makes every card a focusable group named by its state and title, with readable content', () => {
+  it('makes every card a focusable group named by its state, title and tool, with readable content', () => {
     renderApp(root, model([rec('a', { state: 'yourTurn', title: 'webshop checkout', lastOutput: 'Done.', model: 'claude-x' })]), post);
     const el = card('a');
     const names = (el.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => text(document.getElementById(id)));
@@ -373,7 +376,7 @@ describe('renderApp', () => {
     expect(el.getAttribute('role')).toBe('group');
     expect(el.getAttribute('tabindex')).toBe('0');
     expect(el.hasAttribute('aria-label')).toBe(false);
-    expect(names).toEqual(['Your turn', 'webshop checkout']);
+    expect(names).toEqual(['Your turn', 'webshop checkout', 'Claude Code']);
     // Only the marker and the bar (which repeats the 'done/total' text) are hidden from assistive
     // technology; the message, footer and tokens are read.
     expect([...el.querySelectorAll('[aria-hidden="true"]')].map((node) => node.className)).toEqual(['marker', 'progress-bar']);
@@ -490,7 +493,7 @@ describe('renderApp', () => {
     expect(cards()).toHaveLength(1);
   });
 
-  it('names an idle row by its title as a focusable group', () => {
+  it('names an idle row by its title and tool as a focusable group', () => {
     const ui: UiStateStore = { load: () => ({ idleOpen: true }), save: () => {} };
     renderApp(root, model([rec('i', { state: 'idle', title: 'webshop cart' })]), post, ui);
     const row = root.querySelector<HTMLElement>('[data-idle-row]');
@@ -500,7 +503,7 @@ describe('renderApp', () => {
 
     expect(row?.getAttribute('role')).toBe('group');
     expect(row?.getAttribute('tabindex')).toBe('0');
-    expect(names).toEqual(['webshop cart']);
+    expect(names).toEqual(['webshop cart', 'Claude Code']);
     expect(posted).toEqual([{ type: 'open', id: 'claude-code:i' }]);
   });
 
@@ -634,6 +637,24 @@ describe('the tool of a card', () => {
 
     expect(rows.map((row) => row.querySelector('.tool-logo')?.getAttribute('aria-label'))).toEqual(['Claude Code', 'Codex']);
     expect(rows[0]?.querySelector('.tool-logo')?.nextElementSibling?.classList.contains('age')).toBe(true);
+  });
+
+  it('names the tool in the label of a card and of an idle row, after the title', () => {
+    const ui: UiStateStore = { load: () => ({ idleOpen: true }), save: () => {} };
+    renderApp(root, model([of('codex', 'x', { title: 'webshop cart' }), of('codex', 'i', { state: 'idle', title: 'webshop docs' })]), post, ui);
+    const row = root.querySelector<HTMLElement>('[data-idle-row]');
+
+    expect(labelOf(cardOf('codex:x'))).toEqual(['Working', 'webshop cart', 'Codex']);
+    expect(labelOf(row)).toEqual(['webshop docs', 'Codex']);
+  });
+
+  it('leaves the label of an unknown tool\'s card and idle row as state and title', () => {
+    const ui: UiStateStore = { load: () => ({ idleOpen: true }), save: () => {} };
+    renderApp(root, model([of('other', 'u', { title: 'webshop cart' }), of('other', 'i', { state: 'idle', title: 'webshop docs' })]), post, ui);
+    const row = root.querySelector<HTMLElement>('[data-idle-row]');
+
+    expect(labelOf(cardOf('other:u'))).toEqual(['Working', 'webshop cart']);
+    expect(labelOf(row)).toEqual(['webshop docs']);
   });
 
   it('shows the whole token figure for a tool without subagents', () => {

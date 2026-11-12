@@ -82,12 +82,19 @@ export function tokenFigure(record: SessionRecord, locale: string): { text: stri
   return { text: formatTokens(sum(tokens.main) + sum(tokens.subagents), locale), partial: false };
 }
 
-/** Puts the logo of `source`'s tool in front of `age` and returns it; draws nothing for a tool not in the catalog. */
-export function logoBefore(age: HTMLElement, source: string): SVGSVGElement | undefined {
+/**
+ * Puts the logo of `source`'s tool in front of `age`, adds it to the end of `group`'s label so the tool is
+ * announced after what labels the group already, and returns it. Draws nothing and leaves the label alone
+ * for a tool not in the catalog.
+ */
+export function logoBefore(age: HTMLElement, source: string, group: HTMLElement): SVGSVGElement | undefined {
   const info = toolInfo(source);
   if (info === undefined) return undefined;
   const logo = toolLogo(info);
+  logo.id = uniqueId('tool-logo');
   age.before(logo);
+  const labelledBy = group.getAttribute('aria-labelledby');
+  group.setAttribute('aria-labelledby', labelledBy === null ? logo.id : `${labelledBy} ${logo.id}`);
   return logo;
 }
 
@@ -189,7 +196,7 @@ export class CardView {
     if (card.dataset.state !== record.state) card.dataset.state = record.state;
 
     showText(this.label, label);
-    this.logo ??= logoBefore(this.age, record.source);
+    this.logo ??= logoBefore(this.age, record.source, card);
     setAge(this.age, record.stateSince, now, locale);
     showText(this.title, title);
     this.title.classList.toggle('unknown', line(record.title) === undefined);

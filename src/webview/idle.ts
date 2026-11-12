@@ -44,7 +44,7 @@ class IdleRow {
   update(record: ViewRecord, model: ViewModel): void {
     const title = titleText(record, model.strings);
     showText(this.title, title);
-    this.logo ??= logoBefore(this.age, record.source);
+    this.logo ??= logoBefore(this.age, record.source, this.element);
     setAge(this.age, record.stateSince, model.now, model.locale);
   }
 }
