@@ -3,7 +3,7 @@
 //
 // Only a *change* of the active tab marks (spec §5.12): a turn that finishes while its tab is already
 // in front stays "Your turn" until the user acts. Nothing here focuses or reveals anything.
-import type { SessionRecord } from '../model/sessionRecord';
+import type { SessionRecord } from '../../model/sessionRecord';
 
 /** The `viewType` of an official-extension session tab (docs/design/claude-code-internals.md). */
 export const SESSION_TAB_VIEW_TYPE = 'claudeVSCodePanel';

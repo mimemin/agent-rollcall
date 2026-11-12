@@ -1,4 +1,4 @@
-// A minimal stand-in for the `vscode` module: only what `src/extension.ts` and the view provider touch.
+// A minimal stand-in for the `vscode` module: only what `src/extension.ts`, the tools and the view provider touch.
 // Everything the extension does to the editor is recorded in `mock`, so a test can read it back.
 // Use with `vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode)`.
 
@@ -20,6 +20,10 @@ export const mock = {
   folders: [] as string[],
   /** Whether the official Claude Code extension counts as installed. */
   officialInstalled: false,
+  /** The active tab of the active editor group. */
+  activeTab: undefined as unknown,
+  /** Listeners of the tab and tab-group events. */
+  tabListeners: new Set<Listener>(),
 };
 
 export function resetMock(settings: Record<string, unknown> = {}): void {
@@ -32,7 +36,20 @@ export function resetMock(settings: Record<string, unknown> = {}): void {
   mock.warnings = [];
   mock.folders = [];
   mock.officialInstalled = false;
+  mock.activeTab = undefined;
+  mock.tabListeners.clear();
 }
+
+/** Makes `tab` the active one and reports the change as VS Code does, through the tab events. */
+export function switchTab(tab: unknown): void {
+  mock.activeTab = tab;
+  for (const listener of [...mock.tabListeners]) listener();
+}
+
+const tabEvent = (listener: Listener): { dispose(): void } => {
+  mock.tabListeners.add(listener);
+  return { dispose: () => mock.tabListeners.delete(listener) };
+};
 
 class Uri {
   private constructor(readonly scheme: string, readonly fsPath: string) {}
@@ -106,7 +123,11 @@ export const vscode = {
     showInformationMessage: (message: string) => { mock.infos.push(message); return Promise.resolve(undefined); },
     showWarningMessage: (message: string) => { mock.warnings.push(message); return Promise.resolve(undefined); },
     showQuickPick: () => Promise.resolve(undefined),
-    tabGroups: { activeTabGroup: { activeTab: undefined }, onDidChangeTabs: event(), onDidChangeTabGroups: event() },
+    tabGroups: {
+      get activeTabGroup(): { activeTab: unknown } { return { activeTab: mock.activeTab }; },
+      onDidChangeTabs: tabEvent,
+      onDidChangeTabGroups: tabEvent,
+    },
   },
   commands: {
     registerCommand: (command: string, callback: Listener) => {

@@ -31,7 +31,7 @@ const PINNED: [string, string, string][] = [
   ['tokens.partial', 'Subagents not counted yet', 'Alt ajanlar henüz sayılmadı'],
   ['open.notVsCodeSession', 'This session runs outside VS Code, so it cannot be opened from here.', 'Bu oturum VS Code dışında çalışıyor; buradan açılamaz.'],
   ['open.otherWindow', 'This session belongs to another VS Code window.', 'Bu oturum başka bir VS Code penceresine ait.'],
-  ['open.extensionMissing', 'The Claude Code extension is not installed in this window.', 'Claude Code eklentisi bu pencerede kurulu değil.'],
+  ['open.extensionMissing', 'The {0} extension is not installed in this window.', '{0} eklentisi bu pencerede kurulu değil.'],
   ['open.failed', 'Could not open the session "{0}".', '"{0}" oturumu açılamadı.'],
   ['open.askLocation', 'Claude Code is set to open sessions in editor tabs, and this window has no session tab. Open this session in the side bar instead? That changes the Claude Code setting "Preferred Location" to Sidebar.', 'Claude Code oturumları editör sekmesinde açacak şekilde ayarlı ve bu pencerede oturum sekmesi yok. Bu oturum yan panelde açılsın mı? Bu seçim Claude Code ayarlarındaki "Preferred Location" değerini Sidebar yapar.'],
   ['open.inSidebar', 'Open in Side Bar', 'Yan panelde aç'],

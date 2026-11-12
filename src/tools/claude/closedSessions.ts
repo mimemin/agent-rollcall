@@ -7,7 +7,7 @@
 //
 // It holds session ids and timestamps only, never a path, a title or any text; the card's content
 // is read from the session's own transcript. It is kept per window (VS Code's workspace storage).
-import type { Disposable } from '../sources/sessionSource';
+import type { Disposable } from '../../sources/sessionSource';
 
 export interface RememberedSession { sessionId: string; startedAt?: number; lastLiveAt: number }
 

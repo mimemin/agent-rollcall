@@ -60,7 +60,8 @@ Sessions view at about 820 × 480 against this demo.
 | `src/model/` | The session record, state derivation, card order and formatting. Pure logic. |
 | `src/sources/claude/` | Reading Claude Code's registry, transcripts and subagent files into session records. |
 | `src/state/` | Seen marks and card order, stored in the extension's own storage. |
-| `src/view/` | The webview view provider, the status bar item, opening sessions, UI strings. |
+| `src/tools/` | One folder per tool: how its sessions are opened and seen in VS Code. `catalog.ts` and `index.ts` list the tools. |
+| `src/view/` | The webview view provider, the status bar item, UI strings. |
 | `src/webview/` | The code that runs inside the panel's webview. |
 | `test/` | Unit tests and the synthetic Claude Code folder helper (`test/helpers/claudeHome.ts`). |
 | `docs/design/` | What was observed about Claude Code's files, and the early layout mockups. |

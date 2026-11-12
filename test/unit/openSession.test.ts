@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SessionRecord } from '../../src/model/sessionRecord';
 import {
   checkCanOpen, OFFICIAL_EXTENSION_ID, OPEN_COMMAND, OPEN_OPTIONS, openableRecords, openRecord, openSession, sessionUri, type OpenRecordEffects,
-} from '../../src/view/openSession';
+} from '../../src/tools/claude/openSession';
 import { getStrings } from '../../src/view/strings';
-import { createTabSeenWatcher } from '../../src/view/tabSeen';
+import { createTabSeenWatcher } from '../../src/tools/claude/tabSeen';
 
 const SESSION = '0b6f7c1e-3d2a-4f5b-9c8d-1a2b3c4d5e6f';
 

@@ -1,0 +1,222 @@
+// Claude Code as a tool: its sessions read from the Claude home, opened through its official extension,
+// marked seen from that extension's tabs, and remembered across a reload of the window.
+import { stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import * as vscode from 'vscode';
+import type { SessionRecord } from '../../model/sessionRecord';
+import { ClaudeCodeSource } from '../../sources/claude/claudeSource';
+import { resolveClaudeHome } from '../../sources/claude/paths';
+import type { Disposable } from '../../sources/sessionSource';
+import { fill, getStrings, type Strings } from '../../view/strings';
+import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
+import { ClosedSessions } from './closedSessions';
+import { CLAUDE_INFO } from './info';
+import { checkCanOpen, OFFICIAL_EXTENSION_ID, openableRecords, openRecord, type ClaudeOpenCheck } from './openSession';
+import { createTabSeenWatcher, isSessionTab } from './tabSeen';
+
+/** The workspace storage key of the sessions this window had open (ids and times only). */
+const CLOSED_KEY = 'closedSessions';
+/** Set once the user answered that closed sessions should open in editor tabs: the question is not asked again. */
+const TAB_CHOSEN_KEY = 'openClosedInTab';
+/** The official extension's settings section; only `preferredLocation` is read, and written on the user's choice. */
+const OFFICIAL_SECTION = 'claudeCode';
+/** The setting that names the Claude home; a change starts the tool again. */
+const HOME_SETTING = 'claudeHome';
+
+/** This window's local workspace folders, as file system paths. */
+const workspaceFolderPaths = (): string[] =>
+  (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath);
+
+const officialInstalled = (): boolean => vscode.extensions.getExtension(OFFICIAL_EXTENSION_ID) !== undefined;
+
+/** What the seen watcher needs to know of a tab. */
+const describeTab = (tab: vscode.Tab): { label: string; viewType?: string; group: number } => ({
+  label: tab.label,
+  viewType: tab.input instanceof vscode.TabInputWebview ? tab.input.viewType : undefined,
+  group: tab.group.viewColumn,
+});
+
+/** `strings` with the reasons that name the product filled in. */
+const withName = (strings: Strings): Strings =>
+  ({ ...strings, 'open.extensionMissing': fill(strings['open.extensionMissing'], CLAUDE_INFO.name) });
+
+class ClaudeTool implements Tool {
+  readonly info = CLAUDE_INFO;
+  private readonly closedSessions: ClosedSessions;
+  private readonly tabWatcher: { check(): void };
+  private readonly listeners = new Set<() => void>();
+  private readonly subscriptions: Disposable[];
+  private home = '';
+  private homeFound = true;
+  /** Set once the home folder of the current source has been looked for. */
+  private homeChecked = false;
+  /** Set once the current source has published records, or finished its first read with none. */
+  private firstReadDone = false;
+  private source: ClaudeCodeSource | undefined;
+  private sourceListener: Disposable | undefined;
+
+  constructor(private readonly host: ToolHost) {
+    const workspaceState = host.context.workspaceState;
+    // Per window: a reload ends the sessions, and their cards come back as closed ones from this list.
+    this.closedSessions = new ClosedSessions({
+      storage: {
+        get: () => workspaceState.get(CLOSED_KEY),
+        set: (sessions) => void Promise.resolve(workspaceState.update(CLOSED_KEY, sessions)).catch(() => undefined),
+      },
+    });
+    // Switching to a session's tab marks it seen. Only a change of the active tab counts; nothing is focused or revealed.
+    this.tabWatcher = createTabSeenWatcher<vscode.Tab>({
+      activeTab: () => vscode.window.tabGroups.activeTabGroup.activeTab,
+      describe: describeTab,
+      // Only sessions this window can open have a tab here; another folder's session must not block or take the mark.
+      records: () => openableRecords(this.getRecords(), workspaceFolderPaths(), officialInstalled(), process.platform),
+      markSeen: (id) => host.markSeen(id),
+    });
+    this.subscriptions = [
+      // A session dismissed, started again or grown too old: read again so its closed card goes now.
+      this.closedSessions.onDidChange(() => void this.source?.refresh()),
+      vscode.window.tabGroups.onDidChangeTabs(() => this.tabWatcher.check()),
+      vscode.window.tabGroups.onDidChangeTabGroups(() => this.tabWatcher.check()),
+      // Whether a record can be opened depends on the window's folders and on the official extension.
+      vscode.workspace.onDidChangeWorkspaceFolders(() => this.fire()),
+      vscode.extensions.onDidChange(() => this.fire()),
+    ];
+  }
+
+  start(): void {
+    this.sourceListener?.dispose();
+    this.source?.dispose();
+    this.home = resolveClaudeHome(this.host.setting<string>(HOME_SETTING), process.env, homedir());
+    const next = new ClaudeCodeSource({
+      home: this.home,
+      seenAt: (id) => this.host.seenAt(id),
+      dismissedAt: (id) => this.host.dismissedAt(id),
+      cacheFile: join(this.host.storage, 'token-cache.json'),
+      closed: () => this.closedSessions.closed(),
+    });
+    this.source = next;
+    this.homeChecked = false;
+    this.firstReadDone = false;
+    this.sourceListener = next.onDidChange(() => this.onRecords());
+    // With no session at all nothing is published: the end of the first read settles the empty state.
+    const firstRead = (): void => {
+      if (this.source !== next) return;
+      this.firstReadDone = true;
+      this.fire();
+    };
+    void next.start().then(firstRead, firstRead);
+    void this.checkHome();
+    this.fire();
+  }
+
+  async refresh(): Promise<void> {
+    await Promise.all([this.source?.refresh(), this.checkHome()]);
+  }
+
+  /** Looks for the Claude home again and fires when the answer changed. */
+  async checkHome(): Promise<void> {
+    const checked = this.home;
+    const found = await stat(checked).then((s) => s.isDirectory(), () => false);
+    if (checked !== this.home || (this.homeChecked && found === this.homeFound)) return;
+    this.homeChecked = true;
+    this.homeFound = found;
+    this.fire();
+  }
+
+  getRecords(): SessionRecord[] {
+    return this.source?.getRecords() ?? [];
+  }
+
+  /** No sessions shown as "none" before the first read: only a missing home settles it sooner. */
+  status(): ToolStatus {
+    return { homeFound: this.homeFound, loaded: this.homeChecked && (this.firstReadDone || !this.homeFound) };
+  }
+
+  onDidChange(listener: () => void): Disposable {
+    this.listeners.add(listener);
+    return { dispose: () => this.listeners.delete(listener) };
+  }
+
+  checkCanOpen(record: SessionRecord, strings: Strings): OpenCheck {
+    const check = this.check(record);
+    return check.canOpen ? check : { canOpen: false, reason: withName(strings)[`open.${check.reason}`] };
+  }
+
+  /** Marks the session seen, then opens it when this window can, or says why it cannot. Never starts a process. */
+  open(record: SessionRecord): Promise<void> {
+    return openRecord(record, {
+      markSeen: (id) => this.host.markSeen(id),
+      check: (r) => this.check(r),
+      exec: (command, ...args) => vscode.commands.executeCommand(command, ...args),
+      openUri: (uri) => vscode.env.openExternal(vscode.Uri.parse(uri, true)),
+      scheme: vscode.env.uriScheme,
+      strings: withName(getStrings(vscode.env.language)),
+      location: {
+        preferred: () => (vscode.workspace.getConfiguration(OFFICIAL_SECTION).get('preferredLocation') === 'sidebar' ? 'sidebar' : 'panel'),
+        hasSessionTab: () => vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) => isSessionTab(describeTab(tab).viewType))),
+        tabChosen: () => this.host.context.globalState.get(TAB_CHOSEN_KEY) === true,
+        ask: (message, sidebar, tab) => vscode.window.showInformationMessage(message, sidebar, tab)
+          .then((picked) => (picked === sidebar ? 'sidebar' : picked === tab ? 'tab' : undefined)),
+        preferSidebar: () => vscode.workspace.getConfiguration(OFFICIAL_SECTION)
+          .update('preferredLocation', 'sidebar', vscode.ConfigurationTarget.Global),
+        rememberTab: () => void this.host.context.globalState.update(TAB_CHOSEN_KEY, true),
+      },
+      inform: (message) => void vscode.window.showInformationMessage(message),
+      // The message names the session; nothing of it goes into a log.
+      warn: (message) => void vscode.window.showWarningMessage(message),
+    });
+  }
+
+  /** A closed session is forgotten: its card is gone for good. Any other record is the caller's. */
+  dismiss(record: SessionRecord): boolean {
+    if (record.state !== 'closed') return false;
+    this.closedSessions.dismiss(record.sessionId);
+    return true;
+  }
+
+  affectedBy(affects: (key: string) => boolean): boolean {
+    return affects(`agentRollcall.${HOME_SETTING}`);
+  }
+
+  dispose(): void {
+    this.sourceListener?.dispose();
+    this.source?.dispose();
+    for (const subscription of this.subscriptions) subscription.dispose();
+    this.closedSessions.dispose();
+    this.listeners.clear();
+  }
+
+  private check(record: SessionRecord): ClaudeOpenCheck {
+    return checkCanOpen(record, workspaceFolderPaths(), officialInstalled(), process.platform);
+  }
+
+  private onRecords(): void {
+    // The first records are drawn as they arrive (cards still loading say so), not after the whole first pass.
+    this.firstReadDone = true;
+    const running = this.getRecords().filter((r) => r.state !== 'closed');
+    // Only sessions this window could open again are remembered for the next run.
+    this.closedSessions.observe(
+      openableRecords(running, workspaceFolderPaths(), officialInstalled(), process.platform),
+      running.map((r) => r.sessionId),
+    );
+    this.fire();
+    void this.checkHome();
+  }
+
+  private fire(): void {
+    for (const listener of [...this.listeners]) {
+      try {
+        listener();
+      } catch {
+        // One listener's fault never stops the others.
+      }
+    }
+  }
+}
+
+export const CLAUDE_FACTORY: ToolFactory = {
+  info: CLAUDE_INFO,
+  settingsKey: 'claudeCode',
+  create: (host) => new ClaudeTool(host),
+};

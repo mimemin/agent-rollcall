@@ -5,9 +5,9 @@
 // it a second time (docs/design/claude-code-internals.md, "When the jump must not be attempted").
 // So the jump is only ever attempted for a record that passes `checkCanOpen`.
 import { posix, win32 } from 'node:path';
-import { clampStart, stripControl } from '../model/format';
-import type { SessionRecord } from '../model/sessionRecord';
-import { fill, type Strings } from './strings';
+import { clampStart, stripControl } from '../../model/format';
+import type { SessionRecord } from '../../model/sessionRecord';
+import { fill, type Strings } from '../../view/strings';
 
 export const OFFICIAL_EXTENSION_ID = 'anthropic.claude-code';
 /** The official extension's "open in a tab" command; for a session it already shows, it focuses that tab. */
@@ -22,7 +22,7 @@ export const OPEN_OPTIONS = { programmatic: 'honor-preferred-location' } as cons
 /** The registry entrypoint of a session started by the official extension. */
 const VS_CODE_ENTRYPOINT = 'claude-vscode';
 
-export type OpenCheck =
+export type ClaudeOpenCheck =
   | { canOpen: true }
   | { canOpen: false; reason: 'notVsCodeSession' | 'otherWindow' | 'extensionMissing' };
 
@@ -54,7 +54,7 @@ export function checkCanOpen(
   workspaceFolders: string[],
   officialInstalled: boolean,
   platform: NodeJS.Platform,
-): OpenCheck {
+): ClaudeOpenCheck {
   if (record.entrypoint !== VS_CODE_ENTRYPOINT) return { canOpen: false, reason: 'notVsCodeSession' };
   if (!officialInstalled) return { canOpen: false, reason: 'extensionMissing' };
   // A closed session is listed only because this window ran it; its folder is known only once its transcript is read.
@@ -143,7 +143,7 @@ export interface LocationEffects {
 export interface OpenRecordEffects {
   location: LocationEffects;
   markSeen(id: string): void;
-  check(record: SessionRecord): OpenCheck;
+  check(record: SessionRecord): ClaudeOpenCheck;
   exec(command: string, ...args: unknown[]): Thenable<unknown>;
   openUri(uri: string): Thenable<boolean>;
   scheme: string;

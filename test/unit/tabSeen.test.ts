@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createTabSeenWatcher, matchTabToRecord, SESSION_TAB_VIEW_TYPE } from '../../src/view/tabSeen';
+import { createTabSeenWatcher, matchTabToRecord, SESSION_TAB_VIEW_TYPE } from '../../src/tools/claude/tabSeen';
 
 const records = [
   { id: 'claude-code:a', title: 'webshop checkout' },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionRecord } from '../../src/model/sessionRecord';
-import { getStrings } from '../../src/view/strings';
+import type { OpenCheck } from '../../src/tools/tool';
+import { fill, getStrings } from '../../src/view/strings';
 import { buildViewModel, needsYouCount, readPreviewDelay, readViewMode } from '../../src/view/viewModel';
 
 const record = (sessionId: string, over: Partial<SessionRecord> = {}): SessionRecord => ({
@@ -23,9 +24,7 @@ const inputs = (over: Partial<Parameters<typeof buildViewModel>[0]> = {}): Param
   now: 5_000,
   homeFound: true,
   loaded: true,
-  workspaceFolders: ['/work/webshop'],
-  officialInstalled: true,
-  platform: 'linux',
+  check: () => ({ canOpen: true }),
   ...over,
 });
 
@@ -42,13 +41,20 @@ describe('buildViewModel', () => {
     expect(model.records.map((r) => r.sessionId)).toEqual(['a', 'b', 'c']);
   });
 
-  it('lets only official-extension sessions of this window be opened, and says why the others cannot', () => {
+  it('lets only the records the check allows be opened, and says why the others cannot', () => {
+    const en = getStrings('en');
+    const checks: Record<string, OpenCheck> = {
+      here: { canOpen: true },
+      cli: { canOpen: false, reason: en['open.notVsCodeSession'] },
+      other: { canOpen: false, reason: en['open.otherWindow'] },
+    };
     const model = buildViewModel(inputs({
       records: [
         record('here', { entrypoint: 'claude-vscode', cwd: '/work/webshop/api' }),
         record('cli', { entrypoint: 'cli', cwd: '/work/webshop' }),
         record('other', { entrypoint: 'claude-vscode', cwd: '/work/other' }),
       ],
+      check: (r) => checks[r.sessionId] ?? { canOpen: true },
     }));
     const byId = (sessionId: string) => model.records.find((r) => r.sessionId === sessionId);
 
@@ -61,7 +67,7 @@ describe('buildViewModel', () => {
   it('says so when the official extension is missing, in the language of the user', () => {
     const model = buildViewModel(inputs({
       records: [record('here', { entrypoint: 'claude-vscode', cwd: '/work/webshop' })],
-      officialInstalled: false,
+      check: () => ({ canOpen: false, reason: fill(getStrings('tr')['open.extensionMissing'], 'Claude Code') }),
       locale: 'tr',
     }));
 
