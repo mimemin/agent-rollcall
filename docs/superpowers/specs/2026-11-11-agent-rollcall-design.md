@@ -201,8 +201,14 @@ Known limits:
   window keeps running, its sessions are forgotten until they are listed
   again; a reload during that time brings back no closed cards.
 
-Not verified in a real window when written: whether opening a closed session
-focuses the tab the official extension restored or opens a second tab for it.
+Seen in a real window (owner, 2026-11-12, official extension 2.1.322): the
+owner keeps Claude Code in the side bar, and each closed card clicked opened
+its session in a new editor tab. The open command was called with the session
+id alone; called that way the official extension opens a session it does not
+show yet in an editor tab and rewrites the user's preferred location to
+"panel". The command is now called with the option that honours the
+preferred location (§5.9), so such a session opens in the side bar when that
+is where the user keeps Claude Code.
 
 ### 5.5 Last output
 
@@ -250,6 +256,12 @@ routes: the documented URI `vscode://anthropic.claude-code/open?session=<id>`,
 and the official extension's `claude-vscode.editor.open` command with the
 session id (undocumented arguments, used by three reviewed extensions).
 Builder's call which is primary; the other is the fallback.
+
+The command is called with `{ programmatic: 'honor-preferred-location' }` as
+its sixth argument: a session the official extension already shows is focused
+where it is, one it does not show opens where the user keeps Claude Code (side
+bar or editor tab, the official `claudeCode.preferredLocation` setting), and
+that setting is never changed by a jump. (Owner finding, 2026-11-12.)
 
 Sessions that do not belong to this window (another VS Code window, or a
 terminal CLI session) cannot always be opened. Then the action explains why

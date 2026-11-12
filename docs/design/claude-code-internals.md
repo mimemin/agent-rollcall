@@ -277,6 +277,21 @@ Read from `package.json` and the minified `extension.js`. It was never run.
   the panel's initial session to those arguments was not traced. The text
   of the question the user sees was not found.
 
+### Where a session opens, and the preferred location
+
+Read in the 2.1.322 code, and the first point seen at runtime by the project owner:
+
+- Called with a session id and no `options`, `claude-vscode.editor.open` targets an editor tab. A session
+  held by a tab is revealed, one held by the side bar is shown there, and any other one gets a **new editor
+  tab**, also when the user keeps Claude Code in the side bar. After creating or revealing a tab it sets
+  `claudeCode.preferredLocation` to `panel` (not when the session was shown in the side bar).
+- Called with `options.programmatic === 'honor-preferred-location'`, it opens the session in the side bar
+  when `claudeCode.preferredLocation` is `sidebar` and no tab holds the session; otherwise it takes the
+  editor-tab path above. It never changes the setting, and does not move the focus into the input box.
+  The official session list opens its rows this way.
+- `claude-vscode.sidebar.open` takes no session id: it sets the preferred location to `sidebar` and focuses
+  the side bar view.
+
 ### After a window reload
 
 A reload ends every session process, so every registry entry of the window's sessions goes with it. The

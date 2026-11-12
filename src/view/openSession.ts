@@ -12,6 +12,13 @@ import { fill, type Strings } from './strings';
 export const OFFICIAL_EXTENSION_ID = 'anthropic.claude-code';
 /** The official extension's "open in a tab" command; for a session it already shows, it focuses that tab. */
 export const OPEN_COMMAND = 'claude-vscode.editor.open';
+/**
+ * The command's sixth argument. With it the official extension opens a session it does not show yet
+ * where the user keeps Claude Code (`claudeCode.preferredLocation`: the side bar, or an editor tab)
+ * and leaves that setting alone. Without it (seen in 2.1.322) such a session always gets a new editor
+ * tab, and the setting is rewritten to "panel".
+ */
+export const OPEN_OPTIONS = { programmatic: 'honor-preferred-location' } as const;
 /** The registry entrypoint of a session started by the official extension. */
 const VS_CODE_ENTRYPOINT = 'claude-vscode';
 
@@ -75,8 +82,8 @@ export function openableRecords<T extends Pick<SessionRecord, 'entrypoint' | 'cw
 }
 
 /**
- * Opens a session that passed `checkCanOpen`: through `OPEN_COMMAND` with the session id only (no
- * prompt, no options), and through the URI only when that command is missing or fails. Never both.
+ * Opens a session that passed `checkCanOpen`: through `OPEN_COMMAND` with the session id and
+ * `OPEN_OPTIONS` (no prompt), and through the URI only when that command is missing or fails. Never both.
  * A session id that is not a plain id is refused without doing anything. Resolves true when the
  * command ran or the URI was handled, false otherwise; never rejects.
  */
@@ -88,7 +95,8 @@ export async function openSession(
 ): Promise<boolean> {
   if (!PLAIN_SESSION_ID.test(sessionId)) return false;
   try {
-    await exec(OPEN_COMMAND, sessionId);
+    // (sessionId, prompt, viewColumn, group, fullEditor, options)
+    await exec(OPEN_COMMAND, sessionId, undefined, undefined, undefined, undefined, OPEN_OPTIONS);
     return true;
   } catch {
     // Not registered, or it failed: the URI is the fallback.

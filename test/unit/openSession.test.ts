@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionRecord } from '../../src/model/sessionRecord';
 import {
-  checkCanOpen, OFFICIAL_EXTENSION_ID, OPEN_COMMAND, openableRecords, openRecord, openSession, sessionUri, type OpenRecordEffects,
+  checkCanOpen, OFFICIAL_EXTENSION_ID, OPEN_COMMAND, OPEN_OPTIONS, openableRecords, openRecord, openSession, sessionUri, type OpenRecordEffects,
 } from '../../src/view/openSession';
 import { getStrings } from '../../src/view/strings';
 import { createTabSeenWatcher } from '../../src/view/tabSeen';
@@ -49,7 +49,7 @@ describe('checkCanOpen', () => {
 });
 
 describe('openSession', () => {
-  it('opens through the official command with only the session id', async () => {
+  it('opens through the official command, where the user keeps Claude Code, with no prompt', async () => {
     const exec = vi.fn(() => Promise.resolve(undefined));
     const openUri = vi.fn(() => Promise.resolve(true));
 
@@ -57,7 +57,12 @@ describe('openSession', () => {
 
     expect(OPEN_COMMAND).toBe('claude-vscode.editor.open');
     expect(exec).toHaveBeenCalledTimes(1);
-    expect(exec).toHaveBeenCalledWith('claude-vscode.editor.open', SESSION);
+    // Session id, then no prompt, no column, no group, not the full editor, and the option that makes the
+    // official extension open the session in the side bar when that is where the user keeps it. Without
+    // the option it opens a new editor tab for a session that is not running and rewrites the user's setting.
+    expect(exec).toHaveBeenCalledWith(
+      'claude-vscode.editor.open', SESSION, undefined, undefined, undefined, undefined, { programmatic: 'honor-preferred-location' },
+    );
     expect(openUri).not.toHaveBeenCalled();
   });
 
@@ -141,7 +146,7 @@ describe('openRecord', () => {
     await openRecord(record(), fx);
 
     expect(fx.calls).toEqual([`markSeen:claude-code:${SESSION}`, 'exec']);
-    expect(fx.exec).toHaveBeenCalledWith(OPEN_COMMAND, SESSION);
+    expect(fx.exec).toHaveBeenCalledWith(OPEN_COMMAND, SESSION, undefined, undefined, undefined, undefined, OPEN_OPTIONS);
   });
 
   it('marks the session seen even when it cannot be opened here, says why, and never runs the command', async () => {
