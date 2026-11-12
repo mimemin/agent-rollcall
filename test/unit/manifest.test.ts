@@ -1,8 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import pkg from '../../package.json';
+import { TOOL_FACTORIES } from '../../src/tools';
 import { STATUS_ICON_ID } from '../../src/view/statusBar';
+
+vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode);
+
+/** A translation file of the manifest, as key → text. */
+const nls = (file: string): Record<string, string> =>
+  JSON.parse(readFileSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)), 'utf8')) as Record<string, string>;
 
 describe('extension manifest', () => {
   it('puts the Sessions webview view in the bottom panel', () => {
@@ -18,15 +25,22 @@ describe('extension manifest', () => {
 
     expect(properties['agentRollcall.claudeHome']?.scope).toBe('machine');
   });
-  it('offers one on/off setting per tool, on by default', () => {
-    const properties = pkg.contributes.configuration.properties as Record<string, object>;
+  it.each(TOOL_FACTORIES.map((factory) => [factory.info.name, factory] as const))(
+    'offers an on/off setting for %s, on by default, described in both languages',
+    (name, factory) => {
+      const properties = pkg.contributes.configuration.properties as Record<string, object>;
+      const key = `config.${factory.settingsKey}.enabled.description`;
 
-    expect(properties['agentRollcall.claudeCode.enabled']).toMatchObject({
-      type: 'boolean', default: true, description: '%config.claudeCode.enabled.description%',
-    });
-    expect(properties['agentRollcall.claudeCode.enabled']).not.toHaveProperty('scope');
-    const nls = (file: string): Record<string, string> =>
-      JSON.parse(readFileSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)), 'utf8')) as Record<string, string>;
+      expect(properties[`agentRollcall.${factory.settingsKey}.enabled`]).toMatchObject({
+        type: 'boolean', default: true, description: `%${key}%`,
+      });
+      expect(properties[`agentRollcall.${factory.settingsKey}.enabled`]).not.toHaveProperty('scope');
+      // Product names are never translated: both texts name the tool as its maker writes it.
+      expect(nls('package.nls.json')[key]).toEqual(expect.stringContaining(name));
+      expect(nls('package.nls.tr.json')[key]).toEqual(expect.stringContaining(name));
+    },
+  );
+  it('describes the Claude Code setting in both languages', () => {
     expect(nls('package.nls.json')['config.claudeCode.enabled.description']).toBe('Show Claude Code sessions.');
     expect(nls('package.nls.tr.json')['config.claudeCode.enabled.description']).toBe('Claude Code oturumlarını göster.');
   });
