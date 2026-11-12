@@ -552,9 +552,10 @@ body.vscode-high-contrast-light .tool-logo path {
   padding: 0 0 2px 18px;
 }
 
+/* The logo sits 4px from the age, as in a card's corner; the title keeps 12px from whatever follows it. */
 .idle-row {
   display: flex;
-  gap: 12px;
+  gap: 4px;
   align-items: baseline;
   padding: 2px 4px;
   border-radius: 3px;
@@ -569,6 +570,7 @@ body.vscode-high-contrast-light .tool-logo path {
 .idle-title {
   flex: 1 1 auto;
   min-width: 0;
+  margin-right: 8px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
