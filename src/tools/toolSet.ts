@@ -1,12 +1,14 @@
 // The enabled tools seen as one: their records together, whether they are loaded, which of them a record belongs to.
 // Pure; no VS Code API. A tool whose records or status cannot be read counts as having no records, loaded, and no home,
-// so one broken tool never hides the others.
+// and a record whose tool cannot say whether it opens cannot be opened, so one broken tool never hides the others.
 import type { SessionRecord } from '../model/sessionRecord';
 import type { Strings } from '../view/strings';
 import type { OpenCheck, Tool, ToolStatus } from './tool';
 
 /** What a tool that cannot be read counts as. */
 const UNREADABLE: ToolStatus = { homeFound: false, loaded: true };
+/** A record that cannot be opened, with no reason to give. */
+const NO_OPEN: OpenCheck = { canOpen: false, reason: '' };
 
 export class ToolSet {
   constructor(readonly tools: readonly Tool[]) {}
@@ -30,9 +32,15 @@ export class ToolSet {
     return this.tools.find((tool) => tool.info.id === record.source);
   }
 
-  /** What the record's tool says; a record no tool owns cannot be opened, with no reason to give. */
+  /** What the record's tool says; a record no tool owns, or whose tool cannot tell, cannot be opened, with no reason to give. */
   checkCanOpen(record: SessionRecord, strings: Strings): OpenCheck {
-    return this.toolOf(record)?.checkCanOpen(record, strings) ?? { canOpen: false, reason: '' };
+    const tool = this.toolOf(record);
+    if (tool === undefined) return NO_OPEN;
+    try {
+      return tool.checkCanOpen(record, strings);
+    } catch {
+      return NO_OPEN;
+    }
   }
 
   /** True with no tools, as soon as any tool has a record, or once every tool finished its first read. */

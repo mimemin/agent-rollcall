@@ -24,16 +24,19 @@ export interface Tool {
   refresh(): Promise<void>;
   /** Looks for the data folder again. Never rejects. */
   checkHome(): Promise<void>;
+  /** The records as last read. Never throws. */
   getRecords(): SessionRecord[];
+  /** Never throws. */
   status(): ToolStatus;
   /** Fires when the records, the status, or what this window can open changed. */
   onDidChange(listener: () => void): Disposable;
+  /** Whether this window can open the record, and if not why, in `strings`. Never throws. */
   checkCanOpen(record: SessionRecord, strings: Strings): OpenCheck;
   /** Marks the record seen, then opens it or tells the user why it cannot. Starts no process. Never rejects. */
   open(record: SessionRecord): Promise<void>;
-  /** The × on a card. True when the tool handled it (a closed session it forgets). */
+  /** The × on a card. True when the tool handled it (a closed session it forgets). Never throws. */
   dismiss(record: SessionRecord): boolean;
-  /** Whether a settings change needs `start()` again; `affects` takes a full key such as 'agentRollcall.claudeHome'. */
+  /** Whether a settings change needs `start()` again; `affects` takes a full key such as 'agentRollcall.claudeHome'. Never throws. */
   affectedBy(affects: (key: string) => boolean): boolean;
   dispose(): void;
 }

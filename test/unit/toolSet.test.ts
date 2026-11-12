@@ -118,4 +118,12 @@ describe('the set of enabled tools', () => {
   it('refuses to open a record no tool owns', () => {
     expect(new ToolSet([]).checkCanOpen(rec('x:1'), strings)).toEqual({ canOpen: false, reason: '' });
   });
+
+  it('refuses to open a record whose tool throws when asked, and still asks the other tools', () => {
+    const broken: Tool = { ...fakeTool('a', [rec('a:1')]), checkCanOpen: () => { throw new Error('a cannot tell'); } };
+    const set = new ToolSet([broken, fakeTool('b', [rec('b:1')])]);
+
+    expect(set.checkCanOpen(rec('a:1'), strings)).toEqual({ canOpen: false, reason: '' });
+    expect(set.checkCanOpen(rec('b:1'), strings)).toEqual({ canOpen: true });
+  });
 });
