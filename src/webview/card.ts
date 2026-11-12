@@ -1,6 +1,7 @@
 // One session card: built once per record id, then updated in place so focus and hover survive.
-import { clampStart, clampText, formatAge, formatTokens, shortModel, stripControl } from '../model/format';
+import { clampStart, clampText, formatAge, formatTokens, stripControl } from '../model/format';
 import type { BackgroundJob, JobStatus, SessionRecord, TokenTotals } from '../model/sessionRecord';
+import { cardModel } from '../tools/catalog';
 import { fillCount, type StringKey, type Strings } from '../view/strings';
 import { el, onActivate, setAttr, showText, uniqueId } from './dom';
 import type { ViewModel, ViewRecord } from './protocol';
@@ -243,7 +244,7 @@ export class CardView {
     // A long branch name is cut with an ellipsis on a narrow card: the tooltip has all of it.
     setAttr(this.branch, 'title', branch);
     const name = line(record.model);
-    const modelEffort = [name === undefined ? undefined : shortModel(name), line(record.effort)]
+    const modelEffort = [name === undefined ? undefined : cardModel(record.source, name), line(record.effort)]
       .filter((part) => part !== undefined).join(' · ');
     showText(this.model, modelEffort);
     setAttr(this.model, 'title', name);

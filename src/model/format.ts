@@ -38,15 +38,6 @@ export function clampStart(text: string, max: number): string {
 
 const isTurkish = (locale: string): boolean => locale.split(/[-_]/)[0]?.toLowerCase() === 'tr';
 
-/**
- * The model id as the card shows it: without the vendor prefix and a trailing release date
- * ('claude-sonnet-4-6-20260101' → 'sonnet-4-6'). Other ids pass through; the preview shows the full id.
- */
-export function shortModel(model: string): string {
-  const short = model.replace(/^claude-/, '').replace(/-\d{8}$/, '');
-  return short === '' ? model : short;
-}
-
 const TOKEN_UNITS = [{ size: 1_000, suffix: 'K' }, { size: 1_000_000, suffix: 'M' }] as const;
 
 /** 950 → '950', 640_000 → '640K', 2_400_000 → '2.4M' ('2,4M' for tr). One decimal below 10 of a unit. */
