@@ -46,7 +46,7 @@ The six states:
 | **Waiting on subagents** | The session produces nothing itself while subagents it started are still running; the chip shows how many. When it waits on other background work instead, such as a long shell command, the card says **Waiting on background work**. A session you have already looked at also stays on a card in this state while a command it started in the background still runs. |
 | **Waiting for you** | A permission or question dialog is open in the session. The card shows what it is waiting for and, when known, the tool call. |
 | **Your turn** | The turn is finished and you have not looked at it since. If the last message ends with a question, the chip adds "question". |
-| **Unanswered question** | The last message ends with a question, and you have looked at it without answering. The card stays where it is, in a quieter look, until you reply or move it to the idle sessions with the **×** in its corner. A newer question brings it back. |
+| **Unanswered question** | The last message ends with a question, and you have looked at it without answering. The card stays where it is, marked with a question mark, until you reply or move it to the idle sessions with the **×** in its corner. A newer question brings it back. |
 | **Idle** | The turn is finished, you have seen it, and it left no question open. Idle sessions leave the grid and collapse into one "N idle sessions" line pinned to the bottom edge of the panel, like a footer; it expands upward to a plain list. When every session is idle, the panel says "No active sessions." above it. |
 
 **After a reload or restart.** Reloading the window, or restarting VS Code, ends every session. The official

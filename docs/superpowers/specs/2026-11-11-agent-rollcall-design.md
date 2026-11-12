@@ -240,9 +240,11 @@ answering.
   aside with the **×** on the card, which sends it to the idle line. A newer
   question brings the card back; a set-aside mark covers only the message it
   was made for.
-- The card does not move (§5.11). It carries *Your turn*'s colour with a hollow
-  marker and no coloured edge: it needs the user, but it is not news. In the
-  status bar hover these sessions are listed after the *Your turn* ones.
+- The card does not move (§5.11). It carries *Your turn*'s colour and coloured
+  edge, with a question mark as its marker. A quieter card without the edge was
+  built first; the owner, seeing it among working cards, could tell it apart
+  by its label only (2026-11-12), so it now weighs as much as *Your turn*. In
+  the status bar hover these sessions are listed after the *Your turn* ones.
 - It counts among the sessions that need the user: the view badge and the
   status bar's "need you" figure include it. **Design call**, stated to the
   owner.

@@ -152,9 +152,10 @@ body {
   color: var(--vscode-foreground);
 }
 
-/* The two states that need the user carry their colour on the edge as well. */
+/* The states that need the user carry their colour on the edge as well. */
 .card[data-state="waitingForYou"],
-.card[data-state="yourTurn"] {
+.card[data-state="yourTurn"],
+.card[data-state="unanswered"] {
   border-color: var(--state-colour);
 }
 
@@ -219,14 +220,19 @@ body {
 }
 
 /*
- * A question seen and left unanswered: your turn's colour on a half-filled disc, and no coloured
- * edge. It still needs the user, but it is not news. Half-filled, so it is neither your turn's
- * full disc nor the ring of a working session.
+ * A question seen and left unanswered: your turn's colour and coloured edge, since it needs the
+ * user just as much, with a question mark where your turn has its disc. (A quieter card without
+ * the edge was tried first; among working cards the owner could tell it apart by its label only.)
  */
 .card[data-state="unanswered"] .marker {
-  border: 2px solid currentColor;
-  border-radius: 50%;
-  background: linear-gradient(to right, currentColor 50%, transparent 50%);
+  width: auto;
+  height: auto;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.card[data-state="unanswered"] .marker::before {
+  content: "?";
 }
 
 /* Closed: a dash. */
