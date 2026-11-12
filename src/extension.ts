@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
-import { isCard, mergeCardOrder, sortRecords } from './model/order';
+import { isCard, keepUnshownSources, mergeCardOrder, sortRecords } from './model/order';
 import { UserStateStore } from './state/userState';
 import { TOOL_FACTORIES } from './tools';
 import type { Disposable } from './sources/sessionSource';
@@ -197,11 +197,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (picked !== undefined) await writeViewMode(picked.mode);
   }
 
-  /** Stores the new card order: every displayed record keeps its slot, the cards' slots take the new order. */
+  /**
+   * Stores the new card order: every displayed record keeps its slot, the cards' slots take the new order, and a
+   * source that shows nothing keeps its stored order after them.
+   */
   function reorder(cardOrder: string[]): void {
-    const displayed = sortRecords(set.records(), store.order());
+    const stored = store.order();
+    const displayed = sortRecords(set.records(), stored);
     const cards = displayed.filter((r) => isCard(r.state)).map((r) => r.id);
-    void store.setOrder(mergeCardOrder(displayed.map((r) => r.id), cards, cardOrder));
+    void store.setOrder(keepUnshownSources(mergeCardOrder(displayed.map((r) => r.id), cards, cardOrder), stored));
   }
 
   // An id from the webview is only ever used to look up a live record.

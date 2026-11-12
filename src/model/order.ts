@@ -53,6 +53,23 @@ export function mergeCardOrder(displayedIds: string[], cardIds: string[], newCar
   return displayedIds.map((id) => (slots.has(id) ? moved[next++] ?? id : id));
 }
 
+/** The source of a record id `<source>:<session id>`: everything before the first colon, or the whole id when it has none. */
+export function sourceOf(id: string): string {
+  const colon = id.indexOf(':');
+  return colon === -1 ? id : id.slice(0, colon);
+}
+
+/**
+ * The order to store after a reorder: `newOrder` (the displayed ids, as `mergeCardOrder` gives them), then the
+ * `stored` ids of every source with no id in `newOrder`, in their stored order. A source that shows nothing (its
+ * tool is off, or finds no session) so keeps its order for when it shows again; the stored ids of a displayed
+ * source are replaced by `newOrder`, so those of its ended sessions go. Returns a new array; the inputs are not changed.
+ */
+export function keepUnshownSources(newOrder: string[], stored: string[]): string[] {
+  const shown = new Set(newOrder.map(sourceOf));
+  return [...newOrder, ...stored.filter((id) => !shown.has(sourceOf(id)))];
+}
+
 /** States in which the session waits for the user: also a question they saw and left unanswered. */
 export function needsYou(state: SessionState): boolean {
   return state === 'waitingForYou' || state === 'yourTurn' || state === 'unanswered';

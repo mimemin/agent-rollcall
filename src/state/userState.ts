@@ -12,6 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { watch, type FSWatcher } from 'node:fs';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
+import { sourceOf } from '../model/order';
 import type { Disposable } from '../sources/sessionSource';
 
 export interface UserState {
@@ -83,12 +84,6 @@ function canonical(s: UserState): string {
 }
 
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
-
-/** The source of a record id `<source>:<session id>`: everything before the first colon, or the whole id when it has none. */
-function sourceOf(id: string): string {
-  const colon = id.indexOf(':');
-  return colon === -1 ? id : id.slice(0, colon);
-}
 
 export class UserStateStore {
   /** Before `load()`, everything counts as seen: no card claims "Your turn" from a state not read yet. */

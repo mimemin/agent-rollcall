@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isActive, isCard, mergeCardOrder, moveId, needsYou, sortRecords } from '../../src/model/order';
+import { isActive, isCard, keepUnshownSources, mergeCardOrder, moveId, needsYou, sortRecords, sourceOf } from '../../src/model/order';
 import type { SessionState } from '../../src/model/sessionRecord';
 
 const ids = (records: { id: string }[]): string[] => records.map((r) => r.id);
@@ -122,6 +122,30 @@ describe('mergeCardOrder', () => {
     mergeCardOrder(shown, cardIds, moved);
     expect(shown).toEqual(displayed);
     expect(moved).toEqual(['c', 'a', 'b']);
+  });
+});
+
+describe('keepUnshownSources', () => {
+  it('keeps the stored ids of a source with no displayed record, after the new order and in their stored order', () => {
+    const stored = ['codex:b', 'claude-code:x', 'codex:a', 'claude-code:y'];
+
+    expect(keepUnshownSources(['claude-code:y', 'claude-code:x'], stored))
+      .toEqual(['claude-code:y', 'claude-code:x', 'codex:b', 'codex:a']);
+  });
+
+  it('drops the stored ids of a displayed source that are not displayed, as before', () => {
+    const stored = ['claude-code:gone', 'claude-code:x', 'claude-code:y'];
+
+    expect(keepUnshownSources(['claude-code:y', 'claude-code:x'], stored)).toEqual(['claude-code:y', 'claude-code:x']);
+  });
+
+  it('leaves the new order unchanged when nothing is stored', () => {
+    expect(keepUnshownSources(['claude-code:y', 'codex:x'], [])).toEqual(['claude-code:y', 'codex:x']);
+  });
+
+  it('takes the source of an id as the text before its first colon', () => {
+    expect(sourceOf('codex:a:b')).toBe('codex');
+    expect(sourceOf('plain')).toBe('plain');
   });
 });
 
