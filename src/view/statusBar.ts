@@ -4,7 +4,7 @@
 // Titles, peer names and excerpts come from session transcripts and are untrusted. They reach the
 // hover only through `appendText`, which escapes markdown; the only markdown written here is line
 // breaks and the one fixed link that opens the panel.
-import { isCard, needsYou, sortRecords } from '../model/order';
+import { isActive, needsYou, sortRecords } from '../model/order';
 import { clampStart, clampText, stripControl } from '../model/format';
 import type { SessionRecord } from '../model/sessionRecord';
 import { fill, type Strings } from './strings';
@@ -28,7 +28,7 @@ export interface StatusLine { state: string; title: string; excerpt: string }
 export interface StatusModel {
   /** The glyph, then the view title, followed by a colon and the count when it is above 0 ("Sessions: 2"). */
   text: string;
-  /** Active sessions: every session that is not idle, the ones the panel draws as cards. */
+  /** Active sessions: every running session that is not idle. A closed session is not one. */
   count: number;
   /** How many of them need the user. */
   needing: number;
@@ -71,14 +71,14 @@ function ariaOf(active: number, needing: number, strings: Strings, settled: bool
 }
 
 /**
- * The status model for `records`. The count is the active sessions (every state but idle); the lines
+ * The status model for `records`. The count is the active sessions (running and not idle); the lines
  * list them, those waiting for the user first, then those whose turn it is, then the rest, each
  * group in the order of the cards (`order` is the remembered card order). `loaded` is whether the
  * sessions have been read once (the view's `loaded`); until then, and while any record is still
  * `loading` (its transcript not yet read to its end), a zero is a guess.
  */
 export function buildStatus(records: SessionRecord[], strings: Strings, order: string[] = [], loaded = true): StatusModel {
-  const active = sortRecords(records, order).filter((r) => isCard(r.state));
+  const active = sortRecords(records, order).filter((r) => isActive(r.state));
   const waiting = active.filter((r) => r.state === 'waitingForYou');
   const turn = active.filter((r) => r.state === 'yourTurn');
   const grouped = [...waiting, ...turn, ...active.filter((r) => !needsYou(r.state))];

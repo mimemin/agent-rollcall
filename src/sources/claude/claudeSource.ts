@@ -33,7 +33,20 @@ export interface ClaudeSourceOptions {
   pollMs?: number;                // 0 disables the timer (tests call refresh())
   /** Where finished-subagent token totals are persisted (its folder must exist); omitted = memory only. */
   cacheFile?: string;
+  /**
+   * Sessions the official extension ran in this window in an earlier run (`ClosedSessions`): ids and
+   * times only. One that has no process now is listed as closed, read from its transcript.
+   */
+  closed?(): { sessionId: string; startedAt?: number; lastLiveAt: number }[];
 }
+
+/** A registry entry, or the stand-in for a remembered session without a process (`closed`, pid 0, no status). */
+type Entry = RegistryEntry & { closed?: true };
+
+/** Only sessions the official extension started are remembered, so a closed one is one of them. */
+const VS_CODE_ENTRYPOINT = 'claude-vscode';
+
+const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 const SOURCE_ID = 'claude-code';
 const MAX_FIELD = 200;
@@ -61,7 +74,7 @@ interface Session {
   /** Registry reads in a row that did not list the session. */
   missed: number;
   /** The session's entry in the last registry read that listed it. */
-  entry?: RegistryEntry;
+  entry?: Entry;
   /** When every project folder was last searched for its transcript. */
   scannedAt?: number;
 }
@@ -116,12 +129,14 @@ async function inLanes<T>(items: T[], width: number, task: (item: T) => Promise<
  * (and the subagent scan) says: the record of a session still loading, of one without a
  * transcript, and of one whose files could not be read.
  */
-function assemble(entry: RegistryEntry, summary?: TranscriptSummary, subagents?: SubagentInfo, seenAt?: number, loading = false): SessionRecord {
+function assemble(entry: Entry, summary?: TranscriptSummary, subagents?: SubagentInfo, seenAt?: number, loading = false): SessionRecord {
   const activeBackground = subagents?.activeBackground ?? 0;
-  // The number on the card is the count behind the state shown: background only while not busy.
-  const activeSubagents = isNotBusyBranch(entry.status) ? activeBackground : subagents?.active ?? 0;
+  const closed = entry.closed === true;
+  // The number on the card is the count behind the state shown: background only while not busy, none when closed.
+  const activeSubagents = closed ? 0 : isNotBusyBranch(entry.status) ? activeBackground : subagents?.active ?? 0;
   const pendingTool = summary?.pendingTool;
   const state = deriveState({
+    closed,
     registryStatus: entry.status,
     turnEnded: summary?.turnEnded ?? false,
     activeSubagents: subagents?.active ?? 0,
@@ -167,7 +182,7 @@ function assemble(entry: RegistryEntry, summary?: TranscriptSummary, subagents?:
     },
     lastOutput: summary?.lastText,
     lastOutputAt: summary?.lastTextAt,
-    activity: summary?.activity,
+    activity: closed ? undefined : summary?.activity,
     progress: summary && readTaskProgress(summary.taskCalls),
     activeSubagents,
     entrypoint: bounded(entry.entrypoint),
@@ -189,11 +204,12 @@ export class ClaudeCodeSource implements SessionSource {
   private readonly now: () => number;
   private readonly pollMs: number;
   private readonly totals: SubagentTotals;
+  private readonly closedOf?: ClaudeSourceOptions['closed'];
 
   /** Every session seen in a recent registry read, by session id. */
   private readonly sessions = new Map<string, Session>();
-  /** The last registry read, in registry order: the records are listed in this order. */
-  private entries: RegistryEntry[] = [];
+  /** The last registry read, in registry order, then the closed sessions: the records are listed in this order. */
+  private entries: Entry[] = [];
   /** Session ids of the last pass, most important first: the order subagent totals are counted in. */
   private priority: string[] = [];
   private records: SessionRecord[] = [];
@@ -215,6 +231,7 @@ export class ClaudeCodeSource implements SessionSource {
     this.isAlive = options.isAlive?.bind(options) ?? isPidAlive;
     this.now = options.now?.bind(options) ?? Date.now;
     this.pollMs = options.pollMs ?? POLL_MS;
+    this.closedOf = options.closed?.bind(options);
     this.totals = new SubagentTotals({
       cache: new TokenCache(options.cacheFile),
       trackers: () => this.priority.flatMap((id) => this.sessions.get(id)?.subagents ?? []),
@@ -314,12 +331,13 @@ export class ClaudeCodeSource implements SessionSource {
   }
 
   private async pass(): Promise<void> {
-    let entries: RegistryEntry[];
+    let live: RegistryEntry[];
     try {
-      entries = onePerSession(await readRegistry(this.home, this.isAlive));
+      live = onePerSession(await readRegistry(this.home, this.isAlive));
     } catch {
       return; // the registry could not be read at all: keep the last records
     }
+    const entries: Entry[] = [...live, ...this.closedEntries(live)];
     if (this.disposed) return;
     try {
       const now = this.now();
@@ -344,10 +362,10 @@ export class ClaudeCodeSource implements SessionSource {
    * Until then an absent session keeps its card from its last entry, unless its process has exited or
    * now lists another session.
    */
-  private track(entries: RegistryEntry[]): void {
+  private track(entries: Entry[]): void {
     const live = new Set(entries.map((entry) => entry.sessionId));
     const livePids = new Set(entries.map((entry) => entry.pid));
-    const kept: RegistryEntry[] = [];
+    const kept: Entry[] = [];
     for (const [sessionId, session] of this.sessions) {
       if (live.has(sessionId)) continue;
       // A half-written registry file must not cost a full re-read of the transcript, nor the card.
@@ -356,7 +374,8 @@ export class ClaudeCodeSource implements SessionSource {
         continue;
       }
       const last = session.entry;
-      if (last !== undefined && !livePids.has(last.pid) && this.safeIsAlive(last.pid)) {
+      // A closed session no longer remembered (dismissed, or grown too old) has no process to wait for.
+      if (last !== undefined && last.closed !== true && !livePids.has(last.pid) && this.safeIsAlive(last.pid)) {
         kept.push(last);
         session.seenAt = this.safeSeenAt(`${SOURCE_ID}:${sessionId}`);
       }
@@ -373,6 +392,34 @@ export class ClaudeCodeSource implements SessionSource {
     }
     // Registry order is pid order; a kept entry takes its old place.
     this.entries = kept.length === 0 ? entries : [...entries, ...kept].sort((a, b) => a.pid - b.pid);
+  }
+
+  /**
+   * The remembered sessions that have no process, as entries without a pid or a status; the time
+   * they were last live stands in for the time of their last status change. A list that throws, or
+   * an id that could not be a transcript file name, is ignored.
+   */
+  private closedEntries(live: RegistryEntry[]): Entry[] {
+    let remembered: unknown;
+    try {
+      remembered = this.closedOf?.();
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(remembered)) return [];
+    const taken = new Set(live.map((entry) => entry.sessionId));
+    const entries: Entry[] = [];
+    for (const item of remembered as unknown[]) {
+      if (typeof item !== 'object' || item === null) continue;
+      const { sessionId, startedAt, lastLiveAt } = item as Record<string, unknown>;
+      if (typeof sessionId !== 'string' || !PATH_SAFE_ID.test(sessionId) || taken.has(sessionId)) continue;
+      taken.add(sessionId);
+      const entry: Entry = { pid: 0, sessionId, closed: true, entrypoint: VS_CODE_ENTRYPOINT };
+      if (isFiniteNumber(startedAt)) entry.startedAt = startedAt;
+      if (isFiniteNumber(lastLiveAt)) entry.statusUpdatedAt = lastLiveAt;
+      entries.push(entry);
+    }
+    return entries;
   }
 
   /** A pid check that throws counts as an exited process: a kept card is never guessed alive. */
@@ -420,7 +467,9 @@ export class ClaudeCodeSource implements SessionSource {
   /** Builds the records from what is known now and tells the listeners when they changed. */
   private publish(): void {
     if (this.disposed) return;
-    const records = this.entries.map((entry) => {
+    // A closed session is all transcript: without one there is nothing to show and nothing to open.
+    const listed = this.entries.filter((entry) => entry.closed !== true || this.sessions.get(entry.sessionId)?.reader !== undefined);
+    const records = listed.map((entry) => {
       const s = this.sessions.get(entry.sessionId);
       try {
         const loading = s?.reader !== undefined && s.summary === undefined;
@@ -452,9 +501,9 @@ export class ClaudeCodeSource implements SessionSource {
       PATH_SAFE_ID.test(entry.sessionId) && this.sessions.get(entry.sessionId)?.reader === undefined);
     if (wanted.length === 0) return;
     const projects = join(this.home, 'projects');
-    const hintOf = (entry: RegistryEntry): string | undefined => (entry.cwd === undefined ? undefined : projectSlug(entry.cwd));
+    const hintOf = (entry: Entry): string | undefined => (entry.cwd === undefined ? undefined : projectSlug(entry.cwd));
 
-    const notInHint: RegistryEntry[] = [];
+    const notInHint: Entry[] = [];
     await Promise.all(wanted.map(async (entry) => {
       const hint = hintOf(entry);
       if (hint !== undefined && await isFile(join(projects, hint, `${entry.sessionId}.jsonl`))) {

@@ -128,6 +128,36 @@ describe('renderApp', () => {
     expect(empty?.hidden).toBe(true);
   });
 
+  it('draws a closed session as a card that can be removed, and still opens on a click', () => {
+    const records = [rec('c', { state: 'closed', stateSince: NOW - 2 * 3_600_000, lastOutput: 'The cart total is fixed.' }), rec('w')];
+    renderApp(root, model(records), post);
+    const closed = card('c');
+    const dismiss = closed.querySelector<HTMLButtonElement>('button.dismiss');
+
+    expect(closed.dataset.state).toBe('closed');
+    expect(text(closed.querySelector('.chip-label'))).toBe('Closed');
+    expect(text(closed.querySelector('.age'))).toBe('2h');
+    expect(text(closed.querySelector('.output-text'))).toBe('The cart total is fixed.');
+    expect(dismiss?.hidden).toBe(false);
+    expect(dismiss?.getAttribute('aria-label')).toBe('Remove this card');
+    expect(card('w').querySelector<HTMLButtonElement>('button.dismiss')?.hidden).toBe(true);
+    // Closed cards are cards: the view is not empty.
+    expect(root.querySelector<HTMLElement>('.empty')?.hidden).toBe(true);
+
+    dismiss?.click();
+    expect(posted).toEqual([{ type: 'dismiss', id: 'claude-code:c' }]);
+
+    closed.click();
+    expect(posted.at(-1)).toEqual({ type: 'open', id: 'claude-code:c' });
+  });
+
+  it('hides the remove control again when a closed session runs', () => {
+    renderApp(root, model([rec('c', { state: 'closed' })]), post);
+    renderApp(root, model([rec('c', { state: 'working' })]), post);
+
+    expect(card('c').querySelector<HTMLButtonElement>('button.dismiss')?.hidden).toBe(true);
+  });
+
   it('shows no idle line without idle sessions', () => {
     renderApp(root, model([rec('a')]), post);
 
@@ -214,7 +244,9 @@ describe('renderApp', () => {
     renderApp(root, model([rec('a', { peerName: 'webshop-98', branch: 'develop' })]), post);
 
     expect(text(card('a'))).not.toContain('webshop-98');
-    expect(card('a').querySelector('button')).toBeNull();
+    // The only control a card has is the one that removes a closed card, and it is hidden here.
+    expect([...card('a').querySelectorAll('button')].filter((b) => !b.hidden)).toEqual([]);
+    expect(card('a').querySelector('.copy')).toBeNull();
     expect(card('a').querySelector('[data-field="peer"]')).toBeNull();
   });
 

@@ -817,3 +817,94 @@ async function writeRegistry(claudeHome: string, pid: number, sessionId: string,
     status: 'idle', statusUpdatedAt: at(100), ...fields,
   }), 'utf8');
 }
+
+describe('closed sessions', () => {
+  /** The process of session 1 is gone; every other one runs. */
+  const firstIsGone = (pid: number): boolean => pid !== 4101;
+  const remembered = (n: number) => ({ sessionId: id(n), startedAt: at(0), lastLiveAt: at(50) });
+
+  it('shows a remembered session without a process as closed, from its transcript', async () => {
+    const h = await home([
+      session(1, { status: 'idle', startedAt: at(0) }, [aiTitle(id(1), 'Fix the cart total'), endTurn(5)]),
+      session(2, { status: 'busy' }, [bashTool(at(4))]),
+    ]);
+    const s = source(h, { isAlive: firstIsGone, closed: () => [remembered(1)] });
+
+    await s.refresh();
+
+    const closed = s.getRecords().find((r) => r.sessionId === id(1));
+    expect(closed).toMatchObject({
+      state: 'closed', title: 'Fix the cart total', lastOutput: 'The cart total is fixed.',
+      stateSince: at(50), startedAt: at(0), entrypoint: 'claude-vscode', activeSubagents: 0,
+    });
+    expect(closed?.cwd).toContain('webshop');
+    expect(closed?.loading).toBeUndefined();
+    expect(closed?.stateDetail).toBeUndefined();
+    expect(s.getRecords().find((r) => r.sessionId === id(2))?.state).toBe('working');
+  });
+
+  it('lists a remembered session as live once its process runs', async () => {
+    const h = await home([session(1, { status: 'busy' }, [bashTool(at(4))])]);
+    const s = source(h, { closed: () => [remembered(1)] });
+
+    await s.refresh();
+
+    expect(s.getRecords().map((r) => r.state)).toEqual(['working']);
+  });
+
+  it('turns a closed card into a live one when the session starts again', async () => {
+    const h = await home([session(1, { status: 'busy' }, [bashTool(at(4))])]);
+    let running = false;
+    const s = source(h, { isAlive: () => running, closed: () => (running ? [] : [remembered(1)]) });
+
+    await s.refresh();
+    expect(s.getRecords().map((r) => r.state)).toEqual(['closed']);
+
+    running = true;
+    await s.refresh();
+    expect(s.getRecords().map((r) => r.state)).toEqual(['working']);
+  });
+
+  it('leaves out a remembered session whose transcript is gone', async () => {
+    const h = await home([session(1, { status: 'idle' }, null), session(2, { status: 'busy' }, [bashTool(at(4))])]);
+    const s = source(h, { isAlive: firstIsGone, closed: () => [remembered(1)] });
+
+    await s.refresh();
+
+    expect(s.getRecords().map((r) => r.sessionId)).toEqual([id(2)]);
+  });
+
+  it('removes the closed card at once when the session is no longer remembered', async () => {
+    const h = await home([session(1, { status: 'idle' }, [endTurn(5)]), session(2, { status: 'busy' }, [bashTool(at(4))])]);
+    let list = [remembered(1)];
+    const s = source(h, { isAlive: firstIsGone, closed: () => list });
+    await s.refresh();
+    expect(s.getRecords().map((r) => r.sessionId).sort()).toEqual([id(1), id(2)]);
+
+    list = [];
+    await s.refresh();
+
+    expect(s.getRecords().map((r) => r.sessionId)).toEqual([id(2)]);
+  });
+
+  it('counts no subagent on a closed card', async () => {
+    const h = await home([session(1, { status: 'busy', subagents: [subagent(true)] }, [bashTool(at(4))])]);
+    const s = source(h, { isAlive: () => false, closed: () => [remembered(1)] });
+
+    await s.refresh();
+
+    expect(s.getRecords()[0]).toMatchObject({ state: 'closed', activeSubagents: 0 });
+    expect(s.getRecords()[0]?.activity).toBeUndefined();
+  });
+
+  it('ignores a closed list that throws or names something that is not a session id', async () => {
+    const h = await home([session(1, { status: 'idle' }, [endTurn(5)]), session(2, { status: 'busy' }, [bashTool(at(4))])]);
+    const throwing = source(h, { isAlive: firstIsGone, closed: () => { throw new Error('no storage'); } });
+    const bad = source(h, { isAlive: firstIsGone, closed: () => [{ sessionId: '../sessions/4101', lastLiveAt: at(50) }] });
+
+    await Promise.all([throwing.refresh(), bad.refresh()]);
+
+    expect(throwing.getRecords().map((r) => r.sessionId)).toEqual([id(2)]);
+    expect(bad.getRecords().map((r) => r.sessionId)).toEqual([id(2)]);
+  });
+});

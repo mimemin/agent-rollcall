@@ -3,6 +3,8 @@ import type { SessionState } from './sessionRecord';
 
 /** What the reader knows about a session when its state is derived. */
 export interface StateInputs {
+  /** The session has no process: this window had it open in an earlier run. */
+  closed?: boolean;
   registryStatus?: 'busy' | 'idle' | 'waiting';
   turnEnded: boolean;
   /** Unfinished subagents written to recently, foreground or background. */
@@ -24,6 +26,7 @@ export function isNotBusyBranch(registryStatus: StateInputs['registryStatus']): 
  * registry status is never guessed: it counts as not busy and not waiting.
  */
 export function deriveState(i: StateInputs): SessionState {
+  if (i.closed === true) return 'closed';
   if (i.registryStatus === 'waiting') return 'waitingForYou';
   if (i.registryStatus === 'busy') {
     if (i.activeSubagents > 0 && (i.turnEnded || i.subagentsBlocking)) return 'waitingOnSubagents';

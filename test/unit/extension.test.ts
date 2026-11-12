@@ -23,9 +23,12 @@ afterEach(() => {
 });
 
 /** Activates the extension on a fake home holding one session; everything is disposed when the test ends. */
-async function activated(name: string | null = 'webshop-01'): Promise<{ posted: unknown[]; send(message: unknown): void }> {
+async function activated(
+  name: string | null = 'webshop-01',
+  options: { pid?: number; remembered?: unknown; folders?: string[] } = {},
+): Promise<{ posted: unknown[]; send(message: unknown): void; workspace: Map<string, unknown> }> {
   const made = await makeClaudeHome(name === null ? [] : [{
-    pid: process.pid, sessionId: SESSION, name, status: 'idle',
+    pid: options.pid ?? process.pid, sessionId: SESSION, name, status: 'idle',
     transcript: [userPrompt('Fix the cart total.', at(1)), assistantText('m1', 'The cart total is fixed.', at(2))],
   }]);
   onTestFinished(made.cleanup);
@@ -33,8 +36,16 @@ async function activated(name: string | null = 'webshop-01'): Promise<{ posted: 
   onTestFinished(() => rm(storage, { recursive: true, force: true }));
   resetMock({ 'agentRollcall.claudeHome': made.home, 'agentRollcall.previewDelayMs': 350 });
 
+  // With folders given, the window has them open and the official extension installed.
+  mock.folders = options.folders ?? [];
+  mock.officialInstalled = options.folders !== undefined;
+  const workspace = new Map<string, unknown>(options.remembered === undefined ? [] : [['closedSessions', options.remembered]]);
   const context = {
     subscriptions: [] as { dispose(): void }[],
+    workspaceState: {
+      get: (key: string): unknown => workspace.get(key),
+      update: (key: string, value: unknown): Promise<void> => { workspace.set(key, value); return Promise.resolve(); },
+    },
     globalStorageUri: vscode.Uri.file(storage),
     extensionUri: vscode.Uri.file(join(storage, 'extension')),
   };
@@ -43,7 +54,7 @@ async function activated(name: string | null = 'webshop-01'): Promise<{ posted: 
 
   const { view, posted, send } = fakeWebviewView();
   mock.providers.get('agentRollcall.sessions')?.resolveWebviewView(view);
-  return { posted, send };
+  return { posted, send, workspace };
 }
 
 const models = (posted: unknown[]): HostMessage['model'][] =>
@@ -87,5 +98,44 @@ describe('activate', () => {
       send({ type: 'copyName', id: `claude-code:${SESSION}` });
       expect(mock.clipboard.at(-1)).toBe('webshop 01');
     }, WAIT);
+  });
+});
+
+describe('sessions of the last run', () => {
+  /** No process has this pid, so the session's registry entry counts as left over. */
+  const NO_SUCH_PID = 2_147_483_600;
+  /** A folder next to the fake sessions' working folder (C:, work, webshop), built without a literal separator. */
+  const folder = (name: string): string => ['C:', 'work', name].join(String.fromCharCode(92));
+  const closedCard = (posted: unknown[]): HostMessage['model']['records'][number] | undefined =>
+    models(posted).at(-1)?.records.find((r) => r.sessionId === SESSION);
+
+  it('come back as closed cards, and one that is dismissed is forgotten', async () => {
+    const { posted, send, workspace } = await activated('webshop-01', {
+      pid: NO_SUCH_PID, remembered: [{ sessionId: SESSION, lastLiveAt: Date.now() - 60_000 }],
+    });
+
+    await vi.waitFor(() => expect(closedCard(posted)).toMatchObject({ state: 'closed', lastOutput: 'The cart total is fixed.' }), WAIT);
+
+    send({ type: 'dismiss', id: `claude-code:${SESSION}` });
+
+    await vi.waitFor(() => expect(models(posted).at(-1)?.records).toEqual([]), WAIT);
+    expect(workspace.get('closedSessions')).toEqual([]);
+  });
+
+  it('are remembered while they run: only ids and times are stored', async () => {
+    const { workspace } = await activated('webshop-01', { folders: [folder('webshop')] });
+
+    await vi.waitFor(() => expect(workspace.get('closedSessions')).toHaveLength(1), WAIT);
+
+    const [stored] = workspace.get('closedSessions') as Record<string, unknown>[];
+    expect(Object.keys(stored ?? {}).sort()).toEqual(['lastLiveAt', 'sessionId', 'startedAt']);
+    expect(stored?.sessionId).toBe(SESSION);
+  });
+
+  it('does not remember a session this window cannot open', async () => {
+    const { posted, workspace } = await activated('webshop-01', { folders: [folder('other')] });
+
+    await vi.waitFor(() => expect(models(posted).at(-1)?.records).toHaveLength(1), WAIT);
+    expect(workspace.get('closedSessions') ?? []).toEqual([]);
   });
 });

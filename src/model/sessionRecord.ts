@@ -1,7 +1,9 @@
 /** The state a session is in, as the panel shows it. */
 export type SessionState =
   | 'working' | 'waitingOnSubagents' | 'waitingOnBackground'
-  | 'waitingForYou' | 'yourTurn' | 'idle';
+  | 'waitingForYou' | 'yourTurn' | 'idle'
+  /** Not running: a session this window had open before it was reloaded or restarted, not started again yet. */
+  | 'closed';
 
 export interface TokenTotals { input: number; output: number; cacheRead: number; cacheWrite: number }
 

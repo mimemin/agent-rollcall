@@ -79,3 +79,13 @@ describe('endsWithQuestion', () => {
     expect(endsWithQuestion(text)).toBe(false);
   });
 });
+
+describe('a closed session', () => {
+  it('is closed whatever else is known about it', () => {
+    const known = { turnEnded: true, activeSubagents: 2, activeBackground: 2, subagentsBlocking: true, lastAssistantAt: 5 };
+
+    expect(deriveState({ ...known, closed: true })).toBe('closed');
+    expect(deriveState({ ...known, closed: true, registryStatus: 'waiting' })).toBe('closed');
+    expect(deriveState({ ...known, closed: false, registryStatus: 'waiting' })).toBe('waitingForYou');
+  });
+});

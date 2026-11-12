@@ -17,6 +17,7 @@ const STATE_KEYS: Record<SessionRecord['state'], StringKey> = {
   waitingForYou: 'state.waitingForYou',
   yourTurn: 'state.yourTurn',
   idle: 'state.idle',
+  closed: 'state.closed',
 };
 
 /** A line of untrusted text without control characters and line breaks, bounded; blank counts as unknown. */
@@ -72,12 +73,16 @@ export function setAge(element: HTMLElement, since: number | undefined, now: num
 
 export interface CardHandlers {
   open(id: string): void;
+  /** Forget a closed session. */
+  dismiss(id: string): void;
 }
 
 export class CardView {
   readonly element = el('div', 'card');
   private readonly label = el('span', 'chip-label');
   private readonly age = el('span', 'age');
+  /** Shown on a closed card only: removes it for good. */
+  private readonly dismiss = el('button', 'dismiss');
   private readonly title = el('div', 'title');
   private readonly progress = el('div', 'progress');
   private readonly progressCount = el('span', 'progress-count');
@@ -123,7 +128,14 @@ export class CardView {
     this.tokens.dataset.field = 'tokens';
     this.footer.append(this.branch, this.model, this.tokens);
 
-    card.append(chip, this.age, this.title, this.progress, this.body, this.footer);
+    this.dismiss.type = 'button';
+    this.dismiss.textContent = '×';
+    this.dismiss.hidden = true;
+    this.dismiss.addEventListener('click', () => handlers.dismiss(this.id));
+    const corner = el('div', 'corner');
+    corner.append(this.age, this.dismiss);
+
+    card.append(chip, corner, this.title, this.progress, this.body, this.footer);
     onActivate(card, () => handlers.open(this.id));
   }
 
@@ -138,6 +150,9 @@ export class CardView {
     setAge(this.age, record.stateSince, now, locale);
     showText(this.title, title);
     this.title.classList.toggle('unknown', line(record.title) === undefined);
+    this.dismiss.hidden = record.state !== 'closed';
+    setAttr(this.dismiss, 'aria-label', strings['card.dismiss']);
+    setAttr(this.dismiss, 'title', strings['card.dismiss']);
     this.updateProgress(record);
     this.updateBody(record, strings);
     this.updateFooter(record, model);

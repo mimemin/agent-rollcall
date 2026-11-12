@@ -277,6 +277,14 @@ Read from `package.json` and the minified `extension.js`. It was never run.
   the panel's initial session to those arguments was not traced. The text
   of the question the user sees was not found.
 
+### After a window reload
+
+A reload ends every session process, so every registry entry of the window's sessions goes with it. The
+official extension restores its session tabs, and starts a restored session (which writes a registry entry
+again, under the same session id) only when its tab is first shown. Seen by the project owner in 2.1.322; not
+documented. Its setting `claudeCode.continueAfterReload` (default on) makes a restored session continue the
+step the reload interrupted.
+
 ### When the jump must not be attempted
 
 Opening a session that is still live in another process can start a second

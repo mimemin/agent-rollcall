@@ -7,6 +7,7 @@ import type { SessionRecord } from './model/sessionRecord';
 import type { SessionSource } from './sources/sessionSource';
 import { ClaudeCodeSource } from './sources/claude/claudeSource';
 import { resolveClaudeHome } from './sources/claude/paths';
+import { ClosedSessions } from './state/closedSessions';
 import { UserStateStore } from './state/userState';
 import { checkCanOpen, OFFICIAL_EXTENSION_ID, openableRecords, openRecord } from './view/openSession';
 import { SessionsViewProvider } from './view/sessionsViewProvider';
@@ -17,6 +18,8 @@ import { buildViewModel } from './view/viewModel';
 import { VIEW_MODES, type ViewMode, type WebviewMessage } from './webview/protocol';
 
 const SECTION = 'agentRollcall';
+/** The workspace storage key of the sessions this window had open (ids and times only). */
+const CLOSED_KEY = 'closedSessions';
 
 const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration(SECTION);
 
@@ -39,6 +42,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   await mkdir(storage, { recursive: true }).catch(() => undefined);
 
   const store = new UserStateStore(join(storage, 'state.json'));
+  // Per window: a reload ends the sessions, and their cards come back as closed ones from this list.
+  const closedSessions = new ClosedSessions({
+    storage: {
+      get: () => context.workspaceState.get(CLOSED_KEY),
+      set: (sessions) => void Promise.resolve(context.workspaceState.update(CLOSED_KEY, sessions)).catch(() => undefined),
+    },
+  });
   let home = '';
   let homeFound = true;
   /** Set once the home folder of the current source has been looked for. */
@@ -113,7 +123,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const onRecords = (): void => {
     // The first records are drawn as they arrive (cards still loading say so), not after the whole first pass.
     firstReadDone = true;
-    const liveIds = source?.getRecords().map((r) => r.id) ?? [];
+    const records = source?.getRecords() ?? [];
+    const liveIds = records.map((r) => r.id);
+    // Only sessions this window could open again are remembered for the next run.
+    const running = records.filter((r) => r.state !== 'closed');
+    closedSessions.observe(openableRecords(running, workspaceFolderPaths(), officialInstalled(), process.platform));
     // An empty read forgets nothing: a registry that cannot be read must not cost the remembered order.
     if (liveIds.length > 0) void store.prune(liveIds);
     redraw();
@@ -128,6 +142,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       home,
       seenAt: (id) => store.seenAt(id),
       cacheFile: join(storage, 'token-cache.json'),
+      closed: () => closedSessions.closed(),
     });
     source = next;
     homeChecked = false;
@@ -205,6 +220,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         if (record !== undefined) void store.markSeen(record.id, Date.now());
         return;
       }
+      case 'dismiss': {
+        const record = findRecord(message.id);
+        if (record?.state === 'closed') closedSessions.dismiss(record.sessionId);
+        return;
+      }
       case 'reorder':
         reorder(message.ids);
         return;
@@ -225,6 +245,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     provider,
     statusDisposable,
     store,
+    closedSessions,
+    // A session dismissed, started again or grown too old: read again so its closed card goes now.
+    closedSessions.onDidChange(() => void source?.refresh()),
     store.onDidChange(() => {
       redraw();
       // A seen mark decides "Your turn": read again now rather than at the next poll.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isCard, mergeCardOrder, moveId, needsYou, sortRecords } from '../../src/model/order';
+import { isActive, isCard, mergeCardOrder, moveId, needsYou, sortRecords } from '../../src/model/order';
 import type { SessionState } from '../../src/model/sessionRecord';
 
 const ids = (records: { id: string }[]): string[] => records.map((r) => r.id);
@@ -121,5 +121,16 @@ describe('mergeCardOrder', () => {
     mergeCardOrder(shown, cardIds, moved);
     expect(shown).toEqual(displayed);
     expect(moved).toEqual(['c', 'a', 'b']);
+  });
+});
+
+describe('isActive', () => {
+  it('counts every running session that is not idle, and never a closed one', () => {
+    expect((['working', 'waitingOnSubagents', 'waitingOnBackground', 'waitingForYou', 'yourTurn'] as const).every(isActive)).toBe(true);
+    expect(isActive('idle')).toBe(false);
+    expect(isActive('closed')).toBe(false);
+    // A closed session still has a card, and needs nobody.
+    expect(isCard('closed')).toBe(true);
+    expect(needsYou('closed')).toBe(false);
   });
 });

@@ -16,6 +16,10 @@ export const mock = {
   clipboard: [] as string[],
   infos: [] as string[],
   warnings: [] as string[],
+  /** The window's workspace folders, as file system paths. */
+  folders: [] as string[],
+  /** Whether the official Claude Code extension counts as installed. */
+  officialInstalled: false,
 };
 
 export function resetMock(settings: Record<string, unknown> = {}): void {
@@ -26,6 +30,8 @@ export function resetMock(settings: Record<string, unknown> = {}): void {
   mock.clipboard = [];
   mock.infos = [];
   mock.warnings = [];
+  mock.folders = [];
+  mock.officialInstalled = false;
 }
 
 class Uri {
@@ -79,7 +85,9 @@ export const vscode = {
     openExternal: () => Promise.resolve(true),
   },
   workspace: {
-    workspaceFolders: undefined,
+    get workspaceFolders(): { uri: Uri }[] | undefined {
+      return mock.folders.length === 0 ? undefined : mock.folders.map((path) => ({ uri: Uri.file(path) }));
+    },
     getConfiguration: (section: string) => ({
       get: (key: string) => mock.settings[`${section}.${key}`],
       inspect: () => undefined,
@@ -88,7 +96,7 @@ export const vscode = {
     onDidChangeConfiguration: event(),
     onDidChangeWorkspaceFolders: event(),
   },
-  extensions: { getExtension: () => undefined, onDidChange: event() },
+  extensions: { getExtension: () => (mock.officialInstalled ? {} : undefined), onDidChange: event() },
   window: {
     createStatusBarItem: () => ({ show: () => undefined, dispose: () => undefined }),
     registerWebviewViewProvider: (id: string, provider: { resolveWebviewView(view: unknown): void }) => {

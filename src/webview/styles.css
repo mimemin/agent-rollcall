@@ -97,6 +97,7 @@ body {
 .idle-row:focus-visible,
 .idle-toggle:focus-visible,
 .copy:focus-visible,
+.dismiss:focus-visible,
 .preview:focus-visible,
 .preview-close:focus-visible,
 .preview-action:focus-visible {
@@ -114,6 +115,37 @@ body {
 .preview[data-state="waitingForYou"] { --state-colour: var(--vscode-charts-orange); }
 .card[data-state="yourTurn"],
 .preview[data-state="yourTurn"] { --state-colour: var(--vscode-charts-blue); }
+
+/*
+ * Closed: the window had this session open before it was reloaded or restarted, and it has not
+ * started again. Drawn as an outline that stays out of the way; a click opens the session.
+ */
+.card[data-state="closed"] {
+  border-style: dashed;
+  background: transparent;
+}
+
+.card[data-state="closed"] .title,
+.card[data-state="closed"] .output {
+  color: var(--vscode-descriptionForeground);
+}
+
+.dismiss {
+  flex: none;
+  padding: 0 4px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.dismiss:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+  color: var(--vscode-foreground);
+}
 
 /* The two states that need the user carry their colour on the edge as well. */
 .card[data-state="waitingForYou"],
@@ -138,8 +170,15 @@ body {
   white-space: nowrap;
 }
 
-.age {
+/* The top right corner: the age and, on a closed card, the control that removes it. */
+.corner {
   grid-area: age;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.age {
   align-self: center;
   color: var(--vscode-descriptionForeground);
   font-size: var(--meta-size);
@@ -172,6 +211,12 @@ body {
 .card[data-state="waitingOnSubagents"] .marker,
 .card[data-state="waitingOnBackground"] .marker {
   border: 2px solid currentColor;
+}
+
+/* Closed: a dash. */
+.card[data-state="closed"] .marker {
+  height: 2px;
+  background: currentColor;
 }
 
 .title {

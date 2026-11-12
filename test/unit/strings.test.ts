@@ -10,6 +10,8 @@ const PINNED: [string, string, string][] = [
   ['state.waitingForYou', 'Waiting for you', 'Sizi bekliyor'],
   ['state.yourTurn', 'Your turn', 'Sıra sizde'],
   ['state.idle', 'Idle', 'Boşta'],
+  ['state.closed', 'Closed', 'Kapalı'],
+  ['card.dismiss', 'Remove this card', 'Bu kartı kaldır'],
   ['state.question', 'question', 'soru'],
   ['subagents.count', '{0} subagents', '{0} alt ajan'],
   ['idle.count', '{0} idle sessions', '{0} boşta oturum'],

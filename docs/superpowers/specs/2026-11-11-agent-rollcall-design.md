@@ -164,6 +164,36 @@ upward to a plain list (Owner decision, 2026-11-12, after the first run in a
 real window). A session that becomes active again returns to
 its remembered position.
 
+### 5.4a Closed sessions — Owner decision, 2026-11-12
+
+Reloading the window or restarting the editor ends every session process. The
+official extension restores the session tabs, but starts a session again only
+when its tab is first shown (observed by the owner in 2.1.322). Without more,
+the cards of the sessions that were open would be gone until each tab is
+visited.
+
+So the extension remembers, per window, the sessions the official extension
+ran in it (session id, start time, time last seen running; no path, title or
+text). After a reload, each remembered session that has no process is listed
+with a sixth state, **Closed**: a card drawn as an outline, at its remembered
+place, with the content read from the session's own transcript and the time
+since it last ran. A session whose transcript cannot be found is not listed.
+
+- A click opens the session like any other card (§5.9). When its process
+  runs, the card becomes a normal one.
+- The card has a control in its corner that removes it for good.
+- A closed session is forgotten after seven days.
+- Closed cards are not counted by the status bar item or the view's badge,
+  and are not in the status bar hover.
+- A session that ends while the window keeps running is not shown as closed:
+  it is forgotten after a short grace period. When the window itself goes
+  down, its sessions end within moments and the extension with them, so the
+  removal never happens and they are remembered. (Design call.)
+- Only sessions this window can open are remembered (§5.9).
+
+Not verified in a real window when written: whether opening a closed session
+focuses the tab the official extension restored or opens a second tab for it.
+
 ### 5.5 Last output
 
 The last assistant **text** block of the main transcript (not thinking, not tool

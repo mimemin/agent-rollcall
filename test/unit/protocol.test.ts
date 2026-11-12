@@ -36,3 +36,11 @@ describe('parseWebviewMessage', () => {
     for (const message of junk) expect(parseWebviewMessage(message), JSON.stringify(message)).toBeUndefined();
   });
 });
+
+describe('the dismiss message', () => {
+  it('is accepted with a record id and nothing else', () => {
+    expect(parseWebviewMessage({ type: 'dismiss', id: 'claude-code:a', extra: 1 })).toEqual({ type: 'dismiss', id: 'claude-code:a' });
+    expect(parseWebviewMessage({ type: 'dismiss' })).toBeUndefined();
+    expect(parseWebviewMessage({ type: 'dismiss', id: 7 })).toBeUndefined();
+  });
+});

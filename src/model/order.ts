@@ -58,7 +58,12 @@ export function needsYou(state: SessionState): boolean {
   return state === 'waitingForYou' || state === 'yourTurn';
 }
 
-/** States shown as a card: everything except idle. */
+/** States shown as a card: everything except idle. A closed session keeps its card. */
 export function isCard(state: SessionState): boolean {
   return state !== 'idle';
+}
+
+/** States of a session that is running and not idle: what the status bar counts. */
+export function isActive(state: SessionState): boolean {
+  return state !== 'idle' && state !== 'closed';
 }

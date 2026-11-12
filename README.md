@@ -44,6 +44,13 @@ The five states:
 | **Your turn** | The turn is finished and you have not looked at it since. If the last message ends with a question, the chip adds "question". |
 | **Idle** | The turn is finished and you have seen it. Idle sessions leave the grid and collapse into one "N idle sessions" line pinned to the bottom edge of the panel, like a footer; it expands upward to a plain list. When every session is idle, the panel says "No active sessions." above it. |
 
+**After a reload or restart.** Reloading the window, or restarting VS Code, ends every session. The official
+extension brings the session tabs back, but starts a session again only when you first show its tab. Until then
+the sessions that were open in this window keep their cards, drawn as outlines with the state **Closed** and the
+time since they last ran. Click one to open the session; it turns back into a normal card once the session runs.
+A closed card goes away when its session starts again, when you remove it with the **×** in its corner, or after
+seven days. Closed cards are not counted in the status bar or in the tab's badge.
+
 "Finished" and "asking whether to continue" look the same in Claude Code's files, so the card shows the end of the
 last message and leaves the judgement to you. The "question" mark is a heuristic: the message ends with `?`.
 
@@ -142,6 +149,10 @@ Agent Rollcall reads local files and shows them. Nothing else.
   - `token-cache.json`: token totals of finished subagent transcripts, so a restart does not read them again. Each
     entry holds four token counts, the file's size and modification time and when the entry was last used, keyed
     by a SHA-256 hash of the file's path. No path, title or text is stored.
+
+  In VS Code's storage for the workspace, the extension keeps the list of sessions that were open in this window,
+  so their cards can come back after a reload: a session id, when it started and when it last ran. No path, title
+  or text.
 
   VS Code itself keeps your settings and whether the idle list is expanded. Transcript text is never stored.
 - **On screen.** The panel, the preview and the status bar hover show titles and parts of your sessions' messages.

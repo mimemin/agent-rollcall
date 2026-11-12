@@ -327,3 +327,14 @@ describe('toTooltip', () => {
     expect(calls.markdown).toEqual([`[Oturumlar panelini aç](command:${OPEN_PANEL_COMMAND})`]);
   });
 });
+
+describe('closed sessions in the status bar', () => {
+  it('neither counts nor lists a session that is not running', () => {
+    const model = buildStatus([record('a', { state: 'closed', startedAt: 1 }), record('b', { startedAt: 2 })], strings);
+
+    expect(model.text).toBe('$(agent-rollcall-logo) Sessions: 1');
+    expect(model.lines.map((l) => l.title)).toEqual(['webshop b']);
+    expect(buildStatus([record('a', { state: 'closed' })], strings).text).toBe('$(agent-rollcall-logo) Sessions');
+    expect(buildStatus([record('a', { state: 'closed' })], strings).aria).toBe('No active sessions');
+  });
+});
