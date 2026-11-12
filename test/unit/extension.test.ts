@@ -153,6 +153,26 @@ describe('a tool that fails', () => {
   });
 });
 
+describe('the order of activation', () => {
+  it('runs a tool that reports a change as soon as its listener is attached', async () => {
+    const create = CLAUDE_FACTORY.create;
+    vi.spyOn(CLAUDE_FACTORY, 'create').mockImplementation((host) => {
+      const tool = create(host);
+      const onDidChange = tool.onDidChange.bind(tool);
+      tool.onDidChange = (listener) => {
+        const attached = onDidChange(listener);
+        listener();
+        return attached;
+      };
+      return tool;
+    });
+
+    const { posted } = await activated();
+
+    await vi.waitFor(() => expect(models(posted).at(-1)?.records.map((r) => r.sessionId)).toEqual([SESSION]), WAIT);
+  });
+});
+
 describe('the on/off setting of a tool', () => {
   const ENABLED = 'agentRollcall.claudeCode.enabled';
 

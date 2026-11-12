@@ -123,8 +123,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     },
   };
 
-  applyEnabled();
-
   const provider = new SessionsViewProvider(context.extensionUri, {
     model: () => buildViewModel({
       records: set.records(),
@@ -164,14 +162,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     toTooltip(status, strings, tooltip);
     statusItem.tooltip = tooltip;
   };
-  updateStatus();
-  statusItem.show();
 
   /** Redraws everything that shows the records: the view (with its badge) and the status bar item. */
   const redraw = (): void => {
     provider.update();
     updateStatus();
   };
+
+  // Only now: a tool's change listener may run as soon as it is attached, and it touches all of the above.
+  applyEnabled();
+  updateStatus();
+  statusItem.show();
 
   function onToolChange(): void {
     // Only the tools with a session that runs are pruned. An empty read forgets nothing: sessions that cannot
