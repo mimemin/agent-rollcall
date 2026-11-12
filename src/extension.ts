@@ -124,18 +124,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   };
 
   const provider = new SessionsViewProvider(context.extensionUri, {
-    model: () => buildViewModel({
-      records: set.records(),
-      order: store.order(),
-      viewMode: settings().get('viewMode'),
-      previewDelayMs: settings().get('previewDelayMs'),
-      locale: vscode.env.language,
-      now: Date.now(),
-      homeFound: set.homeFound(),
-      lookedFor: set.names(),
-      loaded: set.loaded(),
-      check: (record) => set.checkCanOpen(record, getStrings(vscode.env.language)),
-    }),
+    model: () => {
+      // Once per model: every record's open check reads the same strings.
+      const strings = getStrings(vscode.env.language);
+      return buildViewModel({
+        records: set.records(),
+        order: store.order(),
+        viewMode: settings().get('viewMode'),
+        previewDelayMs: settings().get('previewDelayMs'),
+        locale: vscode.env.language,
+        now: Date.now(),
+        homeFound: set.homeFound(),
+        lookedFor: set.names(),
+        loaded: set.loaded(),
+        check: (record) => set.checkCanOpen(record, strings),
+      });
+    },
     onMessage: (message) => handleMessage(message),
   });
 

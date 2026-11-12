@@ -37,9 +37,12 @@ const describeTab = (tab: vscode.Tab): { label: string; viewType?: string; group
   group: tab.group.viewColumn,
 });
 
-/** `strings` with the reasons that name the product filled in. */
-const withName = (strings: Strings): Strings =>
-  ({ ...strings, 'open.extensionMissing': fill(strings['open.extensionMissing'], CLAUDE_INFO.name) });
+/** The sentence in `strings` that says why a session cannot be opened; only the missing extension's names the product. */
+const reasonText = (strings: Strings, reason: Extract<ClaudeOpenCheck, { canOpen: false }>['reason']): string =>
+  (reason === 'extensionMissing' ? fill(strings['open.extensionMissing'], CLAUDE_INFO.name) : strings[`open.${reason}`]);
+
+/** `strings` with the reasons that name the product filled in; built once per open. */
+const withName = (strings: Strings): Strings => ({ ...strings, 'open.extensionMissing': reasonText(strings, 'extensionMissing') });
 
 class ClaudeTool implements Tool {
   readonly info = CLAUDE_INFO;
@@ -147,7 +150,7 @@ class ClaudeTool implements Tool {
 
   checkCanOpen(record: SessionRecord, strings: Strings): OpenCheck {
     const check = this.check(record);
-    return check.canOpen ? check : { canOpen: false, reason: withName(strings)[`open.${check.reason}`] };
+    return check.canOpen ? check : { canOpen: false, reason: reasonText(strings, check.reason) };
   }
 
   /** Marks the session seen, then opens it when this window can, or says why it cannot. Never starts a process. */
