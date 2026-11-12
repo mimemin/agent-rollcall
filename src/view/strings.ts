@@ -149,9 +149,14 @@ const TR: Strings = {
   'status.active.none': 'Etkin oturum yok',
 };
 
-/** Turkish for every locale starting with 'tr' ('tr', 'tr-TR'), English for anything else. Returns a copy. */
+/** The language the strings exist in for `locale`: 'tr' for every locale starting with 'tr' ('tr', 'tr-TR'), 'en' for anything else. */
+export function stringsLanguage(locale: string): 'en' | 'tr' {
+  return locale.toLowerCase().startsWith('tr') ? 'tr' : 'en';
+}
+
+/** The strings in `stringsLanguage(locale)`. Returns a copy. */
 export function getStrings(locale: string): Strings {
-  return { ...(locale.toLowerCase().startsWith('tr') ? TR : EN) };
+  return { ...(stringsLanguage(locale) === 'tr' ? TR : EN) };
 }
 
 /** `template` with `{0}`, `{1}`, … replaced by `values`; a placeholder without a value stays as it is. */
