@@ -8,6 +8,7 @@ import { activate } from '../../src/extension';
 import { TranscriptReader, type TranscriptSummary } from '../../src/sources/claude/transcript';
 import { UserStateStore } from '../../src/state/userState';
 import { CLAUDE_FACTORY } from '../../src/tools/claude/claudeTool';
+import type { Tool } from '../../src/tools/tool';
 import { buildStatus } from '../../src/view/statusBar';
 import { getStrings } from '../../src/view/strings';
 import type { HostMessage } from '../../src/webview/protocol';
@@ -113,6 +114,42 @@ describe('activate', () => {
       send({ type: 'copyName', id: `claude-code:${SESSION}` });
       expect(mock.clipboard.at(-1)).toBe('webshop 01');
     }, WAIT);
+  });
+});
+
+describe('a tool that fails', () => {
+  it('is skipped when it cannot be created: the panel still shows the empty state', async () => {
+    vi.spyOn(CLAUDE_FACTORY, 'create').mockImplementation(() => { throw new Error('broken tool'); });
+
+    const { posted } = await activated();
+
+    expect(mock.providers.has('agentRollcall.sessions')).toBe(true);
+    await vi.waitFor(() => expect(models(posted).at(-1)).toMatchObject({ records: [], lookedFor: [], loaded: true }), WAIT);
+  });
+
+  it('is left out when it cannot start, and a refresh that rejects is caught', async () => {
+    const create = CLAUDE_FACTORY.create;
+    const tools: Tool[] = [];
+    vi.spyOn(CLAUDE_FACTORY, 'create').mockImplementation((host) => {
+      const tool = create(host);
+      tool.start = () => { throw new Error('cannot start'); };
+      tool.refresh = () => Promise.reject(new Error('cannot read'));
+      const dispose = tool.dispose.bind(tool);
+      tool.dispose = vi.fn(dispose);
+      tools.push(tool);
+      return tool;
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    onTestFinished(() => { process.off('unhandledRejection', onUnhandled); });
+
+    const { posted } = await activated();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(unhandled).toEqual([]);
+    expect(tools[0]?.dispose).toHaveBeenCalled();
+    await vi.waitFor(() => expect(models(posted).some((m) => m.loaded)).toBe(true), WAIT);
   });
 });
 

@@ -23,6 +23,19 @@ const enabledKey = (factory: ToolFactory): string => `${factory.settingsKey}.ena
 /** A tool is on unless its setting is exactly false. */
 const isEnabled = (factory: ToolFactory): boolean => settings().get(enabledKey(factory)) !== false;
 
+/**
+ * Makes one call into a tool. A throw gives `fallback` and a rejected promise resolves to undefined,
+ * so one tool's fault costs that call only, never the other tools or the caller.
+ */
+function safely<T>(call: () => T, fallback: T): T {
+  try {
+    const result = call();
+    return result instanceof Promise ? (result.catch(() => undefined) as T) : result;
+  } catch {
+    return fallback;
+  }
+}
+
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const storage = context.globalStorageUri.fsPath;
   // The state store creates its folder itself; the token cache needs it to exist.
@@ -48,7 +61,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   /**
    * Creates the tools that are on and missing (and starts them once the seen marks are read), disposes the ones
-   * that are off, and rebuilds the set in factory order. Returns the tools it created.
+   * that are off, and rebuilds the set in factory order. A tool that cannot be created is skipped. Returns the
+   * tools it created.
    */
   function applyEnabled(): Tool[] {
     if (toolsDisposed) return [];
@@ -56,16 +70,40 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     for (const factory of TOOL_FACTORIES) {
       const on = isEnabled(factory);
       if (on && !running.has(factory)) {
-        const tool = factory.create(host);
-        running.set(factory, { tool, listener: tool.onDidChange(onToolChange) });
-        created.push(tool);
+        const entry = createTool(factory);
+        if (entry === undefined) continue;
+        running.set(factory, entry);
+        created.push(entry.tool);
       } else if (!on) {
         stopTool(factory);
       }
     }
-    set = new ToolSet(TOOL_FACTORIES.flatMap((factory) => running.get(factory)?.tool ?? []));
-    if (marksRead) for (const tool of created) tool.start();
+    rebuildSet();
+    if (marksRead) startTools(created);
     return created;
+  }
+
+  /** The factory's tool with the listener attached to it; undefined when either call throws. */
+  function createTool(factory: ToolFactory): { tool: Tool; listener: Disposable } | undefined {
+    const tool = safely(() => factory.create(host), undefined);
+    if (tool === undefined) return undefined;
+    const listener = safely(() => tool.onDidChange(onToolChange), undefined);
+    if (listener === undefined) safely(() => tool.dispose(), undefined);
+    return listener === undefined ? undefined : { tool, listener };
+  }
+
+  /** The running tools, in factory order. */
+  function rebuildSet(): void {
+    set = new ToolSet(TOOL_FACTORIES.flatMap((factory) => running.get(factory)?.tool ?? []));
+  }
+
+  /** Starts `tools`. One whose start throws is disposed and leaves the set; the others start all the same. */
+  function startTools(tools: readonly Tool[]): void {
+    const failed = tools.filter((tool) => !safely(() => { tool.start(); return true; }, false));
+    if (failed.length === 0) return;
+    for (const [factory, { tool }] of running) if (failed.includes(tool)) stopTool(factory);
+    rebuildSet();
+    redraw();
   }
 
   /** Disposes the factory's tool, if it runs, with the listener attached to it. */
@@ -73,8 +111,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const current = running.get(factory);
     if (current === undefined) return;
     running.delete(factory);
-    current.listener.dispose();
-    current.tool.dispose();
+    safely(() => current.listener.dispose(), undefined);
+    safely(() => current.tool.dispose(), undefined);
   }
 
   const toolsDisposable = {
@@ -170,7 +208,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   function handleMessage(message: WebviewMessage): void {
     switch (message.type) {
       case 'ready':
-        for (const tool of set.tools) void tool.checkHome();
+        for (const tool of set.tools) void safely(() => tool.checkHome(), Promise.resolve());
         return;
       case 'copyName': {
         // One line: a name with line breaks or tabs pasted into a terminal would run as several commands.
@@ -181,7 +219,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       case 'open': {
         // Marks the session seen, then opens it when this window can, or says why it cannot. Never starts a process.
         const found = set.find(message.id);
-        if (found !== undefined) void found.tool.open(found.record);
+        if (found !== undefined) void safely(() => found.tool.open(found.record), Promise.resolve());
         return;
       }
       case 'markSeen': {
@@ -191,7 +229,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
       case 'dismiss': {
         const found = set.find(message.id);
-        if (found === undefined || found.tool.dismiss(found.record)) return;
+        if (found === undefined || safely(() => found.tool.dismiss(found.record), false)) return;
         // A question seen and left unanswered: the session joins the idle ones until it asks again.
         if (found.record.state === 'unanswered') void store.markDismissed(found.record.id, Date.now());
         return;
@@ -211,7 +249,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     store.onDidChange(() => {
       redraw();
       // A seen mark decides "Your turn" and a set-aside mark ends an unanswered question: read again now, not at the next poll.
-      for (const tool of set.tools) void tool.refresh();
+      for (const tool of set.tools) void safely(() => tool.refresh(), Promise.resolve());
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       const affects = (key: string): boolean => event.affectsConfiguration(key);
@@ -219,8 +257,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const switched = TOOL_FACTORIES.some((factory) => affects(`${SECTION}.${enabledKey(factory)}`));
       const created = switched ? applyEnabled() : [];
       // A tool just created read its settings when it started.
-      const restarted = set.tools.filter((tool) => !created.includes(tool) && tool.affectedBy(affects));
-      for (const tool of restarted) tool.start();
+      const restarted = set.tools.filter((tool) => !created.includes(tool) && safely(() => tool.affectedBy(affects), false));
+      startTools(restarted);
       if (switched) {
         redraw();
       } else if (restarted.length === 0 && (affects(`${SECTION}.viewMode`) || affects(`${SECTION}.previewDelayMs`))) {
@@ -231,7 +269,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       vscode.commands.executeCommand(`${SessionsViewProvider.viewId}.focus`),
     ),
     vscode.commands.registerCommand('agentRollcall.refresh', async () => {
-      await Promise.all(set.tools.map((tool) => tool.refresh()));
+      await Promise.all(set.tools.map((tool) => safely(() => tool.refresh(), Promise.resolve())));
     }),
     vscode.commands.registerCommand('agentRollcall.setViewMode', pickViewMode),
   );
@@ -239,7 +277,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // Seen marks first, so the first records already use them (never rejects).
   await store.load();
   marksRead = true;
-  for (const tool of set.tools) tool.start();
+  startTools(set.tools);
 }
 
 export function deactivate(): void {}
