@@ -521,7 +521,7 @@ describe('the tool in the preview', () => {
 });
 
 describe('placePreview', () => {
-  const area =(width: number, height: number) => ({ left: 0, top: 0, right: width, bottom: height });
+  const area = (width: number, height: number) => ({ left: 0, top: 0, right: width, bottom: height });
   const rect = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
   const inside = (p: { left: number; top: number }, size: { width: number; height: number }, a: ReturnType<typeof area>): boolean =>
     p.left >= a.left && p.top >= a.top && p.left + size.width <= a.right && p.top + size.height <= a.bottom;
