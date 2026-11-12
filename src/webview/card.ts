@@ -16,6 +16,7 @@ const STATE_KEYS: Record<SessionRecord['state'], StringKey> = {
   waitingOnBackground: 'state.waitingOnBackground',
   waitingForYou: 'state.waitingForYou',
   yourTurn: 'state.yourTurn',
+  unanswered: 'state.unanswered',
   idle: 'state.idle',
   closed: 'state.closed',
 };
@@ -88,7 +89,7 @@ export function setAge(element: HTMLElement, since: number | undefined, now: num
 
 export interface CardHandlers {
   open(id: string): void;
-  /** Forget a closed session. */
+  /** Forget a closed session, or set a seen, unanswered question aside. */
   dismiss(id: string): void;
 }
 
@@ -96,7 +97,7 @@ export class CardView {
   readonly element = el('div', 'card');
   private readonly label = el('span', 'chip-label');
   private readonly age = el('span', 'age');
-  /** Shown on a closed card only: removes it for good. */
+  /** Shown on a closed card (removes it for good) and on an unanswered question (moves the session to the idle ones). */
   private readonly dismiss = el('button', 'dismiss');
   private readonly title = el('div', 'title');
   private readonly progress = el('div', 'progress');
@@ -174,12 +175,13 @@ export class CardView {
     setAge(this.age, record.stateSince, now, locale);
     showText(this.title, title);
     this.title.classList.toggle('unknown', line(record.title) === undefined);
-    const closed = record.state === 'closed';
+    const dismissable = record.state === 'closed' || record.state === 'unanswered';
     // A control that goes away while it has the focus hands the focus to its card.
-    if (!closed && document.activeElement === this.dismiss) card.focus();
-    this.dismiss.hidden = !closed;
-    setAttr(this.dismiss, 'aria-label', strings['card.dismiss']);
-    setAttr(this.dismiss, 'title', strings['card.dismiss']);
+    if (!dismissable && document.activeElement === this.dismiss) card.focus();
+    this.dismiss.hidden = !dismissable;
+    const dismissLabel = strings[record.state === 'unanswered' ? 'card.setAside' : 'card.dismiss'];
+    setAttr(this.dismiss, 'aria-label', dismissLabel);
+    setAttr(this.dismiss, 'title', dismissLabel);
     this.updateProgress(record);
     this.updateBody(record, strings);
     this.updateFooter(record, model);

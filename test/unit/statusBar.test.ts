@@ -346,3 +346,22 @@ describe('the settled wording and closed sessions', () => {
     expect(model.aria).toBe('No active sessions');
   });
 });
+
+describe('a question the user has seen and not answered', () => {
+  it('is listed after the turns to take and counted among the sessions that need the user', () => {
+    const status = buildStatus([
+      record('a', { state: 'unanswered', endsWithQuestion: true }),
+      record('b', { state: 'working' }),
+      record('c', { state: 'yourTurn' }),
+      record('d', { state: 'waitingForYou' }),
+    ], strings);
+
+    expect(status.lines.map((line) => line.state)).toEqual(['Waiting for you', 'Your turn', 'Unanswered question', 'Working']);
+    expect(status.count).toBe(4);
+    expect(status.needing).toBe(3);
+  });
+
+  it('alone does not count as a session waiting on a prompt', () => {
+    expect(buildStatus([record('a', { state: 'unanswered', endsWithQuestion: true })], strings).anyWaiting).toBe(false);
+  });
+});

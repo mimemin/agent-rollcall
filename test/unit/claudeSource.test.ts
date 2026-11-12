@@ -354,6 +354,36 @@ describe('ClaudeCodeSource', () => {
     ]);
   });
 
+  it('keeps a seen question in view, dated from when it was asked, until the user sets it aside', async () => {
+    const question = assistantText('m1', 'Shall I also update the docs?', at(500));
+    const aside: { at?: number } = {};
+    const s = source(await home([
+      session(1, { status: 'idle' }, [question]),
+      session(2, { status: 'idle' }, [endTurn(500)]),
+    ]), {
+      seenAt: () => at(600),
+      dismissedAt: (recordId) => (recordId === `claude-code:${id(1)}` ? aside.at : undefined),
+    });
+
+    await s.refresh();
+    expect(s.getRecords().map((r) => [r.state, r.stateSince])).toEqual([['unanswered', at(500)], ['idle', at(500)]]);
+
+    aside.at = at(700);
+    await s.refresh();
+    expect(s.getRecords().map((r) => r.state)).toEqual(['idle', 'idle']);
+  });
+
+  it('counts a set-aside mark that cannot be read as none', async () => {
+    const s = source(await home([session(1, { status: 'idle' }, [assistantText('m1', 'Shall I also update the docs?', at(500))])]), {
+      seenAt: () => at(600),
+      dismissedAt: () => { throw new Error('storage unavailable'); },
+    });
+
+    await expect(s.refresh()).resolves.toBeUndefined();
+
+    expect(s.getRecords()[0]).toMatchObject({ state: 'unanswered', lastOutput: 'Shall I also update the docs?' });
+  });
+
   it('dates a finished turn from the last assistant message when that is later than the status change', async () => {
     const s = source(await home([
       session(1, { status: 'idle', statusUpdatedAt: at(100) }, [endTurn(500)]),

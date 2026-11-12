@@ -1,10 +1,11 @@
 // The extension's only persisted user state: which sessions the user has looked at ("seen"
-// marks) and the order the cards were dragged into. Every VS Code window shares it through one
+// marks), which questions they set aside without answering ("dismissed" marks) and the order the
+// cards were dragged into. Every VS Code window shares it through one
 // small file in the extension's own storage. The file holds ids, timestamps and an id list
 // only; record ids are opaque strings and never become part of a path.
 //
-// Several windows write the same file, so every write re-reads it first and merges: a seen mark
-// keeps the later timestamp, the baseline keeps the earlier one, the order is last-writer-wins.
+// Several windows write the same file, so every write re-reads it first and merges: a seen or
+// dismissed mark keeps the later timestamp, the baseline keeps the earlier one, the order is last-writer-wins.
 // A window that finds the file missing one of its own marks (two writes crossed) writes again,
 // so no window loses another window's mark.
 import { randomBytes } from 'node:crypto';
@@ -13,7 +14,14 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import type { Disposable } from '../sources/sessionSource';
 
-export interface UserState { version: 1; baselineAt: number; seen: Record<string, number>; order: string[] }
+export interface UserState {
+  version: 1;
+  baselineAt: number;
+  seen: Record<string, number>;
+  /** When the user set a session's question aside. Left out of the file while there is none. */
+  dismissed: Record<string, number>;
+  order: string[];
+}
 
 /** Above this many stored ids, `prune` forgets the ones that are gone. */
 const PRUNE_ABOVE = 500;
@@ -29,8 +37,8 @@ const TRANSIENT = new Set(['EPERM', 'EBUSY', 'EACCES']);
 /** `bad`: read but not a state, so it may be replaced. `unreadable`: could not be read, so it is left alone. */
 type Disk = { kind: 'ok'; state: UserState } | { kind: 'missing' } | { kind: 'bad' } | { kind: 'unreadable' };
 
-/** A seen map with no prototype, so ids such as `constructor` or `__proto__` are plain keys. */
-const emptySeen = (): Record<string, number> => Object.create(null) as Record<string, number>;
+/** A map of marks with no prototype, so ids such as `constructor` or `__proto__` are plain keys. */
+const emptyMarks = (): Record<string, number> => Object.create(null) as Record<string, number>;
 
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isTransient = (e: unknown): boolean =>
@@ -48,29 +56,39 @@ function parseState(text: string): UserState | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
   const r = raw as Record<string, unknown>;
   if (r.version !== 1 || !isTime(r.baselineAt)) return undefined;
-  const seen = emptySeen();
-  if (typeof r.seen === 'object' && r.seen !== null && !Array.isArray(r.seen)) {
-    for (const [id, at] of Object.entries(r.seen)) if (isTime(at)) seen[id] = at;
-  }
   const order = Array.isArray(r.order) ? uniqueIds(r.order) : [];
-  return { version: 1, baselineAt: r.baselineAt, seen, order };
+  return { version: 1, baselineAt: r.baselineAt, seen: parseMarks(r.seen), dismissed: parseMarks(r.dismissed), order };
+}
+
+/** The id → time entries of `raw`; anything else it holds is dropped. */
+function parseMarks(raw: unknown): Record<string, number> {
+  const marks = emptyMarks();
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    for (const [id, at] of Object.entries(raw)) if (isTime(at)) marks[id] = at;
+  }
+  return marks;
 }
 
 function uniqueIds(ids: readonly unknown[]): string[] {
   return [...new Set(ids.filter((id): id is string => typeof id === 'string'))];
 }
 
-/** One text per state, whatever order the seen marks were added in: used to compare and to write. */
+const sorted = (marks: Record<string, number>): Record<string, number> =>
+  Object.fromEntries(Object.keys(marks).sort().map((id) => [id, marks[id]])) as Record<string, number>;
+
+/** One text per state, whatever order the marks were added in: used to compare and to write. */
 function canonical(s: UserState): string {
-  const seen = Object.fromEntries(Object.keys(s.seen).sort().map((id) => [id, s.seen[id]]));
-  return JSON.stringify({ version: 1, baselineAt: s.baselineAt, seen, order: s.order });
+  const dismissed = Object.keys(s.dismissed).length > 0 ? sorted(s.dismissed) : undefined;
+  return JSON.stringify({ version: 1, baselineAt: s.baselineAt, seen: sorted(s.seen), dismissed, order: s.order });
 }
 
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
 export class UserStateStore {
   /** Before `load()`, everything counts as seen: no card claims "Your turn" from a state not read yet. */
-  private state: UserState = { version: 1, baselineAt: Number.POSITIVE_INFINITY, seen: emptySeen(), order: [] };
+  private state: UserState = {
+    version: 1, baselineAt: Number.POSITIVE_INFINITY, seen: emptyMarks(), dismissed: emptyMarks(), order: [],
+  };
   private readonly listeners = new Set<() => void>();
   /** Reads and writes of the file run one after another. */
   private chain: Promise<void> = Promise.resolve();
@@ -123,6 +141,22 @@ export class UserStateStore {
     await this.enqueue(() => this.sync('write'));
   }
 
+  /** When the user last set `recordId`'s question aside; undefined when they never did. */
+  dismissedAt(recordId: string): number | undefined {
+    return this.state.dismissed[recordId];
+  }
+
+  /** Records that the user set `recordId`'s question aside at `at`. A time not later than the stored one changes nothing. */
+  async markDismissed(recordId: string, at: number): Promise<void> {
+    await this.load();
+    const stored = this.dismissedAt(recordId);
+    if (this.disposed || !isTime(at) || (stored !== undefined && at <= stored)) return;
+    this.state.dismissed[recordId] = at;
+    this.tombstones.delete(recordId);
+    this.fire();
+    await this.enqueue(() => this.sync('write'));
+  }
+
   order(): string[] {
     return [...this.state.order];
   }
@@ -142,7 +176,7 @@ export class UserStateStore {
   async prune(liveIds: string[]): Promise<void> {
     await this.load();
     if (this.disposed) return;
-    const stored = new Set([...Object.keys(this.state.seen), ...this.state.order]);
+    const stored = new Set([...Object.keys(this.state.seen), ...Object.keys(this.state.dismissed), ...this.state.order]);
     if (stored.size <= PRUNE_ABOVE) return;
     const live = new Set(liveIds);
     for (const id of stored) if (!live.has(id)) this.tombstones.add(id);
@@ -247,9 +281,11 @@ export class UserStateStore {
   private merge(disk: UserState): void {
     const s = this.state;
     s.baselineAt = Math.min(s.baselineAt, disk.baselineAt);
-    for (const [id, at] of Object.entries(disk.seen)) {
-      const mine: number | undefined = s.seen[id];
-      if (mine === undefined || mine < at) s.seen[id] = at;
+    for (const [mine, theirs] of [[s.seen, disk.seen], [s.dismissed, disk.dismissed]] as const) {
+      for (const [id, at] of Object.entries(theirs)) {
+        const own: number | undefined = mine[id];
+        if (own === undefined || own < at) mine[id] = at;
+      }
     }
     if (this.orderRev === this.writtenOrderRev) s.order = [...disk.order];
   }
@@ -259,9 +295,11 @@ export class UserStateStore {
     if (this.tombstones.size === 0) return false;
     let removed = false;
     for (const id of this.tombstones) {
-      if (id in this.state.seen) {
-        delete this.state.seen[id];
-        removed = true;
+      for (const marks of [this.state.seen, this.state.dismissed]) {
+        if (id in marks) {
+          delete marks[id];
+          removed = true;
+        }
       }
     }
     const order = this.state.order.filter((id) => !this.tombstones.has(id));

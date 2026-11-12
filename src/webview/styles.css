@@ -114,7 +114,9 @@ body {
 .card[data-state="waitingForYou"],
 .preview[data-state="waitingForYou"] { --state-colour: var(--vscode-charts-orange); }
 .card[data-state="yourTurn"],
-.preview[data-state="yourTurn"] { --state-colour: var(--vscode-charts-blue); }
+.preview[data-state="yourTurn"],
+.card[data-state="unanswered"],
+.preview[data-state="unanswered"] { --state-colour: var(--vscode-charts-blue); }
 
 /*
  * Closed: the window had this session open before it was reloaded or restarted, and it has not
@@ -173,7 +175,7 @@ body {
   white-space: nowrap;
 }
 
-/* The top right corner: the age and, on a closed card, the control that removes it. */
+/* The top right corner: the age and, on a closed card or an unanswered question, the control that removes it or sets it aside. */
 .corner {
   grid-area: age;
   display: flex;
@@ -214,6 +216,17 @@ body {
 .card[data-state="waitingOnSubagents"] .marker,
 .card[data-state="waitingOnBackground"] .marker {
   border: 2px solid currentColor;
+}
+
+/*
+ * A question seen and left unanswered: your turn's colour on a half-filled disc, and no coloured
+ * edge. It still needs the user, but it is not news. Half-filled, so it is neither your turn's
+ * full disc nor the ring of a working session.
+ */
+.card[data-state="unanswered"] .marker {
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: linear-gradient(to right, currentColor 50%, transparent 50%);
 }
 
 /* Closed: a dash. */

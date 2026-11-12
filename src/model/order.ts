@@ -53,9 +53,9 @@ export function mergeCardOrder(displayedIds: string[], cardIds: string[], newCar
   return displayedIds.map((id) => (slots.has(id) ? moved[next++] ?? id : id));
 }
 
-/** States in which the session waits for the user. */
+/** States in which the session waits for the user: also a question they saw and left unanswered. */
 export function needsYou(state: SessionState): boolean {
-  return state === 'waitingForYou' || state === 'yourTurn';
+  return state === 'waitingForYou' || state === 'yourTurn' || state === 'unanswered';
 }
 
 /** States shown as a card: everything except idle. A closed session keeps its card. */

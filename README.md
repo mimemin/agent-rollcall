@@ -38,7 +38,7 @@ Each session that is busy or needs you gets a card. A card shows, top to bottom:
    token count means its subagents have not all been counted yet. The session's peer name, the name you give another
    session to message this one, is in the preview with a copy button.
 
-The five states:
+The six states:
 
 | State | Meaning |
 | --- | --- |
@@ -46,7 +46,8 @@ The five states:
 | **Waiting on subagents** | The session produces nothing itself while subagents it started are still running; the chip shows how many. When it waits on other background work instead, such as a long shell command, the card says **Waiting on background work**. A session you have already looked at also stays on a card in this state while a command it started in the background still runs. |
 | **Waiting for you** | A permission or question dialog is open in the session. The card shows what it is waiting for and, when known, the tool call. |
 | **Your turn** | The turn is finished and you have not looked at it since. If the last message ends with a question, the chip adds "question". |
-| **Idle** | The turn is finished and you have seen it. Idle sessions leave the grid and collapse into one "N idle sessions" line pinned to the bottom edge of the panel, like a footer; it expands upward to a plain list. When every session is idle, the panel says "No active sessions." above it. |
+| **Unanswered question** | The last message ends with a question, and you have looked at it without answering. The card stays where it is, in a quieter look, until you reply or move it to the idle sessions with the **×** in its corner. A newer question brings it back. |
+| **Idle** | The turn is finished, you have seen it, and it left no question open. Idle sessions leave the grid and collapse into one "N idle sessions" line pinned to the bottom edge of the panel, like a footer; it expands upward to a plain list. When every session is idle, the panel says "No active sessions." above it. |
 
 **After a reload or restart.** Reloading the window, or restarting VS Code, ends every session. The official
 extension brings the session tabs back, but starts a session again only when you first show its tab. Until then
@@ -81,8 +82,8 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
 - **Status bar.** The item reads **Sessions: N**, where N counts the active sessions: every session that is not
   *Idle*. It takes the warning colour while a session is *Waiting for you*. Its hover lists the active sessions
   with their states, the ones that need you first, and a link that opens the panel; it works while the panel is
-  closed. The view's tab carries a badge with the number of sessions that need you (*Waiting for you* or *Your
-  turn*).
+  closed. The view's tab carries a badge with the number of sessions that need you (*Waiting for you*, *Your
+  turn* or *Unanswered question*).
 - **Go to a session.** Click a card, or focus it and press Enter. This opens the session's tab in the official
   Claude Code extension and marks the session as seen. See [which sessions can be opened](#which-sessions-can-be-opened).
 - **Preview.** Rest the pointer on a card, or focus it and press Space, to see more: state, peer name, branch and
@@ -92,7 +93,9 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
 - **Reorder.** Drag a card, or focus it and press Alt and an arrow key. The order is remembered across restarts and
   shared by all VS Code windows. New sessions are added at the end; existing cards keep their place.
 - **Seen.** A session counts as seen when you click its card, use **Mark as seen**, or switch to its tab from
-  another tab. Every finished turn becomes *Your turn*, even when its tab was already in front.
+  another tab. Every finished turn becomes *Your turn*, even when its tab was already in front. Seeing a question
+  is not answering it: a seen session whose last message ends with a question stays a card, as *Unanswered
+  question*.
 - **View modes.** The layout button in the view's title bar (**Agent Rollcall: Choose View Mode**) picks **Auto**
   (cards, and one-line rows when the panel is short), **Cards** or **Rows**.
 

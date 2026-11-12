@@ -126,6 +126,8 @@ The reference size is about 820 × 480 px.
 
 ### 5.4 The five states — Owner decision
 
+(A sixth, *Unanswered question*, was added on 2026-11-12: §5.4b.)
+
 | State | Meaning | Derived from |
 | --- | --- | --- |
 | Working | Doing its own work | registry `status: "busy"` and the main transcript is advancing |
@@ -223,6 +225,35 @@ official setting to the side bar and opens it there, *Open in a Tab* opens a
 tab and is remembered, and closing the question opens nothing. This is the
 only place the extension writes a setting of another extension, and only on
 the user's click. (Owner request, 2026-11-12.)
+
+### 5.4b Unanswered questions — Owner decision, 2026-11-12
+
+Found in use: a session asked the owner eight questions and ended its turn.
+The owner looked at it without answering; the seen mark made it *Idle*, it
+left the grid, and the questions were forgotten for hours. Seeing is not
+answering.
+
+- A session that is not busy, whose last message has been seen and ends with a
+  question (the same heuristic as the "· question" mark, §5.4), is
+  *Unanswered question* instead of *Idle*. It is a sixth state, a card.
+- It ends when the user replies (the session becomes *Working*) or sets it
+  aside with the **×** on the card, which sends it to the idle line. A newer
+  question brings the card back; a set-aside mark covers only the message it
+  was made for.
+- The card does not move (§5.11). It carries *Your turn*'s colour with a hollow
+  marker and no coloured edge: it needs the user, but it is not news. In the
+  status bar hover these sessions are listed after the *Your turn* ones.
+- It counts among the sessions that need the user: the view badge and the
+  status bar's "need you" figure include it. **Design call**, stated to the
+  owner.
+- Order of precedence: background subagents and an unseen message come first;
+  an unanswered question comes before *Waiting on background work* for a seen
+  session.
+- The set-aside marks are stored beside the seen marks (ids and times only),
+  shared by all windows, merged and pruned the same way.
+- Limit: a message that lists questions and ends with a full stop is not
+  detected. Sessions that were already idle with a closing question when this
+  shipped become cards once; the **×** clears them.
 
 ### 5.5 Last output
 

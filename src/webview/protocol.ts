@@ -28,7 +28,7 @@ export type HostMessage = { type: 'model'; model: ViewModel };
 export type WebviewMessage =
   | { type: 'ready' } | { type: 'open'; id: string } | { type: 'markSeen'; id: string }
   | { type: 'copyName'; id: string } | { type: 'reorder'; ids: string[] }
-  /** Forget a closed session: its card is removed for good. */
+  /** Forget a closed session (its card is removed for good), or set a seen, unanswered question aside (the session goes idle). */
   | { type: 'dismiss'; id: string };
 
 /** Longest record id accepted from the webview; real ones are `claude-code:` plus a UUID. */

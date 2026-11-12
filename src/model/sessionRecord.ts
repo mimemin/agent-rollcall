@@ -1,7 +1,10 @@
 /** The state a session is in, as the panel shows it. */
 export type SessionState =
   | 'working' | 'waitingOnSubagents' | 'waitingOnBackground'
-  | 'waitingForYou' | 'yourTurn' | 'idle'
+  | 'waitingForYou' | 'yourTurn'
+  /** The last message asks the user something; they have seen it and neither answered nor set it aside. */
+  | 'unanswered'
+  | 'idle'
   /** Not running: a session this window had open before it was reloaded or restarted, not started again yet. */
   | 'closed';
 

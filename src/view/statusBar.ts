@@ -32,7 +32,7 @@ export interface StatusModel {
   count: number;
   /** How many of them need the user. */
   needing: number;
-  /** At most ten of the active sessions: waiting for you first, then your turn, then the rest, each group in card order. */
+  /** At most ten of the active sessions: waiting for you first, then your turn, then unanswered questions, then the rest, each group in card order. */
   lines: StatusLine[];
   /** Whether at least one session is waiting for the user (not only a turn to take). */
   anyWaiting: boolean;
@@ -72,8 +72,8 @@ function ariaOf(active: number, needing: number, strings: Strings, settled: bool
 
 /**
  * The status model for `records`. The count is the active sessions (running and not idle); the lines
- * list them, those waiting for the user first, then those whose turn it is, then the rest, each
- * group in the order of the cards (`order` is the remembered card order). `loaded` is whether the
+ * list them, those waiting for the user first, then those whose turn it is, then the questions seen
+ * and left unanswered, then the rest, each group in the order of the cards (`order` is the remembered card order). `loaded` is whether the
  * sessions have been read once (the view's `loaded`); until then, and while any record is still
  * `loading` (its transcript not yet read to its end), a zero is a guess.
  */
@@ -81,9 +81,10 @@ export function buildStatus(records: SessionRecord[], strings: Strings, order: s
   const active = sortRecords(records, order).filter((r) => isActive(r.state));
   const waiting = active.filter((r) => r.state === 'waitingForYou');
   const turn = active.filter((r) => r.state === 'yourTurn');
-  const grouped = [...waiting, ...turn, ...active.filter((r) => !needsYou(r.state))];
+  const unanswered = active.filter((r) => r.state === 'unanswered');
+  const grouped = [...waiting, ...turn, ...unanswered, ...active.filter((r) => !needsYou(r.state))];
   const count = active.length;
-  const needing = waiting.length + turn.length;
+  const needing = waiting.length + turn.length + unanswered.length;
   return {
     text: `${STATUS_ICON} ${count > 0 ? `${strings['view.title']}: ${count}` : strings['view.title']}`,
     count,

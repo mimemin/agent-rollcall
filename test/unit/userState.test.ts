@@ -378,3 +378,82 @@ describe('UserStateStore', () => {
     await expect(store.load()).resolves.toBeUndefined();
   });
 });
+
+describe('a question the user set aside', () => {
+  it('is unknown for a session never set aside, and the file says nothing about it', async () => {
+    const file = await stateFile();
+    const store = await openStore(file, () => 1_000);
+    await store.markSeen('claude-code:a', 5_000);
+
+    expect(store.dismissedAt('claude-code:a')).toBeUndefined();
+    expect(await readJson(file)).toEqual({ version: 1, baselineAt: 1_000, seen: { 'claude-code:a': 5_000 }, order: [] });
+  });
+
+  it('is remembered across instances, beside the seen marks', async () => {
+    const file = await stateFile();
+    const first = await openStore(file, () => 1_000);
+    await first.markSeen('claude-code:a', 5_000);
+    await first.markDismissed('claude-code:a', 6_000);
+
+    const second = await openStore(file, () => 9_999);
+
+    expect(second.dismissedAt('claude-code:a')).toBe(6_000);
+    expect(second.dismissedAt('claude-code:b')).toBeUndefined();
+    expect(await readJson(file)).toEqual({
+      version: 1, baselineAt: 1_000, seen: { 'claude-code:a': 5_000 }, dismissed: { 'claude-code:a': 6_000 }, order: [],
+    });
+  });
+
+  it('fires once, and ignores a time that is not later than the stored one', async () => {
+    const file = await stateFile();
+    const store = await openStore(file);
+    let events = 0;
+    store.onDidChange(() => events++);
+
+    await store.markDismissed('claude-code:a', 6_000);
+    await store.markDismissed('claude-code:a', 6_000);
+    await store.markDismissed('claude-code:a', 5_000);
+
+    expect(store.dismissedAt('claude-code:a')).toBe(6_000);
+    expect(events).toBe(1);
+  });
+
+  it('reaches a second window', async () => {
+    const file = await stateFile();
+    const first = await openStore(file);
+    const second = await openStore(file);
+
+    const changed = nextChange(second);
+    await first.markDismissed('claude-code:a', 6_000);
+    await changed;
+
+    expect(second.dismissedAt('claude-code:a')).toBe(6_000);
+  });
+
+  it('keeps the later mark when two windows set the same session aside', async () => {
+    const file = await stateFile();
+    await realFs.writeFile(file, JSON.stringify({
+      version: 1, baselineAt: 1_000, seen: {}, dismissed: { 'claude-code:a': 8_000, 'claude-code:b': 'soon' }, order: [],
+    }), 'utf8');
+    const store = await openStore(file);
+
+    await store.markDismissed('claude-code:a', 7_000);
+
+    expect(store.dismissedAt('claude-code:a')).toBe(8_000);
+    expect(store.dismissedAt('claude-code:b')).toBeUndefined();
+  });
+
+  it('is forgotten with its session by a prune', async () => {
+    const file = await stateFile();
+    await seedMarks(file, 501);
+    const store = await openStore(file);
+    await store.markDismissed('claude-code:s0', 9_000);
+    await store.markDismissed('claude-code:s1', 9_001);
+
+    await store.prune(['claude-code:s1']);
+
+    expect(store.dismissedAt('claude-code:s0')).toBeUndefined();
+    expect(store.dismissedAt('claude-code:s1')).toBe(9_001);
+    expect((await readJson(file)).dismissed).toEqual({ 'claude-code:s1': 9_001 });
+  });
+});

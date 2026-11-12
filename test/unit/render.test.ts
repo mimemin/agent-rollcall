@@ -607,3 +607,35 @@ describe('background commands on a card', () => {
     expect(jobsLine('b')?.hidden).toBe(true);
   });
 });
+
+describe('a question the user has seen and not answered', () => {
+  it('keeps its card, with a control that moves it to the idle sessions', () => {
+    renderApp(root, model([rec('q', { state: 'unanswered', endsWithQuestion: true, lastOutput: 'Shall I also update the docs?' }), rec('w')]), post);
+    const asked = card('q');
+    const setAside = asked.querySelector<HTMLButtonElement>('button.dismiss');
+
+    expect(asked.dataset.state).toBe('unanswered');
+    expect(text(asked.querySelector('.chip-label'))).toBe('Unanswered question');
+    expect(text(asked.querySelector('.output-text'))).toBe('Shall I also update the docs?');
+    expect(setAside?.hidden).toBe(false);
+    expect(setAside?.getAttribute('aria-label')).toBe('Move to idle');
+    expect(setAside?.getAttribute('title')).toBe('Move to idle');
+
+    setAside?.click();
+    expect(posted).toEqual([{ type: 'dismiss', id: 'claude-code:q' }]);
+  });
+
+  it('names the control by what it does on each kind of card', () => {
+    renderApp(root, model([rec('q', { state: 'unanswered', endsWithQuestion: true })]), post);
+    renderApp(root, model([rec('q', { state: 'closed' })]), post);
+
+    expect(card('q').querySelector('button.dismiss')?.getAttribute('aria-label')).toBe('Remove this card');
+  });
+
+  it('hides the control once the question is answered', () => {
+    renderApp(root, model([rec('q', { state: 'unanswered', endsWithQuestion: true })]), post);
+    renderApp(root, model([rec('q', { state: 'working' })]), post);
+
+    expect(card('q').querySelector<HTMLButtonElement>('button.dismiss')?.hidden).toBe(true);
+  });
+});

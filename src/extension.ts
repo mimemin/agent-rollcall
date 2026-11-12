@@ -148,6 +148,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const next = new ClaudeCodeSource({
       home,
       seenAt: (id) => store.seenAt(id),
+      dismissedAt: (id) => store.dismissedAt(id),
       cacheFile: join(storage, 'token-cache.json'),
       closed: () => closedSessions.closed(),
     });
@@ -240,6 +241,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       case 'dismiss': {
         const record = findRecord(message.id);
         if (record?.state === 'closed') closedSessions.dismiss(record.sessionId);
+        // A question seen and left unanswered: the session joins the idle ones until it asks again.
+        else if (record?.state === 'unanswered') void store.markDismissed(record.id, Date.now());
         return;
       }
       case 'reorder':
@@ -267,7 +270,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     closedSessions.onDidChange(() => void source?.refresh()),
     store.onDidChange(() => {
       redraw();
-      // A seen mark decides "Your turn": read again now rather than at the next poll.
+      // A seen mark decides "Your turn" and a set-aside mark ends an unanswered question: read again now, not at the next poll.
       void source?.refresh();
     }),
     { dispose: () => { sourceListener?.dispose(); source?.dispose(); } },

@@ -28,6 +28,8 @@ export const WATCH_DEBOUNCE_MS = 200;
 export interface ClaudeSourceOptions {
   home: string;
   seenAt(recordId: string): number | undefined;
+  /** When the user set the session's question aside without answering; undefined or omitted = never. */
+  dismissedAt?(recordId: string): number | undefined;
   isAlive?(pid: number): boolean;
   now?(): number;
   pollMs?: number;                // 0 disables the timer (tests call refresh())
@@ -71,12 +73,24 @@ interface Session {
   summary?: TranscriptSummary;
   /** The seen mark, asked once per pass. */
   seenAt?: number;
+  /** The set-aside mark, asked once per pass. */
+  dismissedAt?: number;
   /** Registry reads in a row that did not list the session. */
   missed: number;
   /** The session's entry in the last registry read that listed it. */
   entry?: Entry;
   /** When every project folder was last searched for its transcript. */
   scannedAt?: number;
+}
+
+/** The mark `read` returns, or undefined when it is not a number or cannot be read. */
+function safeMark(read: () => number | undefined): number | undefined {
+  try {
+    const at = read();
+    return typeof at === 'number' ? at : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** A registry string without control characters, cut to `max`; blank counts as unknown. */
@@ -140,13 +154,17 @@ function shownJobs(jobs: BackgroundJob[] | undefined, entry: Entry): BackgroundJ
  * (and the subagent scan) says: the record of a session still loading, of one without a
  * transcript, and of one whose files could not be read.
  */
-function assemble(entry: Entry, summary?: TranscriptSummary, subagents?: SubagentInfo, seenAt?: number, loading = false): SessionRecord {
+function assemble(
+  entry: Entry, summary?: TranscriptSummary, subagents?: SubagentInfo,
+  marks: { seenAt?: number; dismissedAt?: number } = {}, loading = false,
+): SessionRecord {
   const activeBackground = subagents?.activeBackground ?? 0;
   const closed = entry.closed === true;
   // The number on the card is the count behind the state shown: background only while not busy, none when closed.
   const activeSubagents = closed ? 0 : isNotBusyBranch(entry.status) ? activeBackground : subagents?.active ?? 0;
   const pendingTool = summary?.pendingTool;
   const jobs = shownJobs(summary?.jobs, entry);
+  const asksUser = endsWithQuestion(summary?.lastText);
   const state = deriveState({
     closed,
     registryStatus: entry.status,
@@ -157,12 +175,14 @@ function assemble(entry: Entry, summary?: TranscriptSummary, subagents?: Subagen
     subagentsBlocking: (subagents?.blocking ?? false) && pendingTool !== undefined && AGENT_TOOLS.has(pendingTool.name),
     runningJobs: jobs.filter((job) => job.status === 'running').length,
     lastAssistantAt: summary?.lastAssistantAt,
-    seenAt,
+    seenAt: marks.seenAt,
+    endsWithQuestion: asksUser,
+    dismissedAt: marks.dismissedAt,
   });
 
   let stateSince = entry.statusUpdatedAt;
   const lastAssistantAt = summary?.lastAssistantAt;
-  if ((state === 'yourTurn' || state === 'idle') && lastAssistantAt !== undefined
+  if ((state === 'yourTurn' || state === 'unanswered' || state === 'idle') && lastAssistantAt !== undefined
     && (stateSince === undefined || lastAssistantAt > stateSince)) {
     stateSince = lastAssistantAt;
   }
@@ -178,7 +198,7 @@ function assemble(entry: Entry, summary?: TranscriptSummary, subagents?: Subagen
     sessionId: entry.sessionId,
     state,
     stateDetail: detail === '' ? undefined : detail,
-    endsWithQuestion: endsWithQuestion(summary?.lastText),
+    endsWithQuestion: asksUser,
     stateSince,
     startedAt: entry.startedAt,
     title: summary?.title ?? peerName ?? entry.sessionId.slice(0, 8),
@@ -214,6 +234,7 @@ export class ClaudeCodeSource implements SessionSource {
   readonly id = SOURCE_ID;
   private readonly home: string;
   private readonly seenAt: (recordId: string) => number | undefined;
+  private readonly dismissedAt?: (recordId: string) => number | undefined;
   private readonly isAlive: (pid: number) => boolean;
   private readonly now: () => number;
   private readonly pollMs: number;
@@ -242,6 +263,7 @@ export class ClaudeCodeSource implements SessionSource {
   constructor(options: ClaudeSourceOptions) {
     this.home = options.home;
     this.seenAt = options.seenAt.bind(options);
+    this.dismissedAt = options.dismissedAt?.bind(options);
     this.isAlive = options.isAlive?.bind(options) ?? isPidAlive;
     this.now = options.now?.bind(options) ?? Date.now;
     this.pollMs = options.pollMs ?? POLL_MS;
@@ -391,7 +413,7 @@ export class ClaudeCodeSource implements SessionSource {
       // A closed session no longer remembered (dismissed, or grown too old) has no process to wait for.
       if (last !== undefined && last.closed !== true && !livePids.has(last.pid) && this.safeIsAlive(last.pid)) {
         kept.push(last);
-        session.seenAt = this.safeSeenAt(`${SOURCE_ID}:${sessionId}`);
+        this.readMarks(session, sessionId);
       }
     }
     for (const entry of entries) {
@@ -402,7 +424,7 @@ export class ClaudeCodeSource implements SessionSource {
       }
       session.missed = 0;
       session.entry = entry;
-      session.seenAt = this.safeSeenAt(`${SOURCE_ID}:${entry.sessionId}`);
+      this.readMarks(session, entry.sessionId);
     }
     // Registry order is pid order; a kept entry takes its old place.
     this.entries = kept.length === 0 ? entries : [...entries, ...kept].sort((a, b) => a.pid - b.pid);
@@ -461,14 +483,11 @@ export class ClaudeCodeSource implements SessionSource {
     }
   }
 
-  /** A seen mark that cannot be read counts as "never seen"; the rest of the record stays. */
-  private safeSeenAt(recordId: string): number | undefined {
-    try {
-      const seenAt = this.seenAt(recordId);
-      return typeof seenAt === 'number' ? seenAt : undefined;
-    } catch {
-      return undefined;
-    }
+  /** Asks for the session's seen and set-aside marks; one that cannot be read counts as "never", and the rest of the record stays. */
+  private readMarks(session: Session, sessionId: string): void {
+    const recordId = `${SOURCE_ID}:${sessionId}`;
+    session.seenAt = safeMark(() => this.seenAt(recordId));
+    session.dismissedAt = safeMark(() => this.dismissedAt?.(recordId));
   }
 
   /**
@@ -506,7 +525,7 @@ export class ClaudeCodeSource implements SessionSource {
       const s = this.sessions.get(entry.sessionId);
       try {
         const loading = s?.reader !== undefined && s.summary === undefined;
-        return assemble(entry, s?.summary, s?.subagents?.info(), s?.seenAt, loading);
+        return assemble(entry, s?.summary, s?.subagents?.info(), { seenAt: s?.seenAt, dismissedAt: s?.dismissedAt }, loading);
       } catch {
         return assemble(entry);
       }

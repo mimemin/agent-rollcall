@@ -16,6 +16,10 @@ export interface StateInputs {
   runningJobs?: number;
   lastAssistantAt?: number;
   seenAt?: number;               // effective seen mark, undefined = never
+  /** The last message ends with a question to the user. */
+  endsWithQuestion?: boolean;
+  /** When the user last set this session's question aside without answering; undefined = never. */
+  dismissedAt?: number;
 }
 
 /** Whether `deriveState` decides from its not-busy rows, where only background subagents count. */
@@ -38,6 +42,9 @@ export function deriveState(i: StateInputs): SessionState {
   // A foreground subagent runs only inside a busy turn: one left unfinished (interrupted) says nothing here.
   if (i.activeBackground > 0) return 'waitingOnSubagents';
   if (i.lastAssistantAt !== undefined && (i.seenAt === undefined || i.lastAssistantAt > i.seenAt)) return 'yourTurn';
+  // Seen is not answered: a question stays in view until the user replies or sets it aside.
+  if (i.endsWithQuestion === true && i.lastAssistantAt !== undefined
+    && (i.dismissedAt === undefined || i.lastAssistantAt > i.dismissedAt)) return 'unanswered';
   // Seen, but a command it started still runs: it stays in view until that ends.
   if ((i.runningJobs ?? 0) > 0) return 'waitingOnBackground';
   return 'idle';

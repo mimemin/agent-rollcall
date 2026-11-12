@@ -93,3 +93,25 @@ describe('a closed session', () => {
     expect(deriveState({ ...known, closed: false, registryStatus: 'waiting' })).toBe('waitingForYou');
   });
 });
+
+describe('a question the user has seen and not answered', () => {
+  const asked: StateInputs = { ...quiet, registryStatus: 'idle', lastAssistantAt: 100, endsWithQuestion: true };
+
+  it.each<[string, StateInputs, SessionState]>([
+    ['is your turn until it is seen', asked, 'yourTurn'],
+    ['stays in view once seen', { ...asked, seenAt: 200 }, 'unanswered'],
+    ['stays in view with an unknown status too', { ...asked, registryStatus: undefined, seenAt: 200 }, 'unanswered'],
+    ['goes idle once the user sets it aside', { ...asked, seenAt: 200, dismissedAt: 300 }, 'idle'],
+    ['goes idle when set aside at the moment it was asked', { ...asked, seenAt: 100, dismissedAt: 100 }, 'idle'],
+    ['comes back when a newer question follows the one set aside', { ...asked, lastAssistantAt: 400, seenAt: 500, dismissedAt: 300 }, 'unanswered'],
+    ['is your turn again while the newer question is unseen', { ...asked, lastAssistantAt: 400, seenAt: 200, dismissedAt: 300 }, 'yourTurn'],
+    ['wins over a background command that still runs', { ...asked, seenAt: 200, runningJobs: 1 }, 'unanswered'],
+    ['set aside, a running background command keeps the card', { ...asked, seenAt: 200, dismissedAt: 300, runningJobs: 1 }, 'waitingOnBackground'],
+    ['ends when the session works again', { ...asked, registryStatus: 'busy', seenAt: 200 }, 'working'],
+    ['yields to background subagents', { ...asked, seenAt: 200, activeSubagents: 1, activeBackground: 1 }, 'waitingOnSubagents'],
+    ['is not claimed for a message that is no question', { ...asked, endsWithQuestion: false, seenAt: 200 }, 'idle'],
+    ['is never claimed for a closed session', { ...asked, closed: true, seenAt: 200 }, 'closed'],
+  ])('%s', (_name, inputs, expected) => {
+    expect(deriveState(inputs)).toBe(expected);
+  });
+});

@@ -26,11 +26,11 @@ afterEach(() => {
 /** Activates the extension on a fake home holding one session; everything is disposed when the test ends. */
 async function activated(
   name: string | null = 'webshop-01',
-  options: { pid?: number; remembered?: unknown; folders?: string[] } = {},
+  options: { pid?: number; remembered?: unknown; folders?: string[]; lastText?: string } = {},
 ): Promise<{ posted: unknown[]; send(message: unknown): void; workspace: Map<string, unknown> }> {
   const made = await makeClaudeHome(name === null ? [] : [{
     pid: options.pid ?? process.pid, sessionId: SESSION, name, status: 'idle',
-    transcript: [userPrompt('Fix the cart total.', at(1)), assistantText('m1', 'The cart total is fixed.', at(2))],
+    transcript: [userPrompt('Fix the cart total.', at(1)), assistantText('m1', options.lastText ?? 'The cart total is fixed.', at(2))],
   }]);
   onTestFinished(made.cleanup);
   const storage = await mkdtemp(join(tmpdir(), 'rollcall-storage-'));
@@ -156,5 +156,16 @@ describe('the dismiss message', () => {
 
     await vi.waitFor(() => expect(models(posted).at(-1)?.records).toHaveLength(1), WAIT);
     expect(workspace.get('closedSessions')).toHaveLength(1);
+  });
+
+  it('sets a seen, unanswered question aside: the session goes idle', async () => {
+    // The question is older than the first run's baseline, so it counts as seen.
+    const { posted, send } = await activated('webshop-01', { lastText: 'Shall I also update the docs?' });
+    const state = (): string | undefined => models(posted).at(-1)?.records[0]?.state;
+    await vi.waitFor(() => expect(state()).toBe('unanswered'), WAIT);
+
+    send({ type: 'dismiss', id: `claude-code:${SESSION}` });
+
+    await vi.waitFor(() => expect(state()).toBe('idle'), WAIT);
   });
 });

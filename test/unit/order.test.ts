@@ -77,6 +77,7 @@ describe('needsYou and isCard', () => {
     ['waitingOnBackground', false, true],
     ['waitingForYou', true, true],
     ['yourTurn', true, true],
+    ['unanswered', true, true],
     ['idle', false, false],
   ])('%s: needsYou %s, isCard %s', (state, needs, card) => {
     expect(needsYou(state)).toBe(needs);
@@ -127,6 +128,7 @@ describe('mergeCardOrder', () => {
 describe('isActive', () => {
   it('counts every running session that is not idle, and never a closed one', () => {
     expect((['working', 'waitingOnSubagents', 'waitingOnBackground', 'waitingForYou', 'yourTurn'] as const).every(isActive)).toBe(true);
+    expect(isActive('unanswered')).toBe(true);
     expect(isActive('idle')).toBe(false);
     expect(isActive('closed')).toBe(false);
     // A closed session still has a card, and needs nobody.
