@@ -187,6 +187,22 @@ describe('the on/off setting of a tool', () => {
     expect(mock.statusItem?.text).toBe(buildStatus([], getStrings('en')).text);
   });
 
+  it('disposes the tool when it is switched off, and creates a new one when it is switched on', async () => {
+    const create = vi.spyOn(CLAUDE_FACTORY, 'create');
+    await activated();
+    const tool = create.mock.results[0]?.value as Tool;
+    const dispose = vi.spyOn(tool, 'dispose');
+
+    changeSetting(ENABLED, false);
+
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(1);
+
+    changeSetting(ENABLED, true);
+
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
   it('brings the cards back in their remembered order when the tool is switched on again', async () => {
     const second = '00000000-0000-4000-8000-000000000002';
     // The parent process runs as long as the test does, so the second session counts as running too.
