@@ -29,6 +29,8 @@ The first version, planned as 0.1.0. It stays here until it has been accepted in
   otherwise.
 - A preview on hover, or on Space, with a token breakdown, the task list, a longer part of the last message and the
   actions *Go to session*, *Copy name* and *Mark as seen*.
+- The tool a session belongs to, as its logo in the tool's colour on every card and every idle row, and as a *Tool*
+  row in the preview.
 - *Go to session* opens the session's tab in the official Claude Code extension, for sessions that extension runs in
   the current window. Other sessions say why they cannot be opened. No process is ever started.
 - Seen marks: a session becomes *Your turn* when it finishes a turn you have not looked at, and is marked seen when
@@ -38,9 +40,11 @@ The first version, planned as 0.1.0. It stays here until it has been accepted in
 - A status bar item, **Sessions: N**, counting the active sessions, with a hover that lists them and their states.
   The view's tab carries a badge with the number of sessions that need you.
 - View modes *Auto*, *Cards* and *Rows*, and a layout that adapts to wide, narrow and short panels.
-- Colours, fonts and borders taken from the active VS Code theme; the panel carries no palette of its own.
+- Colours, fonts and borders taken from the active VS Code theme; the panel carries no palette of its own beyond the
+  tool logos.
 - English and Turkish UI.
-- Settings `agentRollcall.viewMode`, `agentRollcall.claudeHome` and `agentRollcall.previewDelayMs`.
+- Settings `agentRollcall.viewMode`, `agentRollcall.claudeHome`, `agentRollcall.claudeCode.enabled` (on by default;
+  off, Claude Code's sessions are neither read nor shown) and `agentRollcall.previewDelayMs`.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD

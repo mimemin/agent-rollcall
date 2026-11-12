@@ -5,7 +5,7 @@ import type { SessionRecord } from '../model/sessionRecord';
 export interface Disposable { dispose(): void }
 
 export interface SessionSource {
-  /** The `source` of every record this source produces, e.g. 'claude-code'. */
+  /** The `source` of every record this source produces: the id of its tool. */
   readonly id: string;
   /** Reads once, then keeps the records up to date until `dispose()`. */
   start(): Promise<void>;

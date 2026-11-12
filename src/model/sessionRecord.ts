@@ -27,7 +27,7 @@ export interface BackgroundJob { status: JobStatus; label?: string; startedAt?: 
 /** Everything the panel knows about one session. Every field except id and state may be unknown. */
 export interface SessionRecord {
   id: string;                 // `${source}:${sessionId}`
-  source: string;             // 'claude-code'
+  source: string;             // the id of the tool that produced the record
   sessionId: string;
   state: SessionState;
   stateDetail?: string;       // what it waits for, e.g. 'input needed · Bash: npm run test'
@@ -51,7 +51,7 @@ export interface SessionRecord {
   /** Background commands: the running ones, and those that ended since the user's last prompt. Left out when there are none. */
   jobs?: BackgroundJob[];
   activeSubagents: number;
-  entrypoint?: string;        // 'claude-vscode' | 'cli' | …
+  entrypoint?: string;        // the tool's own word for how the session was started
 }
 
 export const zeroTokens = (): TokenTotals => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });

@@ -72,8 +72,8 @@ new. Note the Claude Code version you observed it in, and say what is verified a
 
 ## Rules the code keeps
 
-Some of these are enforced by tests (`test/unit/sourceGuards.test.ts`, `test/unit/repoHygiene.test.ts`); please keep
-them all.
+Some of these are enforced by tests (`test/unit/sourceGuards.test.ts`, `test/unit/repoHygiene.test.ts`,
+`test/unit/toolBoundary.test.ts`); please keep them all.
 
 - **No real data.** Tests, fixtures, screenshots, docs and examples use the invented project `webshop`: peer names
   such as `webshop-01`, paths under `C:\work\webshop`, invented titles and messages. Never paste a real transcript,
@@ -82,7 +82,12 @@ them all.
   are never opened.
 - **No network, no processes.** Code under `src/` makes no network request and imports no `child_process`.
 - **Transcript text is untrusted.** The webview inserts it as text only, never as HTML.
-- **Theme colours only.** The webview stylesheet takes every colour from `--vscode-*` variables.
+- **Theme colours only.** The webview stylesheet takes every colour from `--vscode-*` variables. The tool logos'
+  colours live in TypeScript, in each tool's `src/tools/<tool>/info.ts`.
+- **Shared code names no tool.** Only a tool's own folders under `src/sources/` and `src/tools/`, and the lists
+  `src/tools/catalog.ts`, `src/tools/index.ts` and `src/view/strings.ts`, name a product, comments included
+  (`test/unit/toolBoundary.test.ts`). A new tool is a folder under `src/sources/` and one under `src/tools/`, plus one
+  line in each of the two lists, `src/tools/catalog.ts` and `src/tools/index.ts`.
 - **Exact or nothing.** A field that is not known is shown as unknown or left out, never estimated.
 - **Cards do not move by themselves.** Order changes only when the user reorders.
 - **Both languages.** Every UI string exists in English and Turkish (`src/view/strings.ts`), and every `%key%` in

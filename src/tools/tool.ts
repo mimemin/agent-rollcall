@@ -36,7 +36,7 @@ export interface Tool {
   open(record: SessionRecord): Promise<void>;
   /** The × on a card. True when the tool handled it (a closed session it forgets). Never throws. */
   dismiss(record: SessionRecord): boolean;
-  /** Whether a settings change needs `start()` again; `affects` takes a full key such as 'agentRollcall.claudeHome'. Never throws. */
+  /** Whether a settings change needs `start()` again; `affects` takes a full key, 'agentRollcall.' plus the setting's name. Never throws. */
   affectedBy(affects: (key: string) => boolean): boolean;
   dispose(): void;
 }

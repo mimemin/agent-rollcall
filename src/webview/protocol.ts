@@ -33,7 +33,7 @@ export type WebviewMessage =
   /** Forget a closed session (its card is removed for good), or set a seen, unanswered question aside (the session goes idle). */
   | { type: 'dismiss'; id: string };
 
-/** Longest record id accepted from the webview; real ones are `claude-code:` plus a UUID. */
+/** Longest record id accepted from the webview; real ones are `<source>:` plus the tool's session id. */
 const MAX_ID = 300;
 const MAX_IDS = 10_000;
 

@@ -119,6 +119,7 @@ extension then asks you before it opens a session that is held elsewhere.
 | --- | --- | --- |
 | `agentRollcall.viewMode` | `auto` | `auto`, `cards` or `rows`. |
 | `agentRollcall.claudeHome` | empty | Folder that holds Claude Code's data. Empty means `CLAUDE_CONFIG_DIR` when it is set, else `~/.claude`. User settings only: a workspace cannot set it. |
+| `agentRollcall.claudeCode.enabled` | `true` | Show Claude Code sessions. When it is off, Claude Code's files are not read. |
 | `agentRollcall.previewDelayMs` | `350` | Milliseconds the pointer rests on a card before its preview opens. |
 
 ### Commands
@@ -226,6 +227,8 @@ names.
   Corporation. Every other product name on this page is a trademark of its owner.
 - These names are used for one purpose: to say which tool a session belongs to and which software the extension
   works with. No name is used in a way meant to suggest a partnership or an approval.
+- The logos on the cards identify the tools, are drawn from [Simple Icons](https://simpleicons.org) (CC0) and belong
+  to their owners.
 - The [MIT licence](LICENSE) covers this project's own code, documentation and icon. It grants no right in anyone
   else's names, logos or marks.
 

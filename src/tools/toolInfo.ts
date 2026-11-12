@@ -1,7 +1,7 @@
 // What the extension knows about one AI tool: its name, its logo and what its sessions carry. Pure; no VS Code API.
 
 export interface ToolInfo {
-  /** The `source` of the tool's records, e.g. 'claude-code'. */
+  /** The `source` of the tool's records, and so the part of each record's id before the colon. */
   readonly id: string;
   /** The product's name as its maker writes it; never translated. */
   readonly name: string;
