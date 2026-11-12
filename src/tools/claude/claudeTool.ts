@@ -176,7 +176,7 @@ class ClaudeTool implements Tool {
   }
 
   affectedBy(affects: (key: string) => boolean): boolean {
-    return affects(`agentRollcall.${HOME_SETTING}`);
+    return affects(HOME_SETTING);
   }
 
   dispose(): void {

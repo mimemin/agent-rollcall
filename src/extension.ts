@@ -256,16 +256,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       for (const tool of set.tools) void safely(() => tool.refresh(), Promise.resolve());
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      const affects = (key: string): boolean => event.affectsConfiguration(key);
+      /** Whether the change touches `key`, a bare key under the extension's section. */
+      const affects = (key: string): boolean => event.affectsConfiguration(`${SECTION}.${key}`);
       // A tool switched on or off takes effect now, without a reload of the window.
-      const switched = TOOL_FACTORIES.some((factory) => affects(`${SECTION}.${enabledKey(factory)}`));
+      const switched = TOOL_FACTORIES.some((factory) => affects(enabledKey(factory)));
       const created = switched ? applyEnabled() : [];
       // A tool just created read its settings when it started.
       const restarted = set.tools.filter((tool) => !created.includes(tool) && safely(() => tool.affectedBy(affects), false));
       startTools(restarted);
       if (switched) {
         redraw();
-      } else if (restarted.length === 0 && (affects(`${SECTION}.viewMode`) || affects(`${SECTION}.previewDelayMs`))) {
+      } else if (restarted.length === 0 && (affects('viewMode') || affects('previewDelayMs'))) {
         provider.update();
       }
     }),

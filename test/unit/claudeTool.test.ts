@@ -100,8 +100,8 @@ describe('the Claude Code tool', () => {
   it('starts again from another folder when the claudeHome setting changed', async () => {
     const { tool } = await created();
 
-    expect(tool.affectedBy((key) => key === 'agentRollcall.claudeHome')).toBe(true);
-    expect(tool.affectedBy((key) => key === 'agentRollcall.viewMode')).toBe(false);
+    expect(tool.affectedBy((key) => key === 'claudeHome')).toBe(true);
+    expect(tool.affectedBy((key) => key === 'viewMode')).toBe(false);
   });
 
   it('says in the user\'s language why a terminal session cannot be opened', async () => {
