@@ -50,6 +50,9 @@ const PINNED: [string, string, string][] = [
   ['status.aria.some', '{0} sessions need you', '{0} oturum sizi bekliyor'],
   ['status.aria.one', '1 session needs you', '1 oturum sizi bekliyor'],
   ['status.aria.none', 'No session needs you', 'Sizi bekleyen oturum yok'],
+  ['status.active.some', '{0} active sessions', '{0} etkin oturum'],
+  ['status.active.one', '1 active session', '1 etkin oturum'],
+  ['status.active.none', 'No active sessions', 'Etkin oturum yok'],
 ];
 
 describe('strings', () => {

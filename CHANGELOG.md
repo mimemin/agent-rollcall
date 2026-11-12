@@ -27,8 +27,8 @@ The first version, planned as 0.1.0. It stays here until it has been accepted in
   you click it, use *Mark as seen* or switch to its tab.
 - Cards never move by themselves. Drag a card, or use Alt and an arrow key, to reorder; the order and the seen marks
   are shared by all VS Code windows and survive restarts.
-- A status bar item, **Sessions: N**, counting the sessions that need you, with a hover that lists them. The view's tab
-  shows the same count.
+- A status bar item, **Sessions: N**, counting the active sessions, with a hover that lists them and their states.
+  The view's tab carries a badge with the number of sessions that need you.
 - View modes *Auto*, *Cards* and *Rows*, and a layout that adapts to wide, narrow and short panels.
 - Colours, fonts and borders taken from the active VS Code theme; the panel carries no palette of its own.
 - English and Turkish UI.

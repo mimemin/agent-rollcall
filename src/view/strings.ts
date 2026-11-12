@@ -52,6 +52,9 @@ const EN = {
   'status.aria.some': '{0} sessions need you',
   'status.aria.one': '1 session needs you',
   'status.aria.none': 'No session needs you',
+  'status.active.some': '{0} active sessions',
+  'status.active.one': '1 active session',
+  'status.active.none': 'No active sessions',
 } as const;
 
 export type StringKey = keyof typeof EN;
@@ -109,6 +112,9 @@ const TR: Strings = {
   'status.aria.some': '{0} oturum sizi bekliyor',
   'status.aria.one': '1 oturum sizi bekliyor',
   'status.aria.none': 'Sizi bekleyen oturum yok',
+  'status.active.some': '{0} etkin oturum',
+  'status.active.one': '1 etkin oturum',
+  'status.active.none': 'Etkin oturum yok',
 };
 
 /** Turkish for every locale starting with 'tr' ('tr', 'tr-TR'), English for anything else. Returns a copy. */

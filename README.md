@@ -64,10 +64,11 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
 - **Open the view.** The **Sessions** view lives in the bottom panel, beside Terminal and Problems. Run
   **Agent Rollcall: Show Sessions** from the Command Palette, or click the status bar item. The view never opens or
   focuses itself. You can drag it elsewhere; it adapts to its size.
-- **Status bar.** The item reads **Sessions: N**, where N counts the sessions that are *Waiting for you* or have
-  *Your turn*. It takes the warning colour while a session is *Waiting for you*. Its hover lists those sessions,
-  with a link that opens the panel, and it works while the panel is closed. The view's tab shows the same count as
-  a badge.
+- **Status bar.** The item reads **Sessions: N**, where N counts the active sessions: every session that is not
+  *Idle*. It takes the warning colour while a session is *Waiting for you*. Its hover lists the active sessions
+  with their states, the ones that need you first, and a link that opens the panel; it works while the panel is
+  closed. The view's tab carries a badge with the number of sessions that need you (*Waiting for you* or *Your
+  turn*).
 - **Go to a session.** Click a card, or focus it and press Enter. This opens the session's tab in the official
   Claude Code extension and marks the session as seen. See [which sessions can be opened](#which-sessions-can-be-opened).
 - **Preview.** Rest the pointer on a card, or focus it and press Space, to see more: state, peer name, branch and

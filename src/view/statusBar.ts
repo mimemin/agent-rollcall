@@ -4,11 +4,10 @@
 // Titles, peer names and excerpts come from session transcripts and are untrusted. They reach the
 // hover only through `appendText`, which escapes markdown; the only markdown written here is line
 // breaks and the one fixed link that opens the panel.
-import { needsYou, sortRecords } from '../model/order';
+import { isCard, needsYou, sortRecords } from '../model/order';
 import { clampStart, clampText, stripControl } from '../model/format';
 import type { SessionRecord } from '../model/sessionRecord';
 import { fill, type Strings } from './strings';
-import { needsYouCount } from './viewModel';
 
 /** The id of the glyph the manifest contributes (`contributes.icons`): the roll-call list of the extension icon. */
 export const STATUS_ICON_ID = 'agent-rollcall-logo';
@@ -29,13 +28,15 @@ export interface StatusLine { state: string; title: string; excerpt: string }
 export interface StatusModel {
   /** The glyph, then the view title, followed by a colon and the count when it is above 0 ("Sessions: 2"). */
   text: string;
-  /** Sessions that need the user. */
+  /** Active sessions: every session that is not idle, the ones the panel draws as cards. */
   count: number;
-  /** At most ten of them: waiting for you first, then your turn, each group in card order. */
+  /** How many of them need the user. */
+  needing: number;
+  /** At most ten of the active sessions: waiting for you first, then your turn, then the rest, each group in card order. */
   lines: StatusLine[];
-  /** Whether at least one of them is waiting for the user (not only a turn to take). */
+  /** Whether at least one session is waiting for the user (not only a turn to take). */
   anyWaiting: boolean;
-  /** The count as a full sentence, for screen readers. */
+  /** Both counts as full sentences, for screen readers. */
   aria: string;
 }
 
@@ -48,40 +49,52 @@ function titleOf(record: SessionRecord): string {
   return clampStart(title !== '' ? title : oneLine(record.peerName ?? ''), TITLE_MAX);
 }
 
-/** What a waiting session waits for, else the end of the last output; empty while loading or unknown. */
+/** What a waiting session waits for, what a working one is doing, else the end of the last output; empty while loading or unknown. */
 function excerptOf(record: SessionRecord): string {
   if (record.loading === true) return '';
   if (record.state === 'waitingForYou') return clampStart(oneLine(record.stateDetail ?? ''), EXCERPT_MAX);
+  const activity = record.state === 'working' ? oneLine(record.activity ?? '') : '';
+  if (activity !== '') return clampStart(activity, EXCERPT_MAX);
   return clampText(oneLine(record.lastOutput ?? ''), EXCERPT_MAX);
 }
 
-/** The count as a sentence. Before the first read a zero is not known yet: then just the view title. */
-function ariaOf(count: number, strings: Strings, loaded: boolean): string {
-  if (count === 0) return loaded ? strings['status.aria.none'] : strings['view.title'];
-  return count === 1 ? strings['status.aria.one'] : fill(strings['status.aria.some'], count);
+/**
+ * Both counts as sentences: "3 active sessions. 1 session needs you". Until the sessions are
+ * `settled` (read once, none still loading) a zero is a guess: then no active session reads as just
+ * the view title, and "no session needs you" is left out.
+ */
+function ariaOf(active: number, needing: number, strings: Strings, settled: boolean): string {
+  if (active === 0) return settled ? strings['status.active.none'] : strings['view.title'];
+  const activePart = active === 1 ? strings['status.active.one'] : fill(strings['status.active.some'], active);
+  if (needing === 0) return settled ? `${activePart}. ${strings['status.aria.none']}` : activePart;
+  return `${activePart}. ${needing === 1 ? strings['status.aria.one'] : fill(strings['status.aria.some'], needing)}`;
 }
 
 /**
- * The status model for `records`: the sessions that need the user, those waiting for the user first,
- * each group in the order of the cards (`order` is the remembered card order). `loaded` is whether the
+ * The status model for `records`. The count is the active sessions (every state but idle); the lines
+ * list them, those waiting for the user first, then those whose turn it is, then the rest, each
+ * group in the order of the cards (`order` is the remembered card order). `loaded` is whether the
  * sessions have been read once (the view's `loaded`); until then, and while any record is still
- * `loading` (its transcript not yet read to its end), "no session needs you" is a guess.
+ * `loading` (its transcript not yet read to its end), a zero is a guess.
  */
 export function buildStatus(records: SessionRecord[], strings: Strings, order: string[] = [], loaded = true): StatusModel {
-  const count = needsYouCount(records);
-  const needing = sortRecords(records, order).filter((r) => needsYou(r.state));
-  const waiting = needing.filter((r) => r.state === 'waitingForYou');
-  const grouped = [...waiting, ...needing.filter((r) => r.state !== 'waitingForYou')];
+  const active = sortRecords(records, order).filter((r) => isCard(r.state));
+  const waiting = active.filter((r) => r.state === 'waitingForYou');
+  const turn = active.filter((r) => r.state === 'yourTurn');
+  const grouped = [...waiting, ...turn, ...active.filter((r) => !needsYou(r.state))];
+  const count = active.length;
+  const needing = waiting.length + turn.length;
   return {
     text: `${STATUS_ICON} ${count > 0 ? `${strings['view.title']}: ${count}` : strings['view.title']}`,
     count,
+    needing,
     lines: grouped.slice(0, MAX_LINES).map((r) => ({
       state: strings[`state.${r.state}`],
       title: titleOf(r),
       excerpt: excerptOf(r),
     })),
     anyWaiting: waiting.length > 0,
-    aria: ariaOf(count, strings, loaded && !records.some((r) => r.loading === true)),
+    aria: ariaOf(count, needing, strings, loaded && !records.some((r) => r.loading === true)),
   };
 }
 

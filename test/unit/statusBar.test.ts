@@ -29,34 +29,48 @@ function capture(model: StatusModel, s = strings): { text: string[]; markdown: s
 const LINK = `[Open the Sessions panel](command:${OPEN_PANEL_COMMAND})`;
 
 describe('buildStatus', () => {
-  it('counts sessions that need the user and lists them, waiting first', () => {
+  it('counts the active sessions and lists them: those that need the user first, then the rest', () => {
     const records = [
       record('a', { state: 'yourTurn', startedAt: 1, lastOutput: 'All tests pass.' }),
-      record('b', { state: 'working', startedAt: 2 }),
+      record('b', { state: 'working', startedAt: 2, activity: 'Bash: npm run test:api', lastOutput: 'Running the API tests.' }),
       record('c', { state: 'waitingForYou', startedAt: 3, stateDetail: 'input needed · Bash: npm run test' }),
       record('d', { state: 'idle', startedAt: 4 }),
       record('e', { state: 'yourTurn', startedAt: 5, lastOutput: 'Done.' }),
+      record('f', { state: 'waitingOnSubagents', startedAt: 6, lastOutput: 'Three agents are writing.' }),
     ];
 
     const model = buildStatus(records, strings);
 
-    expect(model.text).toBe('$(agent-rollcall-logo) Sessions: 3');
-    expect(model.count).toBe(3);
+    expect(model.text).toBe('$(agent-rollcall-logo) Sessions: 5');
+    expect(model.count).toBe(5);
+    expect(model.needing).toBe(3);
     expect(model.lines).toEqual([
       { state: 'Waiting for you', title: 'webshop c', excerpt: 'input needed · Bash: npm run test' },
       { state: 'Your turn', title: 'webshop a', excerpt: 'All tests pass.' },
       { state: 'Your turn', title: 'webshop e', excerpt: 'Done.' },
+      { state: 'Working', title: 'webshop b', excerpt: 'Bash: npm run test:api' },
+      { state: 'Waiting on subagents', title: 'webshop f', excerpt: 'Three agents are writing.' },
     ]);
   });
 
-  it('is quiet when nobody needs the user', () => {
+  it('counts a working session although nobody needs the user', () => {
     const model = buildStatus([record('a'), record('b', { state: 'idle' })], strings);
+
+    expect(model.text).toBe('$(agent-rollcall-logo) Sessions: 1');
+    expect(model.count).toBe(1);
+    expect(model.needing).toBe(0);
+    expect(model.lines).toEqual([{ state: 'Working', title: 'webshop a', excerpt: '' }]);
+    expect(model.anyWaiting).toBe(false);
+    expect(model.aria).toBe('1 active session. No session needs you');
+  });
+
+  it('is quiet when every session is idle', () => {
+    const model = buildStatus([record('a', { state: 'idle' }), record('b', { state: 'idle' })], strings);
 
     expect(model.text).toBe('$(agent-rollcall-logo) Sessions');
     expect(model.count).toBe(0);
     expect(model.lines).toEqual([]);
-    expect(model.anyWaiting).toBe(false);
-    expect(model.aria).toBe('No session needs you');
+    expect(model.aria).toBe('No active sessions');
   });
 
   it('orders each group like the cards: the remembered order first, then start time', () => {
@@ -136,13 +150,14 @@ describe('buildStatus', () => {
       .toBe(true);
   });
 
-  it('says how many sessions need the user as a full sentence', () => {
-    const many = [record('a', { state: 'yourTurn' }), record('b', { state: 'waitingForYou' }), record('c', { state: 'yourTurn' })];
+  it('says how many sessions are active and how many need the user, as full sentences', () => {
+    const many = [record('a', { state: 'yourTurn' }), record('b', { state: 'waitingForYou' }), record('c', { state: 'working' })];
 
-    expect(buildStatus([], strings).aria).toBe('No session needs you');
-    expect(buildStatus([record('a', { state: 'yourTurn' })], strings).aria).toBe('1 session needs you');
-    expect(buildStatus(many, strings).aria).toBe('3 sessions need you');
-    expect(buildStatus(many, getStrings('tr')).aria).toBe('3 oturum sizi bekliyor');
+    expect(buildStatus([], strings).aria).toBe('No active sessions');
+    expect(buildStatus([record('a', { state: 'yourTurn' })], strings).aria).toBe('1 active session. 1 session needs you');
+    expect(buildStatus(many, strings).aria).toBe('3 active sessions. 2 sessions need you');
+    expect(buildStatus(many, getStrings('tr')).aria).toBe('3 etkin oturum. 2 oturum sizi bekliyor');
+    expect(buildStatus([], getStrings('tr')).aria).toBe('Etkin oturum yok');
     expect(buildStatus([], getStrings('tr')).text).toBe('$(agent-rollcall-logo) Oturumlar');
     expect(buildStatus(many, getStrings('tr')).text).toBe('$(agent-rollcall-logo) Oturumlar: 3');
   });
@@ -153,9 +168,12 @@ describe('buildStatus', () => {
     expect(before.aria).toBe('Sessions');
     expect(before.text).toBe('$(agent-rollcall-logo) Sessions');
     expect(buildStatus([], getStrings('tr'), [], false).aria).toBe('Oturumlar');
-    expect(buildStatus([], strings, [], true).aria).toBe('No session needs you');
+    expect(buildStatus([], strings, [], true).aria).toBe('No active sessions');
     // A session already known to need the user is not a guess.
-    expect(buildStatus([record('a', { state: 'yourTurn' })], strings, [], false).aria).toBe('1 session needs you');
+    expect(buildStatus([record('a', { state: 'yourTurn' })], strings, [], false).aria).toBe('1 active session. 1 session needs you');
+    // That nobody needs the user is one: it is left out until everything has been read.
+    expect(buildStatus([record('a')], strings, [], false).aria).toBe('1 active session');
+    expect(buildStatus([record('a'), record('b', { state: 'idle', loading: true })], strings, [], true).aria).toBe('1 active session');
   });
 
   it('keeps the loading wording while a record has not been read to its end', () => {
@@ -164,7 +182,7 @@ describe('buildStatus', () => {
 
     expect(loading.aria).toBe('Sessions');
     expect(loading.text).toBe('$(agent-rollcall-logo) Sessions');
-    expect(read.aria).toBe('No session needs you');
+    expect(read.aria).toBe('No active sessions');
   });
 });
 
@@ -294,8 +312,8 @@ describe('toTooltip', () => {
     expect(calls.all.slice(-3)).toEqual(['T:and 2 more', 'M:\n\n', `M:${LINK}`]);
   });
 
-  it('only offers to open the panel when nobody needs the user', () => {
-    const calls = capture(buildStatus([record('a')], strings));
+  it('only offers to open the panel when no session is active', () => {
+    const calls = capture(buildStatus([record('a', { state: 'idle' })], strings));
 
     expect(calls.text).toEqual([]);
     expect(calls.markdown).toEqual([LINK]);
