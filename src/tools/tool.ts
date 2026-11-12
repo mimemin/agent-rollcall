@@ -48,7 +48,11 @@ export interface Tool {
   dispose(): void;
 }
 
-/** What the extension gives every tool. */
+/**
+ * What the extension gives every tool. Every tool gets the same `context` and `storage`, unprefixed: a tool
+ * prefixes every workspace-state key, every global-state key and every file it writes in `storage` with its
+ * own id, so no two tools share one. Only the keys and files an earlier version already wrote keep their names.
+ */
 export interface ToolHost {
   context: vscode.ExtensionContext;
   /** The extension's global storage folder; it exists. */
