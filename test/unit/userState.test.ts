@@ -153,19 +153,31 @@ describe('UserStateStore', () => {
 
     const atLimit = await seed(500);
     const keep = await openStore(atLimit);
-    await keep.prune(['claude-code:s1']);
+    await keep.prune(['claude-code:s1'], ['claude-code']);
     expect(Object.keys((await readJson(atLimit)).seen as object)).toHaveLength(500);
     expect(keep.seenAt('claude-code:s0')).toBe(2_000);
 
     const overLimit = await seed(501);
     const prune = await openStore(overLimit);
-    await prune.prune(['claude-code:s1', 'claude-code:s7']);
+    await prune.prune(['claude-code:s1', 'claude-code:s7'], ['claude-code']);
     expect(prune.seenAt('claude-code:s0')).toBe(1_000);
     expect(prune.seenAt('claude-code:s1')).toBe(2_001);
     expect(prune.order()).toEqual(['claude-code:s1']);
     expect(await readJson(overLimit)).toEqual({
       version: 1, baselineAt: 1_000, seen: { 'claude-code:s1': 2_001, 'claude-code:s7': 2_007 }, order: ['claude-code:s1'],
     });
+  });
+
+  it('forgets nothing of a source that is not named', async () => {
+    const file = await stateFile();
+    const claude = Array.from({ length: 300 }, (_, i) => `claude-code:s${i}`);
+    const codex = Array.from({ length: 201 }, (_, i) => `codex:s${i}`);
+    await realFs.writeFile(file, JSON.stringify({ version: 1, baselineAt: 1_000, seen: {}, order: [...claude, ...codex] }), 'utf8');
+    const store = await openStore(file);
+
+    await store.prune([], ['claude-code']);
+
+    expect(store.order()).toEqual(codex);
   });
 
   it('keeps the seen mark another window wrote since this one last read the file', async () => {
@@ -278,7 +290,7 @@ describe('UserStateStore', () => {
     const store = await openStore(file);
     vi.mocked(rename).mockRejectedValue(busy('EPERM'));
 
-    await store.prune(['claude-code:s1']);
+    await store.prune(['claude-code:s1'], ['claude-code']);
     await store.markSeen('claude-code:new', 9_000); // a session started after the prune
     await store.markSeen('claude-code:s0', 9_500); // a pruned session that came back
 
@@ -364,7 +376,7 @@ describe('UserStateStore', () => {
     store.dispose();
     await store.markSeen('claude-code:a', 5_000);
     await store.setOrder(['claude-code:a']);
-    await store.prune([]);
+    await store.prune([], ['claude-code']);
 
     expect(events).toBe(0);
     expect(() => store.dispose()).not.toThrow();
@@ -450,7 +462,7 @@ describe('a question the user set aside', () => {
     await store.markDismissed('claude-code:s0', 9_000);
     await store.markDismissed('claude-code:s1', 9_001);
 
-    await store.prune(['claude-code:s1']);
+    await store.prune(['claude-code:s1'], ['claude-code']);
 
     expect(store.dismissedAt('claude-code:s0')).toBeUndefined();
     expect(store.dismissedAt('claude-code:s1')).toBe(9_001);

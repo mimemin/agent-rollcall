@@ -136,7 +136,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     );
     // An empty read forgets nothing: a registry that cannot be read must not cost the remembered order.
     // Closed cards do not come from the registry, so they are no sign that it was read.
-    if (running.length > 0) void store.prune(records.map((r) => r.id));
+    if (running.length > 0) void store.prune(records.map((r) => r.id), ['claude-code']);
     redraw();
     void checkHome();
   };

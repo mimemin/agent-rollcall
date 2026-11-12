@@ -84,6 +84,12 @@ function canonical(s: UserState): string {
 
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
+/** The source of a record id `<source>:<session id>`: everything before the first colon, or the whole id when it has none. */
+function sourceOf(id: string): string {
+  const colon = id.indexOf(':');
+  return colon === -1 ? id : id.slice(0, colon);
+}
+
 export class UserStateStore {
   /** Before `load()`, everything counts as seen: no card claims "Your turn" from a state not read yet. */
   private state: UserState = {
@@ -172,14 +178,15 @@ export class UserStateStore {
     await this.enqueue(() => this.sync('write'));
   }
 
-  /** Forgets every id not in `liveIds`, but only once more than 500 ids are stored. */
-  async prune(liveIds: string[]): Promise<void> {
+  /** Forgets every id not in `liveIds` whose source is one of `sources` (`<source>:…`), but only once more than 500 ids are stored. */
+  async prune(liveIds: string[], sources: string[]): Promise<void> {
     await this.load();
     if (this.disposed) return;
     const stored = new Set([...Object.keys(this.state.seen), ...Object.keys(this.state.dismissed), ...this.state.order]);
     if (stored.size <= PRUNE_ABOVE) return;
     const live = new Set(liveIds);
-    for (const id of stored) if (!live.has(id)) this.tombstones.add(id);
+    const named = new Set(sources);
+    for (const id of stored) if (!live.has(id) && named.has(sourceOf(id))) this.tombstones.add(id);
     const orderBefore = this.state.order.length;
     if (this.bury()) this.fire();
     if (this.state.order.length !== orderBefore) this.orderRev++; // the shorter order is this window's to write

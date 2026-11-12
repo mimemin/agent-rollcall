@@ -1,0 +1,58 @@
+// What the extension asks of one AI tool while it runs: its records, its status, and opening or forgetting a session.
+// Types only; the VS Code import is a type, so code that uses these stays free of the VS Code API.
+import type * as vscode from 'vscode';
+import type { SessionRecord } from '../model/sessionRecord';
+import type { Disposable } from '../sources/sessionSource';
+import type { Strings } from '../view/strings';
+import type { ToolInfo } from './toolInfo';
+
+/** Whether this window can open a session; `reason` is a sentence for the user, already in their language. */
+export type OpenCheck = { canOpen: true } | { canOpen: false; reason: string };
+
+export interface ToolStatus {
+  /** False once the tool's data folder was looked for and is not there; true before that. */
+  homeFound: boolean;
+  /** True once the first read finished, or there is no folder to read. */
+  loaded: boolean;
+}
+
+export interface Tool {
+  readonly info: ToolInfo;
+  /** Reads its settings and starts reading; a second call replaces the first run. */
+  start(): void;
+  /** Reads now and looks for the data folder again. Never rejects. */
+  refresh(): Promise<void>;
+  /** Looks for the data folder again. Never rejects. */
+  checkHome(): Promise<void>;
+  getRecords(): SessionRecord[];
+  status(): ToolStatus;
+  /** Fires when the records, the status, or what this window can open changed. */
+  onDidChange(listener: () => void): Disposable;
+  checkCanOpen(record: SessionRecord, strings: Strings): OpenCheck;
+  /** Marks the record seen, then opens it or tells the user why it cannot. Starts no process. Never rejects. */
+  open(record: SessionRecord): Promise<void>;
+  /** The × on a card. True when the tool handled it (a closed session it forgets). */
+  dismiss(record: SessionRecord): boolean;
+  /** Whether a settings change needs `start()` again; `affects` takes a full key such as 'agentRollcall.claudeHome'. */
+  affectedBy(affects: (key: string) => boolean): boolean;
+  dispose(): void;
+}
+
+/** What the extension gives every tool. */
+export interface ToolHost {
+  context: vscode.ExtensionContext;
+  /** The extension's global storage folder; it exists. */
+  storage: string;
+  seenAt(recordId: string): number | undefined;
+  dismissedAt(recordId: string): number | undefined;
+  markSeen(recordId: string): void;
+  /** `agentRollcall.<key>`. */
+  setting<T>(key: string): T | undefined;
+}
+
+export interface ToolFactory {
+  readonly info: ToolInfo;
+  /** The tool is on unless `agentRollcall.<settingsKey>.enabled` is false. */
+  readonly settingsKey: string;
+  create(host: ToolHost): Tool;
+}
