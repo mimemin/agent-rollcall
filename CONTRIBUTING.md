@@ -86,8 +86,13 @@ Some of these are enforced by tests (`test/unit/sourceGuards.test.ts`, `test/uni
   colours live in TypeScript, in each tool's `src/tools/<tool>/info.ts`.
 - **Shared code names no tool.** Only a tool's own folders under `src/sources/` and `src/tools/`, and the lists
   `src/tools/catalog.ts`, `src/tools/index.ts` and `src/view/strings.ts`, name a product, comments included
-  (`test/unit/toolBoundary.test.ts`). A new tool is a folder under `src/sources/` and one under `src/tools/`, plus one
-  line in each of the two lists, `src/tools/catalog.ts` and `src/tools/index.ts`.
+  (`test/unit/toolBoundary.test.ts`). A new tool is:
+  - a folder under `src/sources/` and one under `src/tools/`;
+  - one line in each of the two lists, `src/tools/catalog.ts` and `src/tools/index.ts`;
+  - its strings in both languages in `src/view/strings.ts`;
+  - its on/off setting `agentRollcall.<settingsKey>.enabled` in `package.json`, with its description in both
+    `package.nls.json` and `package.nls.tr.json`;
+  - its name in the boundary guard's list, `NAMES` in `test/unit/toolBoundary.test.ts`.
 - **Exact or nothing.** A field that is not known is shown as unknown or left out, never estimated.
 - **Cards do not move by themselves.** Order changes only when the user reorders.
 - **Both languages.** Every UI string exists in English and Turkish (`src/view/strings.ts`), and every `%key%` in
