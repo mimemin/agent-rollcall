@@ -26,7 +26,9 @@ will replace it.*
 
 Each session that is busy or needs you gets a card. A card shows, top to bottom:
 
-1. **State**, with an icon and a word (never colour alone), and how long the session has been in that state.
+1. **State**, with an icon and a word (never colour alone), and how long the session has been in that state. In
+   front of that time sits the small logo of the tool the session belongs to, in the tool's colour; a screen reader
+   says the tool's name after the title.
 2. **Title** of the session, as Claude Code named it.
 3. **Progress**, such as `4/9` with a bar and the current item, only when it is known exactly (see [Progress](#progress)).
 4. **Background commands**, such as `Background: 1 failed · 2 running · 1 done`, when the session started commands
@@ -48,7 +50,7 @@ The six states:
 | **Waiting for you** | A permission or question dialog is open in the session. The card shows what it is waiting for and, when known, the tool call. |
 | **Your turn** | The turn is finished and you have not looked at it since. If the last message ends with a question, the chip adds "question". |
 | **Unanswered question** | The last message ends with a question, and you have looked at it without answering. The card stays where it is, marked with a question mark, until you reply or move it to the idle sessions with the **×** in its corner. A newer question brings it back. |
-| **Idle** | The turn is finished, you have seen it, and it left no question open. Idle sessions leave the grid and collapse into one "N idle sessions" line pinned to the bottom edge of the panel, like a footer; it expands upward to a plain list. When every session is idle, the panel says "No active sessions." above it. |
+| **Idle** | The turn is finished, you have seen it, and it left no question open. Idle sessions leave the grid and collapse into one "N idle sessions" line pinned to the bottom edge of the panel, like a footer; it expands upward to a plain list of titles, each with its tool's logo and age. When every session is idle, the panel says "No active sessions." above it. |
 
 **After a reload or restart.** Reloading the window, or restarting VS Code, ends every session. The official
 extension brings the session tabs back, but starts a session again only when you first show its tab. Until then
@@ -87,8 +89,8 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
   turn* or *Unanswered question*).
 - **Go to a session.** Click a card, or focus it and press Enter. This opens the session's tab in the official
   Claude Code extension and marks the session as seen. See [which sessions can be opened](#which-sessions-can-be-opened).
-- **Preview.** Rest the pointer on a card, or focus it and press Space, to see more: state, peer name, branch and
-  folder, model and effort, a token breakdown with the current context size, the task list when known, a longer
+- **Preview.** Rest the pointer on a card, or focus it and press Space, to see more: state, tool, peer name, branch
+  and folder, model and effort, a token breakdown with the current context size, the task list when known, a longer
   part of the last message, and the buttons **Go to session**, **Copy name** and **Mark as seen**. Escape closes it.
   The preview stays inside the panel, so a short panel shows less of it.
 - **Reorder.** Drag a card, or focus it and press Alt and an arrow key. The order is remembered across restarts and
@@ -227,7 +229,7 @@ names.
   Corporation. Every other product name on this page is a trademark of its owner.
 - These names are used for one purpose: to say which tool a session belongs to and which software the extension
   works with. No name is used in a way meant to suggest a partnership or an approval.
-- The logos on the cards identify the tools, are drawn from [Simple Icons](https://simpleicons.org) (CC0) and belong
+- The logos in the panel identify the tools, are drawn from [Simple Icons](https://simpleicons.org) (CC0) and belong
   to their owners.
 - The [MIT licence](LICENSE) covers this project's own code, documentation and icon. It grants no right in anyone
   else's names, logos or marks.
