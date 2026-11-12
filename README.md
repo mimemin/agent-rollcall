@@ -42,7 +42,7 @@ The five states:
 | **Waiting on subagents** | The session produces nothing itself while subagents it started are still running; the chip shows how many. When it waits on other background work instead, such as a long shell command, the card says **Waiting on background work**. |
 | **Waiting for you** | A permission or question dialog is open in the session. The card shows what it is waiting for and, when known, the tool call. |
 | **Your turn** | The turn is finished and you have not looked at it since. If the last message ends with a question, the chip adds "question". |
-| **Idle** | The turn is finished and you have seen it. Idle sessions leave the grid and collapse into one "N idle sessions" line pinned to the bottom edge of the panel, like a footer; it expands upward to a plain list. |
+| **Idle** | The turn is finished and you have seen it. Idle sessions leave the grid and collapse into one "N idle sessions" line pinned to the bottom edge of the panel, like a footer; it expands upward to a plain list. When every session is idle, the panel says "No active sessions." above it. |
 
 "Finished" and "asking whether to continue" look the same in Claude Code's files, so the card shows the end of the
 last message and leaves the judgement to you. The "question" mark is a heuristic: the message ends with `?`.

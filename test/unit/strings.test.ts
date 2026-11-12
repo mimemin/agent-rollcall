@@ -21,6 +21,7 @@ const PINNED: [string, string, string][] = [
   ['action.markSeen', 'Mark as seen', 'Görüldü işaretle'],
   ['field.unknown', 'unknown', 'bilinmiyor'],
   ['empty.none', 'No live sessions.', 'Açık oturum yok.'],
+  ['empty.noActive', 'No active sessions.', 'Etkin oturum yok.'],
   ['empty.noHome', 'Claude Code data was not found on this machine.', 'Bu makinede Claude Code verisi bulunamadı.'],
   ['summary.needsYou', '{0} need you', '{0} oturum sizi bekliyor'],
   ['summary.needsYou.one', '1 needs you', '1 oturum sizi bekliyor'],

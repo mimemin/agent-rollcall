@@ -115,6 +115,19 @@ describe('renderApp', () => {
     expect(toggle?.nextElementSibling).toBe(list);
   });
 
+  it('says that no session is active when every session is idle', () => {
+    renderApp(root, model([rec('i1', { state: 'idle' }), rec('i2', { state: 'idle' })]), post);
+    const empty = root.querySelector<HTMLElement>('.empty');
+
+    expect(empty?.hidden).toBe(false);
+    expect(text(empty)).toBe('No active sessions.');
+    expect(text(root.querySelector('.idle-toggle'))).toContain('2 idle sessions');
+
+    renderApp(root, model([rec('a'), rec('i1', { state: 'idle' })]), post);
+
+    expect(empty?.hidden).toBe(true);
+  });
+
   it('shows no idle line without idle sessions', () => {
     renderApp(root, model([rec('a')]), post);
 
@@ -361,10 +374,9 @@ describe('renderApp', () => {
     expect(root.querySelector<HTMLElement>('.empty')?.hidden).toBe(true);
   });
 
-  it('shows no empty state when every session is idle', () => {
+  it('uses the singular for one idle session', () => {
     renderApp(root, model([rec('i', { state: 'idle' })]), post);
 
-    expect(root.querySelector<HTMLElement>('.empty')?.hidden).toBe(true);
     expect(text(root.querySelector('.idle-toggle'))).toContain('1 idle session');
     expect(text(root.querySelector('.idle-toggle'))).not.toContain('1 idle sessions');
   });

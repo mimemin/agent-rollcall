@@ -33,7 +33,7 @@ class AppView {
     const active = records.filter((r) => isCard(r.state));
     const idle = records.filter((r) => !isCard(r.state));
 
-    showText(this.empty, emptyText(model));
+    showText(this.empty, emptyText(model, active.length));
     this.empty.classList.toggle('quiet', !model.loaded);
     this.cardList.hidden = active.length === 0;
 
@@ -43,10 +43,15 @@ class AppView {
   }
 }
 
-/** The line shown instead of the sessions, or undefined when there are sessions to show. */
-function emptyText(model: ViewModel): string | undefined {
+/**
+ * The line shown where the cards would be, or undefined when there are cards (`activeCount` of them).
+ * With idle sessions only it says that none is active: the idle line is pinned to the bottom edge,
+ * and the space above it would otherwise be blank.
+ */
+function emptyText(model: ViewModel, activeCount: number): string | undefined {
   if (!model.loaded) return model.strings['card.loading'];
-  if (model.records.length > 0) return undefined;
+  if (activeCount > 0) return undefined;
+  if (model.records.length > 0) return model.strings['empty.noActive'];
   return model.strings[model.homeFound ? 'empty.none' : 'empty.noHome'];
 }
 
