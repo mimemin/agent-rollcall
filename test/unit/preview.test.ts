@@ -435,8 +435,93 @@ describe('attachPreview', () => {
   });
 });
 
+describe('the tool in the preview', () => {
+  /** A session of `source`, keyed by that source as the host keys it. */
+  const of = (source: string, sessionId: string, over: Partial<ViewRecord> = {}): ViewRecord =>
+    rec(sessionId, { id: `${source}:${sessionId}`, source, ...over });
+  const cardById = (id: string): HTMLElement => {
+    const found = [...root.querySelectorAll<HTMLElement>('[data-card]')].find((c) => c.dataset.id === id);
+    if (!found) throw new Error(`no card for ${id}`);
+    return found;
+  };
+  /** Shows `record` beside the session 'b' and opens the preview on it. */
+  const openOn = (record: ViewRecord): void => {
+    show(makeModel([record, rec('b')]));
+    hover(cardById(record.id));
+    vi.advanceTimersByTime(DELAY);
+  };
+  const isShown = (el: Element | null | undefined): boolean =>
+    el instanceof HTMLElement && el.closest('[hidden]') === null;
+  const label = (name: string): HTMLElement | undefined =>
+    [...openDialog().querySelectorAll<HTMLElement>('dt')].find((dt) => text(dt) === name);
+  const shownLabels = (): string[] => [...openDialog().querySelectorAll<HTMLElement>('dt')].filter(isShown).map((dt) => text(dt));
+  const copyControls = (): HTMLButtonElement[] => [...openDialog().querySelectorAll<HTMLButtonElement>('button')]
+    .filter((b) => text(b) === 'Copy name' || b.getAttribute('aria-label') === 'Copy name');
+
+  it('names the tool in a row of its own', () => {
+    openOn(rec('a'));
+
+    expect(field('Tool')).toBe('Claude Code');
+    expect(shownLabels()).toEqual(['State', 'Tool', 'Name', 'Location', 'Model', 'Tokens', 'Context']);
+
+    show(makeModel([rec('a'), rec('b')], { locale: 'tr', strings: getStrings('tr') }));
+
+    expect(field('Araç')).toBe('Claude Code');
+  });
+
+  it('leaves the peer-name row and the copy controls out for a tool without peer names', () => {
+    openOn(of('codex', 'x', { peerName: 'webshop-01' }));
+
+    expect(field('Tool')).toBe('Codex');
+    expect(isShown(label('Name'))).toBe(false);
+    expect(isShown(label('Name')?.nextElementSibling)).toBe(false);
+    expect(text(openDialog())).not.toContain('webshop-01');
+    expect(copyControls().filter(isShown)).toEqual([]);
+
+    // The same preview shown for a Claude Code session brings them back.
+    show(makeModel([of('codex', 'x', { peerName: 'webshop-01' }), rec('b', { peerName: 'webshop-02' })]));
+    leave(cardById('codex:x'), card('b'));
+    hover(card('b'), cardById('codex:x'));
+    vi.advanceTimersByTime(DELAY);
+
+    expect(isShown(label('Name'))).toBe(true);
+    expect(field('Name')).toBe('webshop-02');
+    expect(copyControls().filter(isShown)).toHaveLength(2);
+  });
+
+  it('keeps "unknown" for a Claude Code session without a peer name', () => {
+    openOn(rec('a'));
+
+    expect(isShown(label('Name'))).toBe(true);
+    expect(field('Name')).toBe('unknown');
+    expect(copyControls().filter(isShown)).toEqual([]);
+  });
+
+  it('hides the subagent column for a tool without subagents', () => {
+    openOn(of('codex', 'x', { tokens: { main: tokens(1000, 2000, 30_000, 4000), contextSize: 120_000 } }));
+    const table = openDialog().querySelector('table');
+
+    expect(field('Tokens')).toBe('37K');
+    expect(text(openDialog())).not.toContain('Subagents not counted yet');
+    expect([...(table?.querySelectorAll('thead th') ?? [])].filter(isShown).map((th) => text(th))).toEqual(['Main session']);
+    const rows = [...(table?.querySelectorAll('tbody tr') ?? [])];
+    expect(rows.map((tr) => [...tr.querySelectorAll('td')].filter(isShown).map((td) => text(td))))
+      .toEqual([['1K'], ['2K'], ['30K'], ['4K']]);
+  });
+
+  it('has no Tool row for an unknown tool', () => {
+    openOn(of('other', 'u'));
+
+    expect(isShown(label('Tool'))).toBe(false);
+    expect(isShown(label('Tool')?.nextElementSibling)).toBe(false);
+    expect(shownLabels()).toEqual(['State', 'Name', 'Location', 'Model', 'Tokens', 'Context']);
+    // An unknown tool keeps the peer-name row as it was.
+    expect(field('Name')).toBe('unknown');
+  });
+});
+
 describe('placePreview', () => {
-  const area = (width: number, height: number) => ({ left: 0, top: 0, right: width, bottom: height });
+  const area =(width: number, height: number) => ({ left: 0, top: 0, right: width, bottom: height });
   const rect = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
   const inside = (p: { left: number; top: number }, size: { width: number; height: number }, a: ReturnType<typeof area>): boolean =>
     p.left >= a.left && p.top >= a.top && p.left + size.width <= a.right && p.top + size.height <= a.bottom;

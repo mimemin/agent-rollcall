@@ -1,6 +1,7 @@
 /*
  * Sessions view. Every colour comes from the active theme (--vscode-* variables), so the view
- * restyles live with the theme, high-contrast ones included. Class selectors only.
+ * restyles live with the theme, high-contrast ones included; only the tool logos carry their own
+ * colour, set from TypeScript. Class selectors only.
  * Layout follows the panel through container queries on .app:
  *   wide            auto-filling grid of cards
  *   <= 520px wide   one column, the last two lines of the output
@@ -189,6 +190,28 @@ body {
   color: var(--vscode-descriptionForeground);
   font-size: var(--meta-size);
   white-space: nowrap;
+}
+
+/*
+ * The tool's logo before the age, on a card and on an idle row. Its colour is the `fill` attribute
+ * that toolLogo.ts sets on the path; a high-contrast theme draws it in the text colour instead.
+ */
+.tool-logo {
+  flex: none;
+  align-self: center;
+  width: 14px;
+  height: 14px;
+}
+
+body.vscode-high-contrast .tool-logo path,
+body.vscode-high-contrast-light .tool-logo path {
+  fill: currentColor;
+}
+
+@media (forced-colors: active) {
+  .tool-logo path {
+    fill: currentColor;
+  }
 }
 
 /* State markers: a different shape per state, so the state never rests on colour alone. */

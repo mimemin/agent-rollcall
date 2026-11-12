@@ -1,10 +1,11 @@
 // One session card: built once per record id, then updated in place so focus and hover survive.
 import { clampStart, clampText, formatAge, formatTokens, stripControl } from '../model/format';
 import type { BackgroundJob, JobStatus, SessionRecord, TokenTotals } from '../model/sessionRecord';
-import { cardModel } from '../tools/catalog';
+import { cardModel, toolInfo } from '../tools/catalog';
 import { fillCount, type StringKey, type Strings } from '../view/strings';
 import { el, onActivate, setAttr, showText, uniqueId } from './dom';
 import type { ViewModel, ViewRecord } from './protocol';
+import { toolLogo } from './toolLogo';
 
 /** Longest last output a card holds; the stylesheet clamps it further to a few lines. */
 export const MAX_CARD_TEXT = 600;
@@ -69,12 +70,25 @@ function leadText(record: SessionRecord): string | undefined {
 
 const sum = (t: TokenTotals): number => t.input + t.output + t.cacheRead + t.cacheWrite;
 
-/** One figure: main + subagents, or the main total and '+' while the subagents are not counted; none while loading. */
+/**
+ * One figure: main + subagents, or the main total and '+' while the subagents are not counted; none while
+ * loading. A tool without subagents has the main total, never partial.
+ */
 export function tokenFigure(record: SessionRecord, locale: string): { text: string; partial: boolean } | undefined {
   const tokens = record.tokens;
   if (tokens === undefined || record.loading === true) return undefined;
+  if (toolInfo(record.source)?.subagents === false) return { text: formatTokens(sum(tokens.main), locale), partial: false };
   if (tokens.subagents === undefined) return { text: `${formatTokens(sum(tokens.main), locale)}+`, partial: true };
   return { text: formatTokens(sum(tokens.main) + sum(tokens.subagents), locale), partial: false };
+}
+
+/** Puts the logo of `source`'s tool in front of `age` and returns it; draws nothing for a tool not in the catalog. */
+export function logoBefore(age: HTMLElement, source: string): SVGSVGElement | undefined {
+  const info = toolInfo(source);
+  if (info === undefined) return undefined;
+  const logo = toolLogo(info);
+  age.before(logo);
+  return logo;
 }
 
 /** Writes the age of `since` into `element` and marks it for the ticking timer; hides it when unknown. */
@@ -97,6 +111,8 @@ export interface CardHandlers {
 export class CardView {
   readonly element = el('div', 'card');
   private readonly label = el('span', 'chip-label');
+  /** The tool's logo, made on the first update of a known tool and kept. */
+  private logo?: SVGSVGElement;
   private readonly age = el('span', 'age');
   /** Shown on a closed card (removes it for good) and on an unanswered question (moves the session to the idle ones). */
   private readonly dismiss = el('button', 'dismiss');
@@ -173,6 +189,7 @@ export class CardView {
     if (card.dataset.state !== record.state) card.dataset.state = record.state;
 
     showText(this.label, label);
+    this.logo ??= logoBefore(this.age, record.source);
     setAge(this.age, record.stateSince, now, locale);
     showText(this.title, title);
     this.title.classList.toggle('unknown', line(record.title) === undefined);

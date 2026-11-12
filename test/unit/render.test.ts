@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ViewModel, ViewRecord, WebviewMessage } from '../../src/webview/protocol';
+import { tokenFigure } from '../../src/webview/card';
 import { MAX_CARD_TEXT, renderApp, tickAges, type UiStateStore } from '../../src/webview/render';
 import { getStrings } from '../../src/view/strings';
 
@@ -567,6 +568,85 @@ describe('renderApp updates in place', () => {
     card('a').click();
 
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the tool of a card', () => {
+  /** A session of `source`, keyed by that source as the host keys it. */
+  const of = (source: string, sessionId: string, over: Partial<ViewRecord> = {}): ViewRecord =>
+    rec(sessionId, { id: `${source}:${sessionId}`, source, ...over });
+  const cardOf = (id: string): HTMLElement => {
+    const found = cards().find((c) => c.dataset.id === id);
+    if (!found) throw new Error(`no card for ${id}`);
+    return found;
+  };
+
+  it('draws the tool\'s logo in its colour beside the age, named for assistive technology', () => {
+    renderApp(root, model([rec('a', { stateSince: NOW - 12_000 })]), post);
+    const logo = card('a').querySelector('.corner svg.tool-logo');
+
+    expect(logo?.getAttribute('aria-label')).toBe('Claude Code');
+    expect(logo?.getAttribute('role')).toBe('img');
+    expect(logo?.getAttribute('viewBox')).toBe('0 0 24 24');
+    expect(text(logo?.querySelector('title') ?? null)).toBe('Claude Code');
+    expect(logo?.querySelectorAll('path')).toHaveLength(1);
+    expect(logo?.querySelector('path')?.getAttribute('fill')).toBe('#D97757');
+    expect(logo?.nextElementSibling?.classList.contains('age')).toBe(true);
+  });
+
+  it('draws a Codex card with the Codex logo', () => {
+    renderApp(root, model([of('codex', 'x')]), post);
+    const logo = cardOf('codex:x').querySelector('.corner svg.tool-logo');
+
+    expect(logo?.getAttribute('aria-label')).toBe('Codex');
+    expect(text(logo?.querySelector('title') ?? null)).toBe('Codex');
+    expect(logo?.querySelector('path')?.getAttribute('fill')).toBe('#19C39C');
+  });
+
+  it('keeps the same logo element across updates', () => {
+    renderApp(root, model([rec('a')]), post);
+    const logo = card('a').querySelector('.tool-logo');
+
+    renderApp(root, model([rec('a', { state: 'yourTurn', title: 'webshop renamed' })]), post);
+
+    expect(logo).not.toBeNull();
+    expect(card('a').querySelectorAll('.tool-logo')).toHaveLength(1);
+    expect(card('a').querySelector('.tool-logo')).toBe(logo);
+  });
+
+  it('draws a card of an unknown tool without a logo', () => {
+    expect(() => renderApp(root, model([of('other', 'u', { stateSince: NOW - 12_000 })]), post)).not.toThrow();
+
+    expect(cardOf('other:u').querySelector('.tool-logo')).toBeNull();
+    expect(text(cardOf('other:u').querySelector('.age'))).toBe('12s');
+  });
+
+  it('shows the logo on an idle row', () => {
+    const ui: UiStateStore = { load: () => ({ idleOpen: true }), save: () => {} };
+    renderApp(root, model([rec('i1', { state: 'idle', stateSince: NOW - 60_000 }), of('codex', 'i2', { state: 'idle' })]), post, ui);
+    const rows = [...root.querySelectorAll<HTMLElement>('[data-idle-row]')];
+
+    expect(rows.map((row) => row.querySelector('.tool-logo')?.getAttribute('aria-label'))).toEqual(['Claude Code', 'Codex']);
+    expect(rows[0]?.querySelector('.tool-logo')?.nextElementSibling?.classList.contains('age')).toBe(true);
+  });
+
+  it('shows the whole token figure for a tool without subagents', () => {
+    const record = of('codex', 'x', { tokens: { main: tokens(2_000_000) } });
+    renderApp(root, model([record]), post);
+    const figure = cardOf('codex:x').querySelector<HTMLElement>('[data-field="tokens"]');
+
+    expect(text(figure)).toBe('2M');
+    expect(figure?.hasAttribute('title')).toBe(false);
+    expect(figure?.hasAttribute('aria-label')).toBe(false);
+    expect(tokenFigure(record, 'en')).toEqual({ text: '2M', partial: false });
+  });
+
+  it('still marks a Claude Code figure as partial until its subagents are counted', () => {
+    const uncounted = rec('a', { tokens: { main: tokens(2_000_000) } });
+    const counted = rec('a', { tokens: { main: tokens(2_000_000), subagents: tokens(500_000) } });
+
+    expect(tokenFigure(uncounted, 'en')).toEqual({ text: '2M+', partial: true });
+    expect(tokenFigure(counted, 'en')).toEqual({ text: '2.5M', partial: false });
   });
 });
 

@@ -1,8 +1,8 @@
 // The idle strip: one counted line pinned to the bottom edge of the view, like a footer. It expands
-// upward to plain rows (title, age): the stylesheet draws the list above the line, while the line
-// stays first in the document so the keyboard reaches it before the rows it opens.
+// upward to plain rows (title, tool logo, age): the stylesheet draws the list above the line, while
+// the line stays first in the document so the keyboard reaches it before the rows it opens.
 import { fillCount } from '../view/strings';
-import { setAge, titleText } from './card';
+import { logoBefore, setAge, titleText } from './card';
 import { el, onActivate, showText, uniqueId } from './dom';
 import { syncList } from './keyed';
 import type { ViewModel, ViewRecord } from './protocol';
@@ -27,6 +27,8 @@ class IdleRow {
   readonly element = el('div', 'idle-row');
   private readonly title = el('span', 'idle-title');
   private readonly age = el('span', 'age');
+  /** The tool's logo before the age, made on the first update of a known tool and kept. */
+  private logo?: SVGSVGElement;
 
   constructor(readonly id: string, open: (id: string) => void) {
     this.element.dataset.idleRow = '';
@@ -42,6 +44,7 @@ class IdleRow {
   update(record: ViewRecord, model: ViewModel): void {
     const title = titleText(record, model.strings);
     showText(this.title, title);
+    this.logo ??= logoBefore(this.age, record.source);
     setAge(this.age, record.stateSince, model.now, model.locale);
   }
 }

@@ -5,6 +5,7 @@
 import { clampText, formatTokens } from '../model/format';
 import { isCard } from '../model/order';
 import type { JobStatus, Progress, SessionRecord, TokenTotals } from '../model/sessionRecord';
+import { toolInfo } from '../tools/catalog';
 import type { StringKey, Strings } from '../view/strings';
 import { chipLabel, JOB_KEYS, jobsOf, line, setAge, titleText, tokenFigure } from './card';
 import { CopyLabel, el, setAttr, showText, uniqueId } from './dom';
@@ -77,6 +78,8 @@ class PreviewView {
   private readonly stateLabel = el('span', 'preview-state');
   private readonly stateSep = el('span');
   private readonly stateAge = el('span', 'age');
+  private readonly tool = el('dd');
+  private readonly name = el('dd');
   private readonly peer = el('span', 'preview-peer');
   private readonly peerCopy = el('button', 'copy');
   private readonly peerCopyLabel = new CopyLabel(this.peerCopy);
@@ -123,18 +126,17 @@ class PreviewView {
 
     const state = el('dd');
     state.append(this.stateLabel, this.stateSep, this.stateAge);
-    const name = el('dd');
     this.peerCopy.type = 'button';
     this.peerCopy.textContent = '⧉';
     this.peerCopy.addEventListener('click', () => {
       handlers.copyName(this.id);
       this.peerCopyLabel.acknowledge();
     });
-    name.append(this.peer, this.peerCopy);
+    this.name.append(this.peer, this.peerCopy);
     this.cwd.dataset.field = 'cwd';
     this.location.append(this.branch, this.locationSep, this.cwd);
     const rows: [StringKey, HTMLElement][] = [
-      ['field.state', state], ['field.name', name], ['field.location', this.location],
+      ['field.state', state], ['field.tool', this.tool], ['field.name', this.name], ['field.location', this.location],
       ['field.model', this.model], ['field.tokens', this.tokens], ['field.context', this.context],
     ];
     for (const [key, value] of rows) this.labels.set(key, fieldRow(this.fields, value));
@@ -193,7 +195,15 @@ class PreviewView {
     setAge(this.stateAge, record.stateSince, now, locale);
     showText(this.stateSep, this.stateAge.hidden ? undefined : ' · ');
 
-    const peer = line(record.peerName);
+    // The tool row is left out for a tool not in the catalog; such a record keeps the peer-name row.
+    const info = toolInfo(record.source);
+    showText(this.tool, info?.name);
+    this.showRow('field.tool', this.tool, info !== undefined);
+
+    // A tool without peer names has no name row and no copy control.
+    const peerNames = info?.peerNames !== false;
+    this.showRow('field.name', this.name, peerNames);
+    const peer = peerNames ? line(record.peerName) : undefined;
     showText(this.peer, peer ?? unknown);
     this.peer.classList.toggle('unknown', peer === undefined);
     this.peerCopy.hidden = peer === undefined;
@@ -209,7 +219,7 @@ class PreviewView {
     const modelEffort = [line(record.model), line(record.effort)].filter((part) => part !== undefined).join(' · ');
     this.setValue(this.model, modelEffort || undefined, unknown);
 
-    this.updateTokens(record, strings, locale);
+    this.updateTokens(record, strings, locale, info?.subagents !== false);
     this.updateTasks(record.progress, strings);
     this.updateJobs(record, model);
 
@@ -227,13 +237,21 @@ class PreviewView {
     showText(this.seenButton, strings['action.markSeen']);
   }
 
+  /** Shows or hides a whole row of the key/value block, its label included. */
+  private showRow(key: StringKey, value: HTMLElement, shown: boolean): void {
+    const label = this.labels.get(key);
+    if (label !== undefined) label.hidden = !shown;
+    value.hidden = !shown;
+  }
+
   private setValue(element: HTMLElement, text: string | undefined, unknown: string): void {
     showText(element, text ?? unknown);
     element.hidden = false;
     element.classList.toggle('unknown', text === undefined);
   }
 
-  private updateTokens(record: SessionRecord, strings: Strings, locale: string): void {
+  /** `subagentColumn` is false for a tool without subagents: the table then has no subagent column. */
+  private updateTokens(record: SessionRecord, strings: Strings, locale: string, subagentColumn: boolean): void {
     const unknown = strings['field.unknown'];
     const tokens = record.loading === true ? undefined : record.tokens;
     const figure = tokenFigure(record, locale);
@@ -244,13 +262,17 @@ class PreviewView {
     this.tokenTable.hidden = tokens === undefined;
     if (tokens === undefined) return;
     showText(this.mainHead, strings['field.main']);
-    showText(this.subHead, strings['field.subagents']);
+    showText(this.subHead, subagentColumn ? strings['field.subagents'] : undefined);
     const subagents = tokens.subagents;
     for (const [part, key] of TOKEN_ROWS) {
       const cells = this.tokenCells.get(part);
       if (cells === undefined) continue;
       showText(cells.label, strings[key]);
       showText(cells.main, formatTokens(tokens.main[part], locale));
+      if (!subagentColumn) {
+        showText(cells.sub, undefined);
+        continue;
+      }
       // The subagent lines stay unknown until every subagent transcript has been counted.
       showText(cells.sub, subagents === undefined ? unknown : formatTokens(subagents[part], locale));
       cells.sub.classList.toggle('unknown', subagents === undefined);
