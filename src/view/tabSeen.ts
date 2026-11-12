@@ -10,7 +10,7 @@ export const SESSION_TAB_VIEW_TYPE = 'claudeVSCodePanel';
 /** The workbench may report an extension webview's type with this internal prefix. */
 const WEBVIEW_PREFIX = 'mainThreadWebview-';
 
-const isSessionTab = (viewType: string | undefined): boolean =>
+export const isSessionTab = (viewType: string | undefined): boolean =>
   viewType === SESSION_TAB_VIEW_TYPE || viewType === `${WEBVIEW_PREFIX}${SESSION_TAB_VIEW_TYPE}`;
 
 /**

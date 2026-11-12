@@ -120,8 +120,28 @@ function noticeTitle(record: Pick<SessionRecord, 'title' | 'sessionId'>): string
   return clampStart(clean === '' ? record.sessionId.slice(0, 8) : clean, MAX_NOTICE_TITLE);
 }
 
+/**
+ * Where the official extension opens a session it does not show yet, and how that is settled with
+ * the user. Its `claudeCode.preferredLocation` setting follows the last place the user opened Claude
+ * Code in, so it can say "editor tab" in a window whose sessions all live in the side bar.
+ */
+export interface LocationEffects {
+  /** The official extension's `claudeCode.preferredLocation`. */
+  preferred(): 'sidebar' | 'panel';
+  /** Whether this window has a Claude Code session tab in its editor area. */
+  hasSessionTab(): boolean;
+  /** Whether the user answered "tab" before. */
+  tabChosen(): boolean;
+  /** Asks where to open; resolves the choice, or undefined when the question was closed. */
+  ask(message: string, sidebar: string, tab: string): Thenable<'sidebar' | 'tab' | undefined>;
+  /** Sets the official extension's preferred location to the side bar. Only ever called on the user's choice. */
+  preferSidebar(): Thenable<void>;
+  rememberTab(): void;
+}
+
 /** What `openRecord` does to the world, passed in so the composition is testable. */
 export interface OpenRecordEffects {
+  location: LocationEffects;
   markSeen(id: string): void;
   check(record: SessionRecord): OpenCheck;
   exec(command: string, ...args: unknown[]): Thenable<unknown>;
@@ -132,6 +152,24 @@ export interface OpenRecordEffects {
   inform(message: string): void;
   /** That the jump was tried and failed. */
   warn(message: string): void;
+}
+
+/**
+ * Before a closed session opens: when it would get an editor tab in a window that has no session tab,
+ * the user is asked once where it should open. False when the question was closed: nothing opens.
+ * A question that cannot be asked never blocks the jump.
+ */
+async function settleLocation(fx: OpenRecordEffects): Promise<boolean> {
+  const where = fx.location;
+  try {
+    if (where.preferred() === 'sidebar' || where.hasSessionTab() || where.tabChosen()) return true;
+    const choice = await where.ask(fx.strings['open.askLocation'], fx.strings['open.inSidebar'], fx.strings['open.inTab']);
+    if (choice === 'sidebar') await where.preferSidebar();
+    else if (choice === 'tab') where.rememberTab();
+    return choice !== undefined;
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -146,6 +184,8 @@ export async function openRecord(record: SessionRecord, fx: OpenRecordEffects): 
     fx.inform(fx.strings[`open.${check.reason}`]);
     return;
   }
+  // A session that runs is shown where it is. A closed one opens by the preferred location.
+  if (record.state === 'closed' && !(await settleLocation(fx))) return;
   if (!(await openSession(record.sessionId, fx.exec, fx.openUri, fx.scheme))) {
     fx.warn(fill(fx.strings['open.failed'], noticeTitle(record)));
   }

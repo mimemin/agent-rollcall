@@ -132,6 +132,14 @@ function effects(overrides: Partial<OpenRecordEffects> = {}): OpenRecordEffects 
     exec: vi.fn(() => { calls.push('exec'); return Promise.resolve(undefined); }),
     openUri: vi.fn(() => { calls.push('openUri'); return Promise.resolve(true); }),
     scheme: 'vscode',
+    location: {
+      preferred: vi.fn(() => 'panel' as const),
+      hasSessionTab: vi.fn(() => false),
+      tabChosen: vi.fn(() => false),
+      ask: vi.fn(() => { calls.push('ask'); return Promise.resolve(undefined); }),
+      preferSidebar: vi.fn(() => { calls.push('preferSidebar'); return Promise.resolve(); }),
+      rememberTab: vi.fn(() => { calls.push('rememberTab'); }),
+    },
     strings: getStrings('en'),
     inform: vi.fn((message: string) => { calls.push(`inform:${message}`); }),
     warn: vi.fn((message: string) => { calls.push(`warn:${message}`); }),
@@ -254,5 +262,71 @@ describe('a closed session', () => {
     expect(checkCanOpen({ ...closed, entrypoint: 'cli' }, [], true, 'win32')).toEqual({ canOpen: false, reason: 'notVsCodeSession' });
     expect(checkCanOpen({ state: 'idle' as const, entrypoint: 'claude-vscode' }, [], true, 'win32'))
       .toEqual({ canOpen: false, reason: 'otherWindow' });
+  });
+});
+
+describe('where a closed session opens', () => {
+  const closed = (): SessionRecord => record({ state: 'closed' });
+  const withLocation = (location: Partial<OpenRecordEffects['location']>): ReturnType<typeof effects> => {
+    const fx = effects();
+    Object.assign(fx.location, location);
+    return fx;
+  };
+
+  it('asks when Claude Code would open it in an editor tab and the window has none, and opens nothing when the question is closed', async () => {
+    const fx = effects();
+
+    await openRecord(closed(), fx);
+
+    expect(fx.location.ask).toHaveBeenCalledWith(getStrings('en')['open.askLocation'], 'Open in Side Bar', 'Open in a Tab');
+    expect(fx.calls).toEqual([`markSeen:claude-code:${SESSION}`, 'ask']);
+    expect(fx.warn).not.toHaveBeenCalled();
+  });
+
+  it('sets the side bar as the preferred location first when the user picks it', async () => {
+    const fx = withLocation({ ask: vi.fn(() => Promise.resolve('sidebar' as const)) });
+
+    await openRecord(closed(), fx);
+
+    expect(fx.calls).toEqual([`markSeen:claude-code:${SESSION}`, 'preferSidebar', 'exec']);
+  });
+
+  it('opens in a tab and does not ask again when the user picks the tab', async () => {
+    const fx = withLocation({ ask: vi.fn(() => Promise.resolve('tab' as const)) });
+
+    await openRecord(closed(), fx);
+
+    expect(fx.calls).toEqual([`markSeen:claude-code:${SESSION}`, 'rememberTab', 'exec']);
+    expect(fx.location.preferSidebar).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the side bar is the preferred location already', { preferred: () => 'sidebar' as const }],
+    ['the window has a session tab', { hasSessionTab: () => true }],
+    ['the user chose tabs before', { tabChosen: () => true }],
+  ])('does not ask when %s', async (_name, location) => {
+    const fx = withLocation(location);
+
+    await openRecord(closed(), fx);
+
+    expect(fx.location.ask).not.toHaveBeenCalled();
+    expect(fx.calls).toEqual([`markSeen:claude-code:${SESSION}`, 'exec']);
+  });
+
+  it('never asks for a session that runs: the official extension shows it where it is', async () => {
+    const fx = effects();
+
+    await openRecord(record({ state: 'yourTurn' }), fx);
+
+    expect(fx.location.ask).not.toHaveBeenCalled();
+    expect(fx.calls).toEqual([`markSeen:claude-code:${SESSION}`, 'exec']);
+  });
+
+  it('opens anyway when the question cannot be asked', async () => {
+    const fx = withLocation({ ask: vi.fn(() => Promise.reject(new Error('no window'))) });
+
+    await openRecord(closed(), fx);
+
+    expect(fx.calls).toEqual([`markSeen:claude-code:${SESSION}`, 'exec']);
   });
 });

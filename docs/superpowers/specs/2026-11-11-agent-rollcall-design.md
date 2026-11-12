@@ -210,6 +210,15 @@ show yet in an editor tab and rewrites the user's preferred location to
 preferred location (§5.9), so such a session opens in the side bar when that
 is where the user keeps Claude Code.
 
+The official setting follows the last place Claude Code was opened in, so it
+can say "panel" in a window whose sessions all live in the side bar. When a
+closed card is clicked while the setting says "panel" and the window has no
+session tab, the extension asks where to open it: *Open in Side Bar* sets the
+official setting to the side bar and opens it there, *Open in a Tab* opens a
+tab and is remembered, and closing the question opens nothing. This is the
+only place the extension writes a setting of another extension, and only on
+the user's click. (Owner request, 2026-11-12.)
+
 ### 5.5 Last output
 
 The last assistant **text** block of the main transcript (not thinking, not tool

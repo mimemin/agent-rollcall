@@ -13,13 +13,17 @@ import { checkCanOpen, OFFICIAL_EXTENSION_ID, openableRecords, openRecord } from
 import { SessionsViewProvider } from './view/sessionsViewProvider';
 import { buildStatus, OPEN_PANEL_COMMAND, toTooltip } from './view/statusBar';
 import { getStrings } from './view/strings';
-import { createTabSeenWatcher } from './view/tabSeen';
+import { createTabSeenWatcher, isSessionTab } from './view/tabSeen';
 import { buildViewModel } from './view/viewModel';
 import { VIEW_MODES, type ViewMode, type WebviewMessage } from './webview/protocol';
 
 const SECTION = 'agentRollcall';
 /** The workspace storage key of the sessions this window had open (ids and times only). */
 const CLOSED_KEY = 'closedSessions';
+/** Set once the user answered that closed sessions should open in editor tabs: the question is not asked again. */
+const TAB_CHOSEN_KEY = 'openClosedInTab';
+/** The official extension's settings section; only `preferredLocation` is read, and written on the user's choice. */
+const OFFICIAL_SECTION = 'claudeCode';
 
 const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration(SECTION);
 
@@ -189,6 +193,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       openUri: (uri) => vscode.env.openExternal(vscode.Uri.parse(uri, true)),
       scheme: vscode.env.uriScheme,
       strings: getStrings(vscode.env.language),
+      location: {
+        preferred: () => (vscode.workspace.getConfiguration(OFFICIAL_SECTION).get('preferredLocation') === 'sidebar' ? 'sidebar' : 'panel'),
+        hasSessionTab: () => vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) => isSessionTab(describeTab(tab).viewType))),
+        tabChosen: () => context.globalState.get(TAB_CHOSEN_KEY) === true,
+        ask: (message, sidebar, tab) => vscode.window.showInformationMessage(message, sidebar, tab)
+          .then((picked) => (picked === sidebar ? 'sidebar' : picked === tab ? 'tab' : undefined)),
+        preferSidebar: () => vscode.workspace.getConfiguration(OFFICIAL_SECTION)
+          .update('preferredLocation', 'sidebar', vscode.ConfigurationTarget.Global),
+        rememberTab: () => void context.globalState.update(TAB_CHOSEN_KEY, true),
+      },
       inform: (message) => void vscode.window.showInformationMessage(message),
       // The message names the session; nothing of it goes into a log.
       warn: (message) => void vscode.window.showWarningMessage(message),

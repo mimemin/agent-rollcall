@@ -48,6 +48,9 @@ The five states:
 extension brings the session tabs back, but starts a session again only when you first show its tab. Until then
 the sessions that were open in this window keep their cards, drawn as outlines with the state **Closed** and the
 time since they last ran. Click one to open the session; it turns back into a normal card once the session runs.
+It opens where you keep Claude Code, by the official setting **Claude Code: Preferred Location**. If that setting
+says editor tab while the window has no session tab, the extension asks first whether to open it in the side bar;
+choosing the side bar changes that setting, and nothing else ever does.
 A closed card goes away when its session starts again, when you remove it with the **×** in its corner, or after
 seven days. Closed cards are not counted in the status bar or in the tab's badge.
 
