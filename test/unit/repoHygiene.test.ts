@@ -186,12 +186,13 @@ describe('repository hygiene', () => {
     expect(broken).toEqual([]);
   });
 
-  it('gives the manifest a 128 × 128 PNG icon and packages the changelog', () => {
+  it('gives the manifest a 256 × 256 PNG icon and packages the changelog', () => {
     const pkg = JSON.parse(read('package.json')) as { icon?: string };
     const png = readFileSync(at(pkg.icon ?? 'missing'));
 
     expect(png.subarray(1, 4).toString('latin1')).toBe('PNG');
-    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([128, 128]);
+    // The store asks for at least 128 px; twice that stays sharp on dense screens.
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([256, 256]);
     expect(read('.vscodeignore').split(/\r?\n/)).toContain('!CHANGELOG.md');
   });
 });

@@ -1,58 +1,71 @@
 #!/usr/bin/env node
-// Draws media/icon.png, the 128 × 128 extension icon, from the same four-card glyph as
-// media/icon.svg (the panel icon): light outlines on a dark rounded square, the filled card in
-// orange. Plain Node, no dependencies: the shapes are measured with signed distances, each pixel
-// is sampled 8 × 8 times for smooth edges, and the PNG is written by hand.
+// Draws media/icon.png, the extension icon: a roll-call list on a blue-to-indigo rounded square.
+// Each row is a session; the marks are the panel's own state shapes (diamond: waiting for you,
+// dot: your turn, ring: working). media/icon.svg is the same glyph in one colour, for the panel.
+// Plain Node, no dependencies: the shapes are measured with signed distances, each pixel is
+// sampled 4 × 4 times for smooth edges, and the PNG is written by hand.
 //
 //   node scripts/make-icon.mjs
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 
-const SIZE = 128;
-const SAMPLES = 8;
-const BACKGROUND = [0x1e, 0x2a, 0x3a];
-const OUTLINE = [0xe6, 0xed, 0xf3];
-const FILLED = [0xf0, 0xa0, 0x4b];
-const CORNER = 22;
+/** The drawing is laid out on a 128-unit square and written at twice that, for dense screens. */
+const UNITS = 128;
+const SIZE = 256;
+const SAMPLES = 4;
+const CORNER = 28;
 
-// The glyph of media/icon.svg, in its 16 × 16 units: x, y, width, height, corner radius; stroke width 1.
-const CARDS = [
-  { x: 1.5, y: 2.5, w: 5.5, h: 4.5, filled: false },
-  { x: 9, y: 2.5, w: 5.5, h: 4.5, filled: false },
-  { x: 1.5, y: 9, w: 5.5, h: 4.5, filled: false },
-  { x: 9, y: 9, w: 5.5, h: 4.5, filled: true },
-];
-const RADIUS = 1;
-const STROKE = 1;
-/** Glyph units to pixels, and the glyph's centre (8, 8) moved to the icon's centre. */
-const SCALE = 6.5;
-const toPx = (v) => SIZE / 2 + (v - 8) * SCALE;
+const GROUND_FROM = [0x14, 0x47, 0xe6]; // top left
+const GROUND_TO = [0x37, 0x2a, 0xac]; // bottom right
+const WHITE = [0xff, 0xff, 0xff];
+const ORANGE = [0xff, 0xb4, 0x54];
+const GREEN = [0xa5, 0xec, 0xaa];
+/** How strongly the bars of the second and third rows cover the ground. */
+const QUIET = 0.6;
 
 /** Signed distance from (px, py) to a rounded rectangle: negative inside. */
-function roundedBox(px, py, x0, y0, x1, y1, r) {
-  const qx = Math.abs(px - (x0 + x1) / 2) - ((x1 - x0) / 2 - r);
-  const qy = Math.abs(py - (y0 + y1) / 2) - ((y1 - y0) / 2 - r);
+function roundedBox(px, py, x, y, w, h, r) {
+  const qx = Math.abs(px - (x + w / 2)) - (w / 2 - r);
+  const qy = Math.abs(py - (y + h / 2)) - (h / 2 - r);
   return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
 }
 
-/** The colour at one sample point, or undefined where the icon is transparent. */
-function colourAt(px, py) {
-  if (roundedBox(px, py, 0, 0, SIZE, SIZE, CORNER) > 0) return undefined;
-  const half = (STROKE * SCALE) / 2;
-  for (const c of CARDS) {
-    const d = roundedBox(px, py, toPx(c.x), toPx(c.y), toPx(c.x + c.w), toPx(c.y + c.h), RADIUS * SCALE);
-    if (c.filled ? d <= half : Math.abs(d) <= half) return c.filled ? FILLED : OUTLINE;
-  }
-  return BACKGROUND;
+const circle = (px, py, cx, cy, r) => Math.hypot(px - cx, py - cy) - r;
+/** A square standing on its corner: `half` from its centre to the middle of a side, corners rounded by `round`. */
+function diamond(px, py, cx, cy, half, round) {
+  const u = (px - cx + (py - cy)) / Math.SQRT2;
+  const v = (px - cx - (py - cy)) / Math.SQRT2;
+  return roundedBox(u, v, -half, -half, 2 * half, 2 * half, round);
+}
+
+/** The marks and bars, front to back: where `inside` holds, `colour` covers the ground by `cover`. */
+const SHAPES = [
+  { colour: ORANGE, cover: 1, inside: (x, y) => diamond(x, y, 36, 36, 11, 2.5) <= 0 },
+  { colour: WHITE, cover: 1, inside: (x, y) => circle(x, y, 36, 64, 11) <= 0 },
+  { colour: GREEN, cover: 1, inside: (x, y) => Math.abs(circle(x, y, 36, 92, 8.5)) <= 3 },
+  { colour: WHITE, cover: 1, inside: (x, y) => roundedBox(x, y, 62, 31, 46, 10, 5) <= 0 },
+  { colour: WHITE, cover: QUIET, inside: (x, y) => roundedBox(x, y, 62, 59, 32, 10, 5) <= 0 },
+  { colour: WHITE, cover: QUIET, inside: (x, y) => roundedBox(x, y, 62, 87, 40, 10, 5) <= 0 },
+];
+
+const mix = (from, to, t) => from.map((v, i) => v + (to[i] - v) * t);
+
+/** The colour at one point of the 128-unit drawing, or undefined where the icon is transparent. */
+function colourAt(x, y) {
+  if (roundedBox(x, y, 0, 0, UNITS, UNITS, CORNER) > 0) return undefined;
+  const ground = mix(GROUND_FROM, GROUND_TO, (x + y) / (2 * UNITS));
+  const shape = SHAPES.find((s) => s.inside(x, y));
+  return shape === undefined ? ground : mix(ground, shape.colour, shape.cover);
 }
 
 const pixels = Buffer.alloc(SIZE * (SIZE * 4 + 1)); // each row starts with filter byte 0
+const step = UNITS / SIZE / SAMPLES;
 for (let y = 0; y < SIZE; y++) {
   for (let x = 0; x < SIZE; x++) {
     let r = 0, g = 0, b = 0, a = 0;
     for (let sy = 0; sy < SAMPLES; sy++) {
       for (let sx = 0; sx < SAMPLES; sx++) {
-        const colour = colourAt(x + (sx + 0.5) / SAMPLES, y + (sy + 0.5) / SAMPLES);
+        const colour = colourAt((x * SAMPLES + sx + 0.5) * step, (y * SAMPLES + sy + 0.5) * step);
         if (colour === undefined) continue;
         r += colour[0];
         g += colour[1];
@@ -101,4 +114,4 @@ const png = Buffer.concat([
   chunk('IEND', Buffer.alloc(0)),
 ]);
 writeFileSync(new URL('../media/icon.png', import.meta.url), png);
-process.stdout.write(`media/icon.png: ${SIZE} × ${SIZE}, ${png.length} bytes\n`);
+console.log(`media/icon.png: ${SIZE} × ${SIZE}, ${png.length} bytes`);

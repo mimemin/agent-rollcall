@@ -98,7 +98,8 @@ them all.
 
 ## Other files
 
-- `media/icon.png` is drawn by `node scripts/make-icon.mjs` from the same glyph as `media/icon.svg`.
+- `media/icon.png` (the extension icon) is drawn by `node scripts/make-icon.mjs`. `media/icon.svg` is the same
+  roll-call glyph in one colour, for the panel; change the two together.
 - `docs/design/mockups/` holds the early layout references; see the README there.
 
 ## Releasing
