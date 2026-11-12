@@ -23,7 +23,7 @@ const PARAGRAPH_BREAK = '\n\n';
 export interface StatusLine { state: string; title: string; excerpt: string }
 
 export interface StatusModel {
-  /** The view title, followed by the count when it is above 0. */
+  /** The view title, followed by a colon and the count when it is above 0 ("Sessions: 2"). */
   text: string;
   /** Sessions that need the user. */
   count: number;
@@ -69,7 +69,7 @@ export function buildStatus(records: SessionRecord[], strings: Strings, order: s
   const waiting = needing.filter((r) => r.state === 'waitingForYou');
   const grouped = [...waiting, ...needing.filter((r) => r.state !== 'waitingForYou')];
   return {
-    text: count > 0 ? `${strings['view.title']} ${count}` : strings['view.title'],
+    text: count > 0 ? `${strings['view.title']}: ${count}` : strings['view.title'],
     count,
     lines: grouped.slice(0, MAX_LINES).map((r) => ({
       state: strings[`state.${r.state}`],

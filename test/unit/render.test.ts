@@ -103,6 +103,18 @@ describe('renderApp', () => {
     expect(root.querySelector<HTMLElement>('.idle-list')?.hidden).toBe(false);
   });
 
+  it('names the list the idle line opens, and keeps the line first in tab order', () => {
+    const ui: UiStateStore = { load: () => ({ idleOpen: true }), save: () => {} };
+    renderApp(root, model([rec('i1', { state: 'idle' })]), post, ui);
+    const toggle = root.querySelector<HTMLButtonElement>('.idle-toggle');
+    const list = root.querySelector<HTMLElement>('.idle-list');
+
+    expect(list?.id).toBeTruthy();
+    expect(toggle?.getAttribute('aria-controls')).toBe(list?.id);
+    // The list is drawn above the line (the strip grows upward), but the line comes first in the document.
+    expect(toggle?.nextElementSibling).toBe(list);
+  });
+
   it('shows no idle line without idle sessions', () => {
     renderApp(root, model([rec('a')]), post);
 

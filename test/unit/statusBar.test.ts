@@ -40,7 +40,7 @@ describe('buildStatus', () => {
 
     const model = buildStatus(records, strings);
 
-    expect(model.text).toBe('Sessions 3');
+    expect(model.text).toBe('Sessions: 3');
     expect(model.count).toBe(3);
     expect(model.lines).toEqual([
       { state: 'Waiting for you', title: 'webshop c', excerpt: 'input needed · Bash: npm run test' },
@@ -78,7 +78,7 @@ describe('buildStatus', () => {
     const model = buildStatus(records, strings);
 
     expect(model.count).toBe(13);
-    expect(model.text).toBe('Sessions 13');
+    expect(model.text).toBe('Sessions: 13');
     expect(model.lines).toHaveLength(10);
     expect(model.lines[9]?.title).toBe('webshop s09');
   });
@@ -144,7 +144,7 @@ describe('buildStatus', () => {
     expect(buildStatus(many, strings).aria).toBe('3 sessions need you');
     expect(buildStatus(many, getStrings('tr')).aria).toBe('3 oturum sizi bekliyor');
     expect(buildStatus([], getStrings('tr')).text).toBe('Oturumlar');
-    expect(buildStatus(many, getStrings('tr')).text).toBe('Oturumlar 3');
+    expect(buildStatus(many, getStrings('tr')).text).toBe('Oturumlar: 3');
   });
 
   it('says only the view title until the sessions have been read once', () => {

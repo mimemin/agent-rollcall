@@ -42,7 +42,7 @@ The five states:
 | **Waiting on subagents** | The session produces nothing itself while subagents it started are still running; the chip shows how many. When it waits on other background work instead, such as a long shell command, the card says **Waiting on background work**. |
 | **Waiting for you** | A permission or question dialog is open in the session. The card shows what it is waiting for and, when known, the tool call. |
 | **Your turn** | The turn is finished and you have not looked at it since. If the last message ends with a question, the chip adds "question". |
-| **Idle** | The turn is finished and you have seen it. Idle sessions leave the grid and collapse into one "N idle sessions" line at the bottom, which expands to a plain list. |
+| **Idle** | The turn is finished and you have seen it. Idle sessions leave the grid and collapse into one "N idle sessions" line pinned to the bottom edge of the panel, like a footer; it expands upward to a plain list. |
 
 "Finished" and "asking whether to continue" look the same in Claude Code's files, so the card shows the end of the
 last message and leaves the judgement to you. The "question" mark is a heuristic: the message ends with `?`.
@@ -64,7 +64,7 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
 - **Open the view.** The **Sessions** view lives in the bottom panel, beside Terminal and Problems. Run
   **Agent Rollcall: Show Sessions** from the Command Palette, or click the status bar item. The view never opens or
   focuses itself. You can drag it elsewhere; it adapts to its size.
-- **Status bar.** The item reads **Sessions N**, where N counts the sessions that are *Waiting for you* or have
+- **Status bar.** The item reads **Sessions: N**, where N counts the sessions that are *Waiting for you* or have
   *Your turn*. It takes the warning colour while a session is *Waiting for you*. Its hover lists those sessions,
   with a link that opens the panel, and it works while the panel is closed. The view's tab shows the same count as
   a badge.

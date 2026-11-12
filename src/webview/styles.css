@@ -28,16 +28,21 @@ body {
   box-sizing: border-box;
   height: 100%;
   overflow: auto;
+  /* A card that takes the focus scrolls clear of the idle line pinned to the bottom edge. */
+  scroll-padding-bottom: 2.5em;
 }
 
 .view {
   --meta-size: calc(var(--vscode-font-size) - 1px);
   --state-colour: var(--vscode-descriptionForeground);
+  --view-pad-block: 8px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 12px;
+  /* At least as tall as the panel, so the idle strip can rest on its bottom edge. */
+  min-height: 100%;
+  padding: var(--view-pad-block) 12px;
 }
 
 .view *,
@@ -377,16 +382,28 @@ body {
   content: " — ";
 }
 
-/* ---- Idle strip ---------------------------------------------------------------------------- */
+/* ---- Idle strip: a footer pinned to the bottom edge; its list opens upward -------------------- */
 
 .idle {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  /* The line is first in the document and drawn last: the list grows above it. */
+  display: flex;
+  flex-direction: column-reverse;
+  /* Pushed to the bottom of a view taller than its cards, and onto the view's own bottom padding. */
+  margin-top: auto;
+  margin-bottom: calc(-1 * var(--view-pad-block));
+  padding: 4px 0;
   border-top: 1px solid var(--vscode-panel-border);
-  padding-top: 4px;
+  /* Opaque: cards scroll under it. */
+  background: var(--vscode-panel-background);
   font-size: var(--meta-size);
   color: var(--vscode-descriptionForeground);
 }
 
 .idle-toggle {
+  align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -408,14 +425,18 @@ body {
   display: inline-block;
 }
 
+/* Open, the twisty points up, at the list. */
 .idle-toggle[aria-expanded="true"] .twisty {
-  transform: rotate(90deg);
+  transform: rotate(-90deg);
 }
 
+/* Never more than half the panel: a long list scrolls by itself and the cards stay in view. */
 .idle-list {
   display: grid;
   gap: 1px;
-  padding: 2px 0 0 18px;
+  max-height: 50cqh;
+  overflow-y: auto;
+  padding: 0 0 2px 18px;
 }
 
 .idle-row {

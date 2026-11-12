@@ -15,8 +15,8 @@ The first version, planned as 0.1.0. It stays here until it has been accepted in
   card: state and how long it has lasted, title, what the session is doing or waiting for, the end of its last
   message, peer name with a copy button, branch, model and effort, and tokens processed.
 - Five states: *Working*, *Waiting on subagents* (or *Waiting on background work*), *Waiting for you*, *Your turn*
-  (marked "question" when the last message ends with one) and *Idle*. Idle sessions collapse into one line at the
-  bottom.
+  (marked "question" when the last message ends with one) and *Idle*. Idle sessions collapse into one line pinned
+  to the bottom edge of the panel, which expands upward.
 - Exact progress (`4/9`, a bar and the current item) for sessions that use Claude Code's task tools; nothing is shown
   otherwise.
 - A preview on hover, or on Space, with a token breakdown, the task list, a longer part of the last message and the
@@ -27,7 +27,7 @@ The first version, planned as 0.1.0. It stays here until it has been accepted in
   you click it, use *Mark as seen* or switch to its tab.
 - Cards never move by themselves. Drag a card, or use Alt and an arrow key, to reorder; the order and the seen marks
   are shared by all VS Code windows and survive restarts.
-- A status bar item, **Sessions N**, counting the sessions that need you, with a hover that lists them. The view's tab
+- A status bar item, **Sessions: N**, counting the sessions that need you, with a hover that lists them. The view's tab
   shows the same count.
 - View modes *Auto*, *Cards* and *Rows*, and a layout that adapts to wide, narrow and short panels.
 - Colours, fonts and borders taken from the active VS Code theme; the panel carries no palette of its own.

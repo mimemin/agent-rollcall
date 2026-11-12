@@ -158,8 +158,10 @@ Details:
 
 Which sessions get a card — Owner decision, to be tuned in use: Working, Waiting
 on subagents, Waiting for you and Your turn are cards. Idle-and-seen sessions
-leave the grid and collapse into a single "N idle sessions" line at the bottom,
-which expands to a plain list. A session that becomes active again returns to
+leave the grid and collapse into a single "N idle sessions" line pinned to the
+bottom edge of the panel like a footer, collapsed by default, which expands
+upward to a plain list (Owner decision, 2026-11-12, after the first run in a
+real window). A session that becomes active again returns to
 its remembered position.
 
 ### 5.5 Last output
@@ -220,8 +222,8 @@ duplicates a session.
 
 ### 5.10 Status bar item — Owner decision
 
-A status bar item "Sessions N" where N is the number of sessions needing the
-user. Its hover is a native VS Code tooltip listing those sessions (state,
+A status bar item "Sessions: N" (Owner decision, 2026-11-12: with the colon)
+where N is the number of sessions needing the user. Its hover is a native VS Code tooltip listing those sessions (state,
 title, start of the message) with a link that opens the panel. It works while
 the panel is closed. With N = 0 it is quiet, not alarming.
 

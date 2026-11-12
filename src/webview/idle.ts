@@ -1,4 +1,6 @@
-// The idle strip: one counted line under the cards that expands to plain rows (title, age).
+// The idle strip: one counted line pinned to the bottom edge of the view, like a footer. It expands
+// upward to plain rows (title, age): the stylesheet draws the list above the line, while the line
+// stays first in the document so the keyboard reaches it before the rows it opens.
 import { fillCount } from '../view/strings';
 import { setAge, titleText } from './card';
 import { el, onActivate, showText, uniqueId } from './dom';
@@ -59,6 +61,8 @@ export class IdleStrip {
     twisty.setAttribute('aria-hidden', 'true');
     twisty.textContent = '▸';
     this.toggle.append(twisty, this.count);
+    this.list.id = uniqueId('idle-list');
+    this.toggle.setAttribute('aria-controls', this.list.id);
     this.toggle.addEventListener('click', () => {
       this.open = !this.open;
       this.applyOpen();
