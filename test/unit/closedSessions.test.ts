@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ClosedSessions, GRACE_MS, MAX_AGE_MS, type RememberedSession } from '../../src/state/closedSessions';
+import { ClosedSessions, GRACE_MS, MAX_AGE_MS, TOUCH_MS, type RememberedSession } from '../../src/state/closedSessions';
 
 const START = Date.UTC(2026, 10, 12, 9, 0, 0);
 const DAY = 24 * 60 * 60 * 1000;
@@ -205,5 +205,52 @@ describe('ClosedSessions', () => {
     made.push(broken);
     expect(broken.closed()).toEqual([]);
     expect(() => broken.observe([{ sessionId: id(1) }])).not.toThrow();
+  });
+});
+
+describe('ClosedSessions, review findings', () => {
+  it('keeps the last-seen time of a quiet session fresh by itself', () => {
+    const storage = memory();
+    const closed = open(storage);
+    closed.observe([{ sessionId: id(1) }]);
+
+    // Nothing is observed again: an idle session publishes no change for hours.
+    vi.advanceTimersByTime(3 * TOUCH_MS + 1000);
+
+    expect(storage.writes.at(-1)).toEqual([{ sessionId: id(1), lastLiveAt: START + 3 * TOUCH_MS }]);
+  });
+
+  it('does not refresh a session that stopped being listed', () => {
+    const storage = memory();
+    const closed = open(storage);
+    closed.observe([{ sessionId: id(1) }, { sessionId: id(2) }]);
+    closed.observe([{ sessionId: id(2) }]);
+    closed.dispose();
+    const before = storage.writes.length;
+
+    vi.advanceTimersByTime(3 * TOUCH_MS);
+
+    expect(storage.writes).toHaveLength(before);
+  });
+
+  it('stops listing a closed session that runs somewhere this window cannot open, without remembering it as live', () => {
+    const storage = memory([{ sessionId: id(1), lastLiveAt: START - 1000 }, { sessionId: id(2), lastLiveAt: START - 1000 }]);
+    const closed = open(storage);
+
+    closed.observe([], [id(1)]);
+
+    expect(ids(closed.closed())).toEqual([id(2)]);
+    expect(ids(storage.get() as RememberedSession[])).toEqual([id(2)]);
+  });
+
+  it('writes the live sessions first, so a long list never costs them', () => {
+    const old = Array.from({ length: 250 }, (_, n) => ({ sessionId: id(1000 + n), lastLiveAt: START - 1000 }));
+    const storage = memory(old);
+    const closed = open(storage);
+
+    closed.observe([{ sessionId: id(1) }]);
+    closed.dispose();
+
+    expect(ids(open(storage).closed())).toContain(id(1));
   });
 });

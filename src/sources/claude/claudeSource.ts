@@ -109,9 +109,9 @@ function onePerSession(entries: RegistryEntry[]): RegistryEntry[] {
   return entries.filter((entry) => byId.get(entry.sessionId) === entry);
 }
 
-/** Waiting sessions first, then busy, then the rest; latest status change first within each. */
-function byPriority(entries: RegistryEntry[]): RegistryEntry[] {
-  const rank = (e: RegistryEntry): number => (e.status === 'waiting' ? 0 : e.status === 'busy' ? 1 : 2);
+/** Waiting sessions first, then busy, then the rest, closed ones last; latest status change first within each. */
+function byPriority(entries: Entry[]): Entry[] {
+  const rank = (e: Entry): number => (e.closed === true ? 3 : e.status === 'waiting' ? 0 : e.status === 'busy' ? 1 : 2);
   return [...entries].sort((a, b) => rank(a) - rank(b) || (b.statusUpdatedAt ?? 0) - (a.statusUpdatedAt ?? 0));
 }
 
@@ -422,6 +422,22 @@ export class ClaudeCodeSource implements SessionSource {
     return entries;
   }
 
+  /** The ids the host remembers as closed right now; none when it cannot be asked. */
+  private rememberedIds(): Set<string> {
+    const ids = new Set<string>();
+    try {
+      const remembered: unknown = this.closedOf?.();
+      if (!Array.isArray(remembered)) return ids;
+      for (const item of remembered as unknown[]) {
+        const sessionId = typeof item === 'object' && item !== null ? (item as Record<string, unknown>).sessionId : undefined;
+        if (typeof sessionId === 'string') ids.add(sessionId);
+      }
+    } catch {
+      ids.clear();
+    }
+    return ids;
+  }
+
   /** A pid check that throws counts as an exited process: a kept card is never guessed alive. */
   private safeIsAlive(pid: number): boolean {
     try {
@@ -468,7 +484,10 @@ export class ClaudeCodeSource implements SessionSource {
   private publish(): void {
     if (this.disposed) return;
     // A closed session is all transcript: without one there is nothing to show and nothing to open.
-    const listed = this.entries.filter((entry) => entry.closed !== true || this.sessions.get(entry.sessionId)?.reader !== undefined);
+    // It is also asked for again here: one dismissed while this pass ran must not come back with it.
+    const closedNow = this.entries.some((entry) => entry.closed === true) ? this.rememberedIds() : undefined;
+    const listed = this.entries.filter((entry) => entry.closed !== true
+      || (closedNow?.has(entry.sessionId) === true && this.sessions.get(entry.sessionId)?.reader !== undefined));
     const records = listed.map((entry) => {
       const s = this.sessions.get(entry.sessionId);
       try {
@@ -515,7 +534,8 @@ export class ClaudeCodeSource implements SessionSource {
 
     const due = notInHint.filter((entry) => {
       const session = this.sessions.get(entry.sessionId);
-      if (session === undefined || (session.scannedAt !== undefined && now - session.scannedAt < FULL_SCAN_MS)) return false;
+      // A closed session's transcript is not being written: one search of every folder settles it.
+      if (session === undefined || (session.scannedAt !== undefined && (entry.closed === true || now - session.scannedAt < FULL_SCAN_MS))) return false;
       session.scannedAt = now;
       return true;
     });

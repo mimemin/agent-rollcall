@@ -908,3 +908,33 @@ describe('closed sessions', () => {
     expect(bad.getRecords().map((r) => r.sessionId)).toEqual([id(2)]);
   });
 });
+
+describe('closed sessions, review findings', () => {
+  const firstIsGone = (pid: number): boolean => pid !== 4101;
+  const remembered = (n: number) => ({ sessionId: id(n), startedAt: at(0), lastLiveAt: at(50) });
+
+  it('does not publish a closed card that was dismissed while the pass ran', async () => {
+    const h = await home([session(1, { status: 'idle' }, [endTurn(5)]), session(2, { status: 'busy' }, [bashTool(at(4))])]);
+    let asked = 0;
+    // Remembered when the pass starts, dismissed by the time it publishes.
+    const s = source(h, { isAlive: firstIsGone, closed: () => (asked++ === 0 ? [remembered(1)] : []) });
+
+    await s.refresh();
+
+    expect(s.getRecords().map((r) => r.sessionId)).toEqual([id(2)]);
+  });
+
+  it('reads the sessions that run before the closed ones', async () => {
+    const h = await home([
+      session(1, { status: 'idle' }, many(40, endTurn(5))),
+      session(2, { status: 'idle', statusUpdatedAt: at(10) }, many(40, endTurn(5))),
+    ]);
+    const reads = instrumentReads();
+    const s = source(h, { isAlive: firstIsGone, closed: () => [{ ...remembered(1), lastLiveAt: at(9999) }] });
+
+    await s.refresh();
+
+    const order = reads.events.filter((e) => e.startsWith('start:')).map((e) => (e.includes(id(2)) ? 'live' : 'closed'));
+    expect(order[0]).toBe('live');
+  });
+});

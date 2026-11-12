@@ -238,3 +238,16 @@ describe('openSession result', () => {
     expect(await openSession('../x', ok, () => Promise.resolve(true))).toBe(false);
   });
 });
+
+describe('a closed session', () => {
+  it('can be opened here although its folder is not known yet', () => {
+    const closed = { state: 'closed' as const, entrypoint: 'claude-vscode' };
+
+    // It was remembered because this window could open it; its folder is read from the transcript later.
+    expect(checkCanOpen(closed, [], true, 'win32')).toEqual({ canOpen: true });
+    expect(checkCanOpen(closed, [], false, 'win32')).toEqual({ canOpen: false, reason: 'extensionMissing' });
+    expect(checkCanOpen({ ...closed, entrypoint: 'cli' }, [], true, 'win32')).toEqual({ canOpen: false, reason: 'notVsCodeSession' });
+    expect(checkCanOpen({ state: 'idle' as const, entrypoint: 'claude-vscode' }, [], true, 'win32'))
+      .toEqual({ canOpen: false, reason: 'otherWindow' });
+  });
+});

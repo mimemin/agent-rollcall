@@ -131,7 +131,12 @@ export class CardView {
     this.dismiss.type = 'button';
     this.dismiss.textContent = '×';
     this.dismiss.hidden = true;
-    this.dismiss.addEventListener('click', () => handlers.dismiss(this.id));
+    this.dismiss.addEventListener('click', () => {
+      // The card is about to go: a keyboard user keeps their place on a neighbour.
+      const neighbour = card.nextElementSibling ?? card.previousElementSibling;
+      if (card.contains(document.activeElement) && neighbour instanceof HTMLElement) neighbour.focus();
+      handlers.dismiss(this.id);
+    });
     const corner = el('div', 'corner');
     corner.append(this.age, this.dismiss);
 
@@ -150,7 +155,10 @@ export class CardView {
     setAge(this.age, record.stateSince, now, locale);
     showText(this.title, title);
     this.title.classList.toggle('unknown', line(record.title) === undefined);
-    this.dismiss.hidden = record.state !== 'closed';
+    const closed = record.state === 'closed';
+    // A control that goes away while it has the focus hands the focus to its card.
+    if (!closed && document.activeElement === this.dismiss) card.focus();
+    this.dismiss.hidden = !closed;
     setAttr(this.dismiss, 'aria-label', strings['card.dismiss']);
     setAttr(this.dismiss, 'title', strings['card.dismiss']);
     this.updateProgress(record);

@@ -151,6 +151,25 @@ describe('renderApp', () => {
     expect(posted.at(-1)).toEqual({ type: 'open', id: 'claude-code:c' });
   });
 
+  it('moves the focus to the next card when a closed card is removed from the keyboard', () => {
+    renderApp(root, model([rec('c', { state: 'closed' }), rec('w')]), post);
+    const dismiss = card('c').querySelector<HTMLButtonElement>('button.dismiss');
+    dismiss?.focus();
+
+    dismiss?.click();
+
+    expect(document.activeElement).toBe(card('w'));
+  });
+
+  it('keeps the focus on the card when its remove control goes away under it', () => {
+    renderApp(root, model([rec('c', { state: 'closed' })]), post);
+    card('c').querySelector<HTMLButtonElement>('button.dismiss')?.focus();
+
+    renderApp(root, model([rec('c', { state: 'working' })]), post);
+
+    expect(document.activeElement).toBe(card('c'));
+  });
+
   it('hides the remove control again when a closed session runs', () => {
     renderApp(root, model([rec('c', { state: 'closed' })]), post);
     renderApp(root, model([rec('c', { state: 'working' })]), post);

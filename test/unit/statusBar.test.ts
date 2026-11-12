@@ -338,3 +338,11 @@ describe('closed sessions in the status bar', () => {
     expect(buildStatus([record('a', { state: 'closed' })], strings).aria).toBe('No active sessions');
   });
 });
+
+describe('the settled wording and closed sessions', () => {
+  it('does not wait for a closed session that is still loading', () => {
+    const model = buildStatus([record('a', { state: 'closed', loading: true }), record('b', { state: 'idle' })], strings, [], true);
+
+    expect(model.aria).toBe('No active sessions');
+  });
+});

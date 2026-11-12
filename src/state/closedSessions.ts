@@ -30,8 +30,8 @@ export interface ClosedSessionsOptions {
 export const GRACE_MS = 10_000;
 /** A closed session nobody reopened or dismissed is forgotten after this long. */
 export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-/** The stored last-seen time of a live session is refreshed at most this often. */
-const TOUCH_MS = 60_000;
+/** The stored last-seen time of a live session is refreshed this often, also while nothing about it changes. */
+export const TOUCH_MS = 60_000;
 const MAX_REMEMBERED = 200;
 
 /** A session id as Claude Code writes it (a UUID): it becomes part of a transcript file name. */
@@ -65,6 +65,8 @@ export class ClosedSessions {
   /** The ids last written (or read), and when: a write happens when they differ or the times went stale. */
   private storedIds = '';
   private storedAt = 0;
+  /** Refreshes the last-seen times: an idle session publishes no change for hours. */
+  private touchTimer?: ReturnType<typeof setInterval>;
   private disposed = false;
 
   constructor(options: ClosedSessionsOptions) {
@@ -89,11 +91,17 @@ export class ClosedSessions {
   }
 
   /**
-   * Takes the sessions that are live in this window now (call it after every read). One that was
-   * closed is live again; one that is no longer listed is forgotten after the grace period.
+   * Takes the sessions this window can open that run now (call it whenever the records change). One
+   * that was closed runs again; one that is no longer listed is forgotten after the grace period.
+   * `running` names every session that runs, also where this window cannot open it (another
+   * program, another folder): such a session is not closed either, and is not remembered.
    */
-  observe(liveNow: { sessionId: string; startedAt?: number }[]): void {
+  observe(liveNow: { sessionId: string; startedAt?: number }[], running: string[] = []): void {
     if (this.disposed) return;
+    if (this.touchTimer === undefined) {
+      this.touchTimer = setInterval(() => this.touch(), TOUCH_MS);
+      this.touchTimer.unref();
+    }
     const now = this.now();
     let revived = false;
     const listed = new Set<string>();
@@ -105,6 +113,7 @@ export class ClosedSessions {
       this.leaving.delete(sessionId);
       this.live.set(sessionId, isTime(startedAt) ? { sessionId, startedAt, lastLiveAt: now } : { sessionId, lastLiveAt: now });
     }
+    for (const sessionId of running) revived = this.ghosts.delete(sessionId) || revived;
     for (const sessionId of this.live.keys()) {
       if (listed.has(sessionId) || this.leaving.has(sessionId)) continue;
       this.leaving.set(sessionId, setTimeout(() => this.forget(sessionId), GRACE_MS));
@@ -130,9 +139,23 @@ export class ClosedSessions {
   /** Stops every pending removal: what is remembered now stays remembered. */
   dispose(): void {
     this.disposed = true;
+    clearInterval(this.touchTimer);
     for (const timer of this.leaving.values()) clearTimeout(timer);
     this.leaving.clear();
     this.listeners.clear();
+  }
+
+  /** Stamps every session still listed with the time now and writes the list. */
+  private touch(): void {
+    if (this.disposed) return;
+    const now = this.now();
+    let touched = false;
+    for (const [sessionId, session] of this.live) {
+      if (this.leaving.has(sessionId)) continue;
+      session.lastLiveAt = now;
+      touched = true;
+    }
+    if (touched) this.persist(true);
   }
 
   private forget(sessionId: string): void {
@@ -155,12 +178,15 @@ export class ClosedSessions {
     return sessions.map((s) => s.sessionId).sort().join(' ');
   }
 
-  /** Writes the closed and the live sessions when their ids changed, or to refresh stale times. */
-  private persist(): void {
-    const sessions = [...this.ghosts.values(), ...this.live.values()];
+  /**
+   * Writes the live and the closed sessions when their ids changed, or to refresh stale times. The
+   * live ones come first: a list cut at its limit when read back loses old closed sessions, not them.
+   */
+  private persist(force = false): void {
+    const sessions = [...this.live.values(), ...this.ghosts.values()];
     const ids = this.idsOf(sessions);
     const now = this.now();
-    if (ids === this.storedIds && (this.live.size === 0 || now - this.storedAt < TOUCH_MS)) return;
+    if (!force && ids === this.storedIds && (this.live.size === 0 || now - this.storedAt < TOUCH_MS)) return;
     try {
       this.storage.set(sessions.map((s) => ({ ...s })));
       this.storedIds = ids;

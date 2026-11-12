@@ -94,7 +94,8 @@ export function buildStatus(records: SessionRecord[], strings: Strings, order: s
       excerpt: excerptOf(r),
     })),
     anyWaiting: waiting.length > 0,
-    aria: ariaOf(count, needing, strings, loaded && !records.some((r) => r.loading === true)),
+    // A closed session is never counted, so its loading settles nothing.
+    aria: ariaOf(count, needing, strings, loaded && !records.some((r) => r.loading === true && r.state !== 'closed')),
   };
 }
 

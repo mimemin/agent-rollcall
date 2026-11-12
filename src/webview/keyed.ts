@@ -32,8 +32,10 @@ export function syncList<T extends { id: string }, V extends Keyed>(
     const at = container.children.item(index);
     if (at !== view.element) container.insertBefore(view.element, at);
   });
-  // Moving a focused node blurs it in a browser; give the focus back.
-  if (focused instanceof HTMLElement && focused !== document.activeElement && focused.isConnected && container.contains(focused)) {
+  // Moving a focused node blurs it in a browser (the focus falls to the body): give the focus back.
+  // A focus that an update moved on purpose, to another node, stays where it was put.
+  const lost = document.activeElement === null || document.activeElement === document.body;
+  if (focused instanceof HTMLElement && lost && focused.isConnected && container.contains(focused)) {
     focused.focus({ preventScroll: true });
   }
 }

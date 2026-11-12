@@ -39,16 +39,19 @@ function isInside(path: string, folder: string, platform: NodeJS.Platform): bool
 /**
  * Whether the official extension in this window can open `record`: only a session it started
  * (entrypoint `claude-vscode`), only while it is installed, and only when the session's folder is a
- * workspace folder of this window or inside one. Path comparison ignores case on win32.
+ * workspace folder of this window or inside one. Path comparison ignores case on win32. A closed
+ * session (remembered by this window from an earlier run) needs no folder check.
  */
 export function checkCanOpen(
-  record: Pick<SessionRecord, 'entrypoint' | 'cwd'>,
+  record: Pick<SessionRecord, 'entrypoint' | 'cwd'> & { state?: SessionRecord['state'] },
   workspaceFolders: string[],
   officialInstalled: boolean,
   platform: NodeJS.Platform,
 ): OpenCheck {
   if (record.entrypoint !== VS_CODE_ENTRYPOINT) return { canOpen: false, reason: 'notVsCodeSession' };
   if (!officialInstalled) return { canOpen: false, reason: 'extensionMissing' };
+  // A closed session is listed only because this window ran it; its folder is known only once its transcript is read.
+  if (record.state === 'closed') return { canOpen: true };
   const cwd = record.cwd;
   if (cwd === undefined || cwd === '' || !workspaceFolders.some((folder) => folder !== '' && isInside(cwd, folder, platform))) {
     return { canOpen: false, reason: 'otherWindow' };
@@ -125,7 +128,8 @@ export interface OpenRecordEffects {
 
 /**
  * Marks the session seen, then opens it when this window can, or says why it cannot; a jump that
- * fails is reported once, naming the session. Never starts a process and never rejects.
+ * fails is reported once, naming the session. Starts no process itself (opening a closed session
+ * makes the official extension start it) and never rejects.
  */
 export async function openRecord(record: SessionRecord, fx: OpenRecordEffects): Promise<void> {
   fx.markSeen(record.id);

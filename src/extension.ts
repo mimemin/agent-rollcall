@@ -124,12 +124,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // The first records are drawn as they arrive (cards still loading say so), not after the whole first pass.
     firstReadDone = true;
     const records = source?.getRecords() ?? [];
-    const liveIds = records.map((r) => r.id);
-    // Only sessions this window could open again are remembered for the next run.
     const running = records.filter((r) => r.state !== 'closed');
-    closedSessions.observe(openableRecords(running, workspaceFolderPaths(), officialInstalled(), process.platform));
+    // Only sessions this window could open again are remembered for the next run.
+    closedSessions.observe(
+      openableRecords(running, workspaceFolderPaths(), officialInstalled(), process.platform),
+      running.map((r) => r.sessionId),
+    );
     // An empty read forgets nothing: a registry that cannot be read must not cost the remembered order.
-    if (liveIds.length > 0) void store.prune(liveIds);
+    // Closed cards do not come from the registry, so they are no sign that it was read.
+    if (running.length > 0) void store.prune(records.map((r) => r.id));
     redraw();
     void checkHome();
   };

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import pkg from '../../package.json';
 import { activate } from '../../src/extension';
 import { TranscriptReader, type TranscriptSummary } from '../../src/sources/claude/transcript';
+import { UserStateStore } from '../../src/state/userState';
 import type { HostMessage } from '../../src/webview/protocol';
 import { assistantText, makeClaudeHome, userPrompt } from '../helpers/claudeHome';
 import { fakeWebviewView, mock, resetMock, vscode } from '../helpers/vscodeMock';
@@ -110,11 +111,16 @@ describe('sessions of the last run', () => {
     models(posted).at(-1)?.records.find((r) => r.sessionId === SESSION);
 
   it('come back as closed cards, and one that is dismissed is forgotten', async () => {
+    const prune = vi.spyOn(UserStateStore.prototype, 'prune');
+    // The window can open the session: a closed record must still not count as a running one.
     const { posted, send, workspace } = await activated('webshop-01', {
-      pid: NO_SUCH_PID, remembered: [{ sessionId: SESSION, lastLiveAt: Date.now() - 60_000 }],
+      pid: NO_SUCH_PID, remembered: [{ sessionId: SESSION, lastLiveAt: Date.now() - 60_000 }], folders: [folder('webshop')],
     });
 
-    await vi.waitFor(() => expect(closedCard(posted)).toMatchObject({ state: 'closed', lastOutput: 'The cart total is fixed.' }), WAIT);
+    await vi.waitFor(() => expect(closedCard(posted)).toMatchObject({ state: 'closed', lastOutput: 'The cart total is fixed.', canOpen: true }), WAIT);
+    expect(workspace.get('closedSessions')).toHaveLength(1);
+    // Closed cards alone are no sign that the registry was read: nothing is pruned on their word.
+    expect(prune).not.toHaveBeenCalled();
 
     send({ type: 'dismiss', id: `claude-code:${SESSION}` });
 
@@ -137,5 +143,18 @@ describe('sessions of the last run', () => {
 
     await vi.waitFor(() => expect(models(posted).at(-1)?.records).toHaveLength(1), WAIT);
     expect(workspace.get('closedSessions') ?? []).toEqual([]);
+  });
+});
+
+describe('the dismiss message', () => {
+  it('does nothing for a session that runs', async () => {
+    const { posted, send, workspace } = await activated('webshop-01', { folders: [['C:', 'work', 'webshop'].join(String.fromCharCode(92))] });
+    await vi.waitFor(() => expect(workspace.get('closedSessions')).toHaveLength(1), WAIT);
+
+    send({ type: 'dismiss', id: `claude-code:${SESSION}` });
+    send({ type: 'ready' });
+
+    await vi.waitFor(() => expect(models(posted).at(-1)?.records).toHaveLength(1), WAIT);
+    expect(workspace.get('closedSessions')).toHaveLength(1);
   });
 });

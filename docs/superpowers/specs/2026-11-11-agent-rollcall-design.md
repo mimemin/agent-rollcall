@@ -191,6 +191,16 @@ since it last ran. A session whose transcript cannot be found is not listed.
   removal never happens and they are remembered. (Design call.)
 - Only sessions this window can open are remembered (§5.9).
 
+Known limits:
+
+- Two windows whose folders contain one another (`C:\work` and
+  `C:\work\webshop`) both remember a session of the inner folder, and after a
+  restart both show it as closed. Opening it from the outer window while the
+  inner one holds its restored tab can open it twice (§5.9).
+- When the registry cannot be read for longer than the grace period while the
+  window keeps running, its sessions are forgotten until they are listed
+  again; a reload during that time brings back no closed cards.
+
 Not verified in a real window when written: whether opening a closed session
 focuses the tab the official extension restored or opens a second tab for it.
 
