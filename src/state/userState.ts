@@ -23,7 +23,7 @@ export interface UserState {
   order: string[];
 }
 
-/** Above this many stored ids, `prune` forgets the ones that are gone. */
+/** Above this many stored ids of the sources it names, `prune` forgets the ones that are gone. */
 const PRUNE_ABOVE = 500;
 /** Safety re-read, in case `fs.watch` misses a change. */
 const DEFAULT_RESYNC_MS = 3_000;
@@ -178,15 +178,19 @@ export class UserStateStore {
     await this.enqueue(() => this.sync('write'));
   }
 
-  /** Forgets every id not in `liveIds` whose source is one of `sources` (`<source>:…`), but only once more than 500 ids are stored. */
+  /**
+   * Forgets every id not in `liveIds` whose source is one of `sources` (`<source>:…`), but only once more than
+   * 500 ids of those sources are stored. The ids of any other source are neither forgotten nor counted.
+   */
   async prune(liveIds: string[], sources: string[]): Promise<void> {
     await this.load();
     if (this.disposed) return;
-    const stored = new Set([...Object.keys(this.state.seen), ...Object.keys(this.state.dismissed), ...this.state.order]);
-    if (stored.size <= PRUNE_ABOVE) return;
-    const live = new Set(liveIds);
     const named = new Set(sources);
-    for (const id of stored) if (!live.has(id) && named.has(sourceOf(id))) this.tombstones.add(id);
+    const stored = new Set([...Object.keys(this.state.seen), ...Object.keys(this.state.dismissed), ...this.state.order]);
+    const candidates = [...stored].filter((id) => named.has(sourceOf(id)));
+    if (candidates.length <= PRUNE_ABOVE) return;
+    const live = new Set(liveIds);
+    for (const id of candidates) if (!live.has(id)) this.tombstones.add(id);
     const orderBefore = this.state.order.length;
     if (this.bury()) this.fire();
     if (this.state.order.length !== orderBefore) this.orderRev++; // the shorter order is this window's to write

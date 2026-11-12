@@ -170,14 +170,26 @@ describe('UserStateStore', () => {
 
   it('forgets nothing of a source that is not named', async () => {
     const file = await stateFile();
-    const claude = Array.from({ length: 300 }, (_, i) => `claude-code:s${i}`);
-    const codex = Array.from({ length: 201 }, (_, i) => `codex:s${i}`);
+    const claude = Array.from({ length: 501 }, (_, i) => `claude-code:s${i}`);
+    const codex = Array.from({ length: 20 }, (_, i) => `codex:s${i}`);
     await realFs.writeFile(file, JSON.stringify({ version: 1, baselineAt: 1_000, seen: {}, order: [...claude, ...codex] }), 'utf8');
     const store = await openStore(file);
 
     await store.prune([], ['claude-code']);
 
     expect(store.order()).toEqual(codex);
+  });
+
+  it('counts only the ids of the named sources against the limit', async () => {
+    const file = await stateFile();
+    const claude = Array.from({ length: 300 }, (_, i) => `claude-code:s${i}`);
+    const codex = Array.from({ length: 300 }, (_, i) => `codex:s${i}`);
+    await realFs.writeFile(file, JSON.stringify({ version: 1, baselineAt: 1_000, seen: {}, order: [...claude, ...codex] }), 'utf8');
+    const store = await openStore(file);
+
+    await store.prune([], ['claude-code']);
+
+    expect(store.order()).toEqual([...claude, ...codex]);
   });
 
   it('keeps the seen mark another window wrote since this one last read the file', async () => {
