@@ -1,6 +1,6 @@
 // One session card: built once per record id, then updated in place so focus and hover survive.
 import { clampStart, clampText, formatAge, formatTokens, shortModel, stripControl } from '../model/format';
-import type { SessionRecord, TokenTotals } from '../model/sessionRecord';
+import type { BackgroundJob, JobStatus, SessionRecord, TokenTotals } from '../model/sessionRecord';
 import { fillCount, type StringKey, type Strings } from '../view/strings';
 import { el, onActivate, setAttr, showText, uniqueId } from './dom';
 import type { ViewModel, ViewRecord } from './protocol';
@@ -19,6 +19,21 @@ const STATE_KEYS: Record<SessionRecord['state'], StringKey> = {
   idle: 'state.idle',
   closed: 'state.closed',
 };
+
+/** The word for each state of a background command. */
+export const JOB_KEYS: Record<JobStatus, StringKey> = {
+  running: 'job.running', done: 'job.done', failed: 'job.failed', stopped: 'job.stopped',
+};
+/** The order a card counts them in: what went wrong first, then what still runs. */
+const JOB_ORDER: readonly JobStatus[] = ['failed', 'running', 'stopped', 'done'];
+
+/** The well-formed background commands of a record; the list crossed a message boundary. */
+export function jobsOf(record: SessionRecord): BackgroundJob[] {
+  const jobs: unknown = record.jobs;
+  if (!Array.isArray(jobs)) return [];
+  return jobs.filter((job: unknown): job is BackgroundJob => typeof job === 'object' && job !== null
+    && JOB_ORDER.includes((job as { status?: unknown }).status as JobStatus));
+}
 
 /** A line of untrusted text without control characters and line breaks, bounded; blank counts as unknown. */
 export function line(text: string | undefined): string | undefined {
@@ -89,6 +104,9 @@ export class CardView {
   private readonly progressBar = el('progress', 'progress-bar');
   private readonly progressCurrent = el('span', 'progress-current');
   private readonly body = el('div', 'body');
+  /** Background commands counted by state, e.g. 'Background: 1 failed · 2 running'. No command is named here. */
+  private readonly jobs = el('div', 'jobs');
+  private jobsSignature = '';
   private readonly lead = el('div', 'lead');
   /** Holds the message text; the stylesheet anchors it at its end so the last lines stay in view. */
   private readonly output = el('div', 'output tail');
@@ -121,7 +139,8 @@ export class CardView {
     this.progressBar.setAttribute('aria-hidden', 'true');
     this.progress.append(this.progressCount, this.progressBar, this.progressCurrent);
     this.output.append(this.outputText);
-    this.body.append(this.lead, this.output);
+    this.jobs.hidden = true;
+    this.body.append(this.jobs, this.lead, this.output);
 
     this.branch.dataset.field = 'branch';
     this.model.dataset.field = 'model';
@@ -177,7 +196,33 @@ export class CardView {
     showText(this.progressCurrent, line(p.current));
   }
 
+  private updateJobs(record: SessionRecord, strings: Strings): void {
+    const jobs = jobsOf(record);
+    const parts = JOB_ORDER
+      .map((status) => ({ status, count: jobs.filter((job) => job.status === status).length }))
+      .filter((part) => part.count > 0)
+      .map(({ status, count }) => ({ status, text: `${count} ${strings[JOB_KEYS[status]]}` }));
+    this.jobs.hidden = parts.length === 0;
+    const signature = parts.length === 0 ? '' : JSON.stringify([strings['jobs.label'], parts]);
+    if (signature === this.jobsSignature) return;
+    this.jobsSignature = signature;
+    const nodes: (Node | string)[] = [];
+    if (parts.length > 0) {
+      const label = el('span', 'jobs-label');
+      label.textContent = `${strings['jobs.label']}:`;
+      nodes.push(label);
+    }
+    parts.forEach((part, index) => {
+      const count = el('span', 'job-count');
+      count.dataset.status = part.status;
+      count.textContent = part.text;
+      nodes.push(index === 0 ? ' ' : ' · ', count);
+    });
+    this.jobs.replaceChildren(...nodes);
+  }
+
   private updateBody(record: SessionRecord, strings: Strings): void {
+    this.updateJobs(record, strings);
     showText(this.lead, leadText(record));
     const loading = record.loading === true;
     this.output.classList.toggle('quiet', loading);
@@ -186,7 +231,7 @@ export class CardView {
       : record.lastOutput === undefined ? undefined : clampText(record.lastOutput, MAX_CARD_TEXT).trim();
     showText(this.outputText, output);
     this.output.hidden = this.outputText.hidden;
-    this.body.hidden = this.lead.hidden && this.output.hidden;
+    this.body.hidden = this.jobs.hidden && this.lead.hidden && this.output.hidden;
   }
 
   private updateFooter(record: SessionRecord, model: ViewModel): void {

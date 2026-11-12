@@ -154,6 +154,11 @@ Details:
   subagent transcript is waiting on other background work (for example a
   background shell command). Show it as *Waiting on background work*, the same
   visual state without a subagent count. **Design call.**
+- A session that is no longer busy, whose last message has been seen, but which
+  has a background command still running (§5.6a) also reads *Waiting on
+  background work* instead of joining the idle line: the owner asked for a build
+  and wants to see that it still runs. An unseen message still makes it *Your
+  turn*. (Owner request, 2026-11-12.)
 - A session whose process has exited is dropped from the panel.
 
 Which sessions get a card — Owner decision, to be tuned in use: Working, Waiting
@@ -237,6 +242,40 @@ was **not verified**. Capturing a real sample is the first build task for this
 feature (section 9). The README documents the tip "ask your agent to keep its
 task list updated while executing a plan"; the owner will add that rule to their
 own global `CLAUDE.md` separately, outside this repository.
+
+### 5.6a Background commands — Owner request, 2026-11-12
+
+The owner asks a session for a build and then, in their words, waits with "zero
+information": are the commands running, did they finish, did one fail. A
+session starts such commands (type check, build, test run) in the background,
+ends its turn and is woken when they end.
+
+The card shows one line, `Background: 1 failed · 2 running · 1 done`: counts by
+state, a failure first and in the error colour as well as in words. The card
+names no command (owner: "I do not need to see the command names"). The preview
+lists each command under the short description the session itself gave it, with
+its state and how long it has run, or how long ago it ended. The command line
+is never shown. Rows layout shows the same line before the last message.
+
+Rules (**design calls**):
+
+- Read from the transcript only (§7): no process list, no shell.
+- Running commands are always listed. Ended ones stay until the user's next
+  prompt in that session: they are the results of the last request.
+- States: running, done, failed, stopped (stopped by the session or the user).
+  An end with an unknown status word counts as stopped.
+- A command left running by an earlier process of the session (window reload,
+  restart) is dropped, since nothing will report its end. A closed session
+  shows none.
+- They change neither the status bar number nor the badge on their own, and a
+  failure does not make a session "need you": the end of a command wakes the
+  session, which reports it in its own words.
+- At most 30 commands are held per session, ended ones dropped first.
+
+Known limits: a watcher or a dev server started in the background keeps its
+session on a card for as long as it runs. Whether the registry stays `busy`
+while only a background command runs was not checked; both cases end in the
+same state.
 
 ### 5.7 Theme — Owner decision
 

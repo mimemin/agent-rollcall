@@ -545,3 +545,65 @@ describe('renderApp updates in place', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('background commands on a card', () => {
+  const jobsLine = (sessionId: string): HTMLElement | null => card(sessionId).querySelector<HTMLElement>('.jobs');
+
+  it('counts them by state, a failure first, and names every state in words', () => {
+    renderApp(root, model([rec('a', { jobs: [
+      { status: 'done', label: 'Lint', startedAt: NOW - 90_000, endedAt: NOW - 60_000 },
+      { status: 'running', label: 'Build the shop', startedAt: NOW - 30_000 },
+      { status: 'failed', label: 'Run the tests', startedAt: NOW - 50_000, endedAt: NOW - 5_000 },
+      { status: 'running', startedAt: NOW - 10_000 },
+      { status: 'stopped', label: 'Watch the logs', startedAt: NOW - 50_000, endedAt: NOW - 4_000 },
+    ] })]), post);
+
+    expect(text(jobsLine('a'))).toBe('Background: 1 failed · 2 running · 1 stopped · 1 done');
+    expect(jobsLine('a')?.hidden).toBe(false);
+    expect([...(jobsLine('a')?.querySelectorAll('[data-status]') ?? [])].map((el) => el.getAttribute('data-status')))
+      .toEqual(['failed', 'running', 'stopped', 'done']);
+  });
+
+  it('shows no line for a session without background commands, and takes it away when they are gone', () => {
+    renderApp(root, model([rec('a'), rec('b', { jobs: [{ status: 'running', startedAt: NOW - 1000 }] })]), post);
+    expect(jobsLine('a')?.hidden).toBe(true);
+    expect(jobsLine('b')?.hidden).toBe(false);
+
+    renderApp(root, model([rec('a'), rec('b', { jobs: [] })]), post);
+
+    expect(jobsLine('b')?.hidden).toBe(true);
+  });
+
+  it('keeps the card body in view for the line alone', () => {
+    renderApp(root, model([rec('a', { state: 'waitingOnBackground', jobs: [{ status: 'running', startedAt: NOW - 1000 }] })]), post);
+
+    expect(card('a').querySelector<HTMLElement>('.body')?.hidden).toBe(false);
+  });
+
+  it('follows a change of state without redrawing the card', () => {
+    renderApp(root, model([rec('a', { jobs: [{ status: 'running', label: 'Build the shop', startedAt: NOW - 1000 }] })]), post);
+    const before = card('a');
+
+    renderApp(root, model([rec('a', { jobs: [{ status: 'failed', label: 'Build the shop', startedAt: NOW - 1000, endedAt: NOW }] })]), post);
+
+    expect(card('a')).toBe(before);
+    expect(text(jobsLine('a'))).toBe('Background: 1 failed');
+  });
+
+  it('says it in Turkish', () => {
+    renderApp(root, model([rec('a', { jobs: [
+      { status: 'running', startedAt: NOW - 1000 }, { status: 'failed', startedAt: NOW - 1000, endedAt: NOW },
+      { status: 'done', startedAt: NOW - 1000, endedAt: NOW }, { status: 'stopped', startedAt: NOW - 1000, endedAt: NOW },
+    ] })], { locale: 'tr', strings: getStrings('tr') }), post);
+
+    expect(text(jobsLine('a'))).toBe('Arka plan: 1 hata verdi · 1 çalışıyor · 1 durduruldu · 1 bitti');
+  });
+
+  it('ignores a list or an entry that is not what it should be', () => {
+    const odd = [{ status: 'exploded' }, null, { status: 'running' }] as unknown as ViewRecord['jobs'];
+    renderApp(root, model([rec('a', { jobs: odd }), rec('b', { jobs: 'many' as unknown as ViewRecord['jobs'] })]), post);
+
+    expect(text(jobsLine('a'))).toBe('Background: 1 running');
+    expect(jobsLine('b')?.hidden).toBe(true);
+  });
+});

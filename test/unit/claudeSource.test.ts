@@ -6,7 +6,7 @@ import type { SessionRecord } from '../../src/model/sessionRecord';
 import { ClaudeCodeSource, type ClaudeSourceOptions } from '../../src/sources/claude/claudeSource';
 import { TranscriptReader, type TranscriptSummary } from '../../src/sources/claude/transcript';
 import {
-  aiTitle, assistantText, assistantToolUse, makeClaudeHome, toolResult, userPrompt, type FakeSession,
+  aiTitle, assistantText, assistantToolUse, backgroundEnded, backgroundStarted, makeClaudeHome, toolResult, userPrompt, type FakeSession,
 } from '../helpers/claudeHome';
 import { failNext, restoreFs } from '../helpers/failingFs';
 
@@ -936,5 +936,72 @@ describe('closed sessions, review findings', () => {
 
     const order = reads.events.filter((e) => e.startsWith('start:')).map((e) => (e.includes(id(2)) ? 'live' : 'closed'));
     expect(order[0]).toBe('live');
+  });
+});
+
+describe('background commands', () => {
+  const build = (n: number, s: number, description = 'Build the shop'): object[] => [
+    assistantToolUse(`mb${n}`, `t${n}`, 'Bash', { command: 'npm run build', description, run_in_background: true }, at(s)),
+    backgroundStarted(`t${n}`, at(s + 1), `b${n}`),
+  ];
+
+  it('shows them on the record, and keeps a seen session with one still running on a card', async () => {
+    const h = await home([session(1, { status: 'idle', startedAt: at(0) }, [
+      ...build(1, 2), ...build(2, 4, 'Run the tests'), backgroundEnded(id(1), 't2', 'failed', at(8)), endTurn(9),
+    ])]);
+    const s = source(h, { seenAt: () => at(500) });
+
+    await s.refresh();
+    await s.whenSettled();
+
+    const [record] = s.getRecords();
+    expect(record?.state).toBe('waitingOnBackground');
+    expect(record?.jobs).toEqual([
+      { status: 'running', label: 'Build the shop', startedAt: at(3) },
+      { status: 'failed', label: 'Run the tests', startedAt: at(5), endedAt: at(8) },
+    ]);
+  });
+
+  it('leaves the record without the field when the session ran none', async () => {
+    const s = source(await home([session(1, { status: 'idle' }, [endTurn(5)])]));
+
+    await s.refresh();
+    await s.whenSettled();
+
+    expect(s.getRecords()[0]).not.toHaveProperty('jobs');
+  });
+
+  it('drops a command that an earlier process of the session left running: it will never report back', async () => {
+    const h = await home([session(1, { status: 'idle', startedAt: at(60) }, [
+      ...build(1, 2), ...build(2, 4, 'Run the tests'), backgroundEnded(id(1), 't2', 'completed', at(8)), endTurn(9),
+    ])]);
+    const s = source(h, { seenAt: () => at(500) });
+
+    await s.refresh();
+    await s.whenSettled();
+
+    const [record] = s.getRecords();
+    expect(record?.state).toBe('idle');
+    expect(record?.jobs).toEqual([{ status: 'done', label: 'Run the tests', startedAt: at(5), endedAt: at(8) }]);
+  });
+
+  it('shows none on a closed session', async () => {
+    let running = true;
+    const h = await home([session(1, { status: 'idle', startedAt: at(0) }, [...build(1, 2), endTurn(9)])]);
+    const s = source(h, {
+      isAlive: () => running,
+      closed: () => (running ? [] : [{ sessionId: id(1), startedAt: at(0), lastLiveAt: at(50) }]),
+    });
+    await s.refresh();
+    await s.whenSettled();
+    expect(s.getRecords()[0]?.jobs).toHaveLength(1);
+
+    running = false;
+    await s.refresh();
+    await s.whenSettled();
+
+    const [record] = s.getRecords();
+    expect(record?.state).toBe('closed');
+    expect(record).not.toHaveProperty('jobs');
   });
 });

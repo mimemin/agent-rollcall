@@ -12,6 +12,8 @@ export interface StateInputs {
   /** The background ones among them: the only ones that can run while the session is not busy. */
   activeBackground: number;
   subagentsBlocking: boolean;
+  /** Background commands of the session that still run; none when left out. */
+  runningJobs?: number;
   lastAssistantAt?: number;
   seenAt?: number;               // effective seen mark, undefined = never
 }
@@ -36,6 +38,8 @@ export function deriveState(i: StateInputs): SessionState {
   // A foreground subagent runs only inside a busy turn: one left unfinished (interrupted) says nothing here.
   if (i.activeBackground > 0) return 'waitingOnSubagents';
   if (i.lastAssistantAt !== undefined && (i.seenAt === undefined || i.lastAssistantAt > i.seenAt)) return 'yourTurn';
+  // Seen, but a command it started still runs: it stays in view until that ends.
+  if ((i.runningJobs ?? 0) > 0) return 'waitingOnBackground';
   return 'idle';
 }
 

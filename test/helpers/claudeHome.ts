@@ -137,3 +137,30 @@ async function writeSubagents(dir: string, subagents: NonNullable<FakeSession['s
     await writeFile(join(dir, `agent-${a.id}.meta.json`), JSON.stringify(meta), 'utf8');
   }
 }
+
+/** The text Claude Code queues when background work ends (2.1.322): ids and status first, then a free-text summary. */
+export function taskNotification(toolUseId: string, status: string | undefined, taskId = 'b1'): string {
+  return [
+    '<task-notification>',
+    `<task-id>${taskId}</task-id>`,
+    `<tool-use-id>${toolUseId}</tool-use-id>`,
+    `<output-file>/tmp/webshop/tasks/${taskId}.output</output-file>`,
+    ...(status === undefined ? [] : [`<status>${status}</status>`]),
+    '<summary>Background command "Build the shop" ended</summary>',
+    '</task-notification>',
+  ].join('\n');
+}
+
+/** The answer to a command that went to the background: the call returns at once and the command runs on. */
+export function backgroundStarted(toolUseId: string, at: number, taskId = 'b1'): object {
+  return {
+    type: 'user', ...envelope(at),
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content: `Command running in background with ID: ${taskId}.` }] },
+    toolUseResult: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: taskId },
+  };
+}
+
+/** The `queue-operation` entry written when a background command ends. */
+export function backgroundEnded(sessionId: string, toolUseId: string, status: string | undefined, at: number, taskId = 'b1'): object {
+  return { type: 'queue-operation', operation: 'enqueue', timestamp: iso(at), sessionId, content: taskNotification(toolUseId, status, taskId) };
+}

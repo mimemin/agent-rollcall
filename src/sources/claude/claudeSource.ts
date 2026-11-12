@@ -12,7 +12,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { deriveState, endsWithQuestion, isNotBusyBranch } from '../../model/deriveState';
 import { clampStart, stripControl } from '../../model/format';
-import type { SessionRecord } from '../../model/sessionRecord';
+import type { BackgroundJob, SessionRecord } from '../../model/sessionRecord';
 import type { Disposable, SessionSource } from '../sessionSource';
 import { isPidAlive, PATH_SAFE_ID, readRegistry, type RegistryEntry } from './registry';
 import { SubagentTotals } from './subagentTotals';
@@ -125,6 +125,17 @@ async function inLanes<T>(items: T[], width: number, task: (item: T) => Promise<
 }
 
 /**
+ * The background commands to show. A closed session has none. A command still "running" from before
+ * the session's process started belongs to an earlier process: nothing will ever report its end.
+ */
+function shownJobs(jobs: BackgroundJob[] | undefined, entry: Entry): BackgroundJob[] {
+  if (jobs === undefined || entry.closed === true) return [];
+  const processStart = entry.startedAt;
+  return jobs.filter((job) => job.status !== 'running'
+    || processStart === undefined || job.startedAt === undefined || job.startedAt >= processStart);
+}
+
+/**
  * The record for one session. Without a transcript summary it holds only what the registry
  * (and the subagent scan) says: the record of a session still loading, of one without a
  * transcript, and of one whose files could not be read.
@@ -135,6 +146,7 @@ function assemble(entry: Entry, summary?: TranscriptSummary, subagents?: Subagen
   // The number on the card is the count behind the state shown: background only while not busy, none when closed.
   const activeSubagents = closed ? 0 : isNotBusyBranch(entry.status) ? activeBackground : subagents?.active ?? 0;
   const pendingTool = summary?.pendingTool;
+  const jobs = shownJobs(summary?.jobs, entry);
   const state = deriveState({
     closed,
     registryStatus: entry.status,
@@ -143,6 +155,7 @@ function assemble(entry: Entry, summary?: TranscriptSummary, subagents?: Subagen
     activeBackground,
     // A foreground subagent blocks only while the main session waits on the call that started it.
     subagentsBlocking: (subagents?.blocking ?? false) && pendingTool !== undefined && AGENT_TOOLS.has(pendingTool.name),
+    runningJobs: jobs.filter((job) => job.status === 'running').length,
     lastAssistantAt: summary?.lastAssistantAt,
     seenAt,
   });
@@ -184,6 +197,7 @@ function assemble(entry: Entry, summary?: TranscriptSummary, subagents?: Subagen
     lastOutputAt: summary?.lastTextAt,
     activity: closed ? undefined : summary?.activity,
     progress: summary && readTaskProgress(summary.taskCalls),
+    jobs: jobs.length > 0 ? jobs : undefined,
     activeSubagents,
     entrypoint: bounded(entry.entrypoint),
   };

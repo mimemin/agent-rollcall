@@ -11,6 +11,16 @@ export type TaskStatus = 'pending' | 'inProgress' | 'done';
 
 export interface Progress { done: number; total: number; current?: string; items: { label: string; status: TaskStatus }[] }
 
+/** Whether a command a session started in the background still runs, or how it ended. */
+export type JobStatus = 'running' | 'done' | 'failed' | 'stopped';
+
+/**
+ * A command the session runs in the background: a build, a type check, a test run. `label` is the
+ * short description the session gave the command, never the command line. `startedAt` and `endedAt`
+ * are epoch ms.
+ */
+export interface BackgroundJob { status: JobStatus; label?: string; startedAt?: number; endedAt?: number }
+
 /** Everything the panel knows about one session. Every field except id and state may be unknown. */
 export interface SessionRecord {
   id: string;                 // `${source}:${sessionId}`
@@ -35,6 +45,8 @@ export interface SessionRecord {
   lastOutputAt?: number;
   activity?: string;          // e.g. 'Bash: npm run test'
   progress?: Progress;
+  /** Background commands: the running ones, and those that ended since the user's last prompt. Left out when there are none. */
+  jobs?: BackgroundJob[];
   activeSubagents: number;
   entrypoint?: string;        // 'claude-vscode' | 'cli' | …
 }

@@ -315,6 +315,24 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* Background commands, counted by state. A failure is named in words; the error colour only repeats it. */
+.jobs {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--meta-size);
+  color: var(--vscode-descriptionForeground);
+}
+
+.job-count[data-status="running"] {
+  color: var(--vscode-foreground);
+}
+
+.job-count[data-status="failed"] {
+  color: var(--vscode-errorForeground);
+  font-weight: 600;
+}
+
 /* Sessions busy with their own work read quieter than the ones that need the user. */
 .card[data-state="working"] .output,
 .card[data-state="waitingOnSubagents"] .output,
@@ -416,6 +434,7 @@ body {
   white-space: nowrap;
 }
 
+.view[data-mode="rows"] .jobs,
 .view[data-mode="rows"] .lead,
 .view[data-mode="rows"] .output,
 .view[data-mode="rows"] .output-text {
@@ -427,6 +446,10 @@ body {
 }
 
 .view[data-mode="rows"] .lead:not([hidden]) + .output:not([hidden])::before {
+  content: " — ";
+}
+
+.view[data-mode="rows"] .jobs:not([hidden]):has(~ :not([hidden]))::after {
   content: " — ";
 }
 
@@ -671,7 +694,8 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.preview-tasks {
+.preview-tasks,
+.preview-jobs {
   display: grid;
   gap: 1px;
   margin: 2px 0 0;
@@ -706,6 +730,39 @@ body {
 .task-label {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* A background command: its state is a shape and a word; the colour only repeats it. */
+.job {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  color: var(--vscode-descriptionForeground);
+}
+
+.job[data-status="running"] {
+  color: var(--vscode-editorHoverWidget-foreground);
+}
+
+.job[data-status="failed"] .task-marker,
+.job[data-status="failed"] .job-state {
+  color: var(--vscode-errorForeground);
+}
+
+.job[data-status="done"] .task-marker {
+  color: var(--vscode-charts-green);
+}
+
+.job-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.job-state {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .preview-output {
@@ -783,6 +840,7 @@ body {
     white-space: nowrap;
   }
 
+  .view[data-mode="auto"] .jobs,
   .view[data-mode="auto"] .lead,
   .view[data-mode="auto"] .output,
   .view[data-mode="auto"] .output-text {
@@ -794,6 +852,10 @@ body {
   }
 
   .view[data-mode="auto"] .lead:not([hidden]) + .output:not([hidden])::before {
+    content: " — ";
+  }
+
+  .view[data-mode="auto"] .jobs:not([hidden]):has(~ :not([hidden]))::after {
     content: " — ";
   }
 }

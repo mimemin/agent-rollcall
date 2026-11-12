@@ -6,7 +6,7 @@
 // `TranscriptReader` feeds it the lines appended to the file since the last call.
 import { open, type FileHandle } from 'node:fs/promises';
 import { clampStart, clampText, stripControl } from '../../model/format';
-import { zeroTokens, type TokenTotals } from '../../model/sessionRecord';
+import { zeroTokens, type BackgroundJob, type JobStatus, type TokenTotals } from '../../model/sessionRecord';
 
 export const MAX_LAST_TEXT = 4000;
 const MAX_ACTIVITY = 80;
@@ -19,6 +19,17 @@ const TASK_TOOLS: ReadonlySet<string> = new Set(TASK_TOOL_NAMES);
 export const AGENT_TOOL_NAMES: readonly string[] = ['Agent', 'Task'];
 
 const ENDED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'stop_sequence']);
+
+/** At most this many background commands are held per session; ended ones are dropped first. */
+export const MAX_JOBS = 30;
+/** The tool a session stops its background work with; its answer names the task in `toolUseResult.task_id`. */
+const STOP_TOOL = 'TaskStop';
+/** How the text that reports the end of background work begins (see the internals note). */
+const NOTIFICATION_OPEN = '<task-notification>';
+/** The status words that end a background command. Any other word ends it as stopped. */
+const ENDED_STATUS: ReadonlyMap<string, JobStatus> = new Map([
+  ['completed', 'done'], ['failed', 'failed'], ['stopped', 'stopped'], ['killed', 'stopped'],
+]);
 /** Every other free-text field that leaves the reader is cut to this many characters. */
 const MAX_FIELD = 200;
 
@@ -39,6 +50,11 @@ export interface TranscriptSummary {
   turnEnded: boolean;
   pendingTool?: { id: string; name: string; label: string };
   taskCalls: TaskCall[];
+  /**
+   * Background commands in start order: the running ones, and those that ended since the user's last
+   * prompt. Left out when there are none.
+   */
+  jobs?: BackgroundJob[];
 }
 
 type Json = Record<string, unknown>;
@@ -69,6 +85,19 @@ function resultTextOf(content: unknown): string | undefined {
   const texts = content.flatMap((b) => (isObject(b) && b.type === 'text' && typeof b.text === 'string' ? [b.text] : []));
   return texts.length > 0 ? texts.join('\n') : undefined;
 }
+
+/** The trimmed text between `<name>` and `</name>` in `text`, or undefined when either is missing. */
+function tagText(text: string, name: string): string | undefined {
+  const open = `<${name}>`;
+  const start = text.indexOf(open);
+  const end = start === -1 ? -1 : text.indexOf(`</${name}>`, start + open.length);
+  return end === -1 ? undefined : text.slice(start + open.length, end).trim();
+}
+
+/** Whether `text` is a notification Claude Code wrote, not a prompt that merely quotes one. */
+const isNotification = (text: string): boolean => text.trimStart().startsWith(NOTIFICATION_OPEN);
+
+const isToolResult = (block: unknown): block is Json => isObject(block) && block.type === 'tool_result';
 
 /** `"<tool>: <first string value of the input, one line, at most 80 chars>"`, or `"<tool>"`. `tool` is already bounded. */
 function activityLabel(tool: string, input: unknown): string {
@@ -118,6 +147,10 @@ export class TranscriptAccumulator {
   private taskCalls: TaskCall[] = [];
   /** Task calls whose `tool_result` has not been read yet, by `tool_use` id. */
   private readonly taskCallsAwaitingResult = new Map<string, TaskCall>();
+  /** What each unanswered call says it does (`input.description`), by `tool_use` id. */
+  private readonly descriptions = new Map<string, string>();
+  /** Background commands by the `tool_use` id that started them, in start order; `taskId` is Claude Code's own id for the command. */
+  private readonly jobs = new Map<string, { taskId: string; job: BackgroundJob }>();
 
   /** Takes one parsed line. Anything that is not a known, well-formed entry is ignored. */
   add(entry: unknown): void {
@@ -134,7 +167,13 @@ export class TranscriptAccumulator {
         this.addAssistant(entry, at);
         return;
       case 'user':
-        this.addUser(entry);
+        this.addUser(entry, at);
+        return;
+      case 'queue-operation':
+        // Written when background work ends; the same text is delivered to the session later.
+        if (entry.operation === 'enqueue' && typeof entry.content === 'string' && isNotification(entry.content)) {
+          this.endJobs(entry.content, at);
+        }
         return;
       default:
         // Includes `api-request-blob`, whose copies of tool_use blocks must not be counted.
@@ -198,6 +237,9 @@ export class TranscriptAccumulator {
     if (id === undefined) return;
     this.unanswered.delete(id); // a repeated id moves to the end
     this.unanswered.set(id, { id, name, label });
+    const description = isObject(block.input) ? bounded(str(block.input, 'description')) : undefined;
+    if (description === undefined || description.trim() === '') this.descriptions.delete(id);
+    else this.descriptions.set(id, description);
     if (TASK_TOOLS.has(rawName)) this.addTaskCall({ tool: rawName, toolUseId: id, input: block.input, at });
   }
 
@@ -214,15 +256,26 @@ export class TranscriptAccumulator {
     this.taskCallsAwaitingResult.set(call.toolUseId, call);
   }
 
-  private addUser(entry: Json): void {
+  private addUser(entry: Json, at: number | undefined): void {
     const message = entry.message;
     if (!isObject(message)) return;
-    if (hasPromptContent(message)) this.promptSinceAssistant = true;
-    if (!Array.isArray(message.content)) return;
-    for (const block of message.content) {
-      if (!isObject(block) || block.type !== 'tool_result') continue;
+    const content = message.content;
+    const prompt = hasPromptContent(message);
+    if (prompt) this.promptSinceAssistant = true;
+    const results = Array.isArray(content) ? content.filter(isToolResult) : [];
+    if (typeof content === 'string' && isNotification(content)) this.endJobs(content, at);
+    // Ended commands are the results of the last request: the user's next prompt starts a new one.
+    else if (prompt && entry.isMeta !== true && results.length === 0) this.forgetEndedJobs();
+    for (const block of results) {
       const id = str(block, 'tool_use_id');
       if (id === undefined) continue;
+      // `toolUseResult` describes the entry's one result; beside several results it says nothing about each.
+      if (results.length === 1 && block.is_error !== true) {
+        const tool = this.unanswered.get(id)?.name;
+        this.startJob(id, tool, this.descriptions.get(id), entry.toolUseResult, at);
+        if (tool === STOP_TOOL) this.stopJob(entry.toolUseResult, at);
+      }
+      this.descriptions.delete(id);
       this.unanswered.delete(id);
       const call = this.taskCallsAwaitingResult.get(id);
       if (call === undefined) continue;
@@ -230,6 +283,62 @@ export class TranscriptAccumulator {
       const text = resultTextOf(block.content);
       if (text !== undefined) call.resultText = clampStart(stripControl(text), MAX_FIELD);
       call.isError = block.is_error === true;
+    }
+  }
+
+  /** A call answered with a background task id started a command that runs on after the answer. */
+  private startJob(id: string, tool: string | undefined, label: string | undefined, result: unknown, at: number | undefined): void {
+    const taskId = isObject(result) ? result.backgroundTaskId : undefined;
+    if (typeof taskId !== 'string') return;
+    // Subagents are counted from their own files (`subagents.ts`).
+    if (tool !== undefined && AGENT_TOOL_NAMES.includes(tool)) return;
+    const job: BackgroundJob = { status: 'running' };
+    if (label !== undefined) job.label = label;
+    if (at !== undefined) job.startedAt = at;
+    this.jobs.delete(id);
+    this.jobs.set(id, { taskId, job });
+    while (this.jobs.size > MAX_JOBS) {
+      let drop: string | undefined;
+      for (const [key, held] of this.jobs) {
+        drop ??= key;
+        if (held.job.status === 'running') continue;
+        drop = key;
+        break;
+      }
+      if (drop === undefined) break;
+      this.jobs.delete(drop);
+    }
+  }
+
+  /** Ends the running commands that the notifications in `text` name. A command ends once. */
+  private endJobs(text: string, at: number | undefined): void {
+    for (const part of text.split(NOTIFICATION_OPEN).slice(1)) {
+      // The ids and the status come before the summary, which is free text and may quote anything.
+      const head = part.split('<summary>')[0] ?? '';
+      const id = tagText(head, 'tool-use-id');
+      const word = tagText(head, 'status');
+      const job = id === undefined ? undefined : this.jobs.get(id)?.job;
+      // No status: an event of something that still runs (a monitor line), not its end.
+      if (job === undefined || job.status !== 'running' || word === undefined || word === '') continue;
+      job.status = ENDED_STATUS.get(word) ?? 'stopped';
+      if (at !== undefined) job.endedAt = at;
+    }
+  }
+
+  /** A command the session stops itself sends no notification (seen in 2.1.322): the answer to the stop call ends it. */
+  private stopJob(result: unknown, at: number | undefined): void {
+    const taskId = isObject(result) ? result.task_id : undefined;
+    if (typeof taskId !== 'string') return;
+    for (const held of this.jobs.values()) {
+      if (held.taskId !== taskId || held.job.status !== 'running') continue;
+      held.job.status = 'stopped';
+      if (at !== undefined) held.job.endedAt = at;
+    }
+  }
+
+  private forgetEndedJobs(): void {
+    for (const [id, held] of this.jobs) {
+      if (held.job.status !== 'running') this.jobs.delete(id);
     }
   }
 
@@ -246,6 +355,7 @@ export class TranscriptAccumulator {
       pendingTool: pendingTool && { ...pendingTool },
       // Copies: a call's result is filled in later and must not change a summary already handed out.
       taskCalls: this.taskCalls.map((call) => ({ ...call })),
+      jobs: this.jobs.size === 0 ? undefined : [...this.jobs.values()].map((held) => ({ ...held.job })),
     };
     for (const key of Object.keys(summary) as (keyof TranscriptSummary)[]) {
       if (summary[key] === undefined) delete summary[key];

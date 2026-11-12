@@ -17,6 +17,9 @@ The first version, planned as 0.1.0. It stays here until it has been accepted in
 - Five states: *Working*, *Waiting on subagents* (or *Waiting on background work*), *Waiting for you*, *Your turn*
   (marked "question" when the last message ends with one) and *Idle*. Idle sessions collapse into one line pinned
   to the bottom edge of the panel, which expands upward.
+- Background commands of a session (a build, a type check, a test run) as one line on the card, such as
+  `Background: 1 failed · 2 running · 1 done`, and as a list in the preview. A session with a command still running
+  stays on a card after you have seen its last message.
 - After a reload or restart of the window, the sessions that were open in it keep their cards as **Closed** until
   they run again; a click opens the session, and the **×** on the card removes it.
 - Exact progress (`4/9`, a bar and the current item) for sessions that use Claude Code's task tools; nothing is shown

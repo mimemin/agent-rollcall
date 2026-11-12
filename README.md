@@ -28,8 +28,12 @@ Each session that is busy or needs you gets a card. A card shows, top to bottom:
 1. **State**, with an icon and a word (never colour alone), and how long the session has been in that state.
 2. **Title** of the session, as Claude Code named it.
 3. **Progress**, such as `4/9` with a bar and the current item, only when it is known exactly (see [Progress](#progress)).
-4. **What it is doing or waiting for**, such as `Bash: npm run test`, then the end of the last message the agent wrote.
-5. **Footer**, under a thin line: git branch on the left; model · effort and the tokens the session has processed so
+4. **Background commands**, such as `Background: 1 failed · 2 running · 1 done`, when the session started commands
+   in the background (a build, a type check, a test run): how many still run and how the others ended. Ended ones
+   stay until your next prompt in that session. The card never shows a command line; the preview lists each command
+   under the short description the session gave it.
+5. **What it is doing or waiting for**, such as `Bash: npm run test`, then the end of the last message the agent wrote.
+6. **Footer**, under a thin line: git branch on the left; model · effort and the tokens the session has processed so
    far on the right. The model is shown without its `claude-` prefix; the preview has the full id. A `+` after the
    token count means its subagents have not all been counted yet. The session's peer name, the name you give another
    session to message this one, is in the preview with a copy button.
@@ -39,7 +43,7 @@ The five states:
 | State | Meaning |
 | --- | --- |
 | **Working** | The session is doing its own work. If subagents run beside it, the chip adds how many. |
-| **Waiting on subagents** | The session produces nothing itself while subagents it started are still running; the chip shows how many. When it waits on other background work instead, such as a long shell command, the card says **Waiting on background work**. |
+| **Waiting on subagents** | The session produces nothing itself while subagents it started are still running; the chip shows how many. When it waits on other background work instead, such as a long shell command, the card says **Waiting on background work**. A session you have already looked at also stays on a card in this state while a command it started in the background still runs. |
 | **Waiting for you** | A permission or question dialog is open in the session. The card shows what it is waiting for and, when known, the tool call. |
 | **Your turn** | The turn is finished and you have not looked at it since. If the last message ends with a question, the chip adds "question". |
 | **Idle** | The turn is finished and you have seen it. Idle sessions leave the grid and collapse into one "N idle sessions" line pinned to the bottom edge of the panel, like a footer; it expands upward to a plain list. When every session is idle, the panel says "No active sessions." above it. |

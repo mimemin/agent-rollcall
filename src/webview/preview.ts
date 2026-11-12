@@ -4,9 +4,9 @@
 // model. Every text enters through `textContent`; transcript text is untrusted.
 import { clampText, formatTokens } from '../model/format';
 import { isCard } from '../model/order';
-import type { Progress, SessionRecord, TokenTotals } from '../model/sessionRecord';
+import type { JobStatus, Progress, SessionRecord, TokenTotals } from '../model/sessionRecord';
 import type { StringKey, Strings } from '../view/strings';
-import { chipLabel, line, setAge, titleText, tokenFigure } from './card';
+import { chipLabel, JOB_KEYS, jobsOf, line, setAge, titleText, tokenFigure } from './card';
 import { CopyLabel, el, setAttr, showText, uniqueId } from './dom';
 import type { ViewModel, ViewRecord, WebviewMessage } from './protocol';
 
@@ -23,6 +23,7 @@ const TOKEN_ROWS: [keyof TokenTotals, StringKey][] = [
   ['input', 'field.input'], ['output', 'field.output'], ['cacheRead', 'field.cacheRead'], ['cacheWrite', 'field.cacheWrite'],
 ];
 const TASK_MARKERS: Record<Progress['items'][number]['status'], string> = { done: '✓', inProgress: '▸', pending: '○' };
+const JOB_MARKERS: Record<JobStatus, string> = { running: '▸', done: '✓', failed: '✕', stopped: '■' };
 
 export interface Box { left: number; top: number; right: number; bottom: number }
 
@@ -95,6 +96,12 @@ class PreviewView {
   private readonly tasksCount = el('span', 'preview-tasks-count');
   private readonly taskList = el('ol', 'preview-tasks');
   private taskSignature = '';
+  private readonly jobs = el('section', 'preview-jobs-block');
+  private readonly jobsLabel = el('div', 'preview-tasks-heading preview-jobs-label');
+  private readonly jobList = el('ol', 'preview-jobs');
+  private jobSignature = '';
+  /** The age of each listed command: counted from its start while it runs, from its end after. */
+  private jobAges: { age: HTMLElement; sep: HTMLElement; since: number | undefined }[] = [];
   private readonly output = el('div', 'preview-output');
   private readonly openButton = el('button', 'preview-action');
   private readonly copyButton = el('button', 'preview-action');
@@ -155,7 +162,8 @@ class PreviewView {
     this.tasks.append(tasksHeading, this.taskList);
 
     const content = el('div', 'preview-body');
-    content.append(this.fields, this.tokenTable, this.tasks, this.output);
+    this.jobs.append(this.jobsLabel, this.jobList);
+    content.append(this.fields, this.tokenTable, this.tasks, this.jobs, this.output);
 
     const footer = el('div', 'preview-footer');
     for (const button of [this.openButton, this.copyButton, this.seenButton]) button.type = 'button';
@@ -203,6 +211,7 @@ class PreviewView {
 
     this.updateTokens(record, strings, locale);
     this.updateTasks(record.progress, strings);
+    this.updateJobs(record, model);
 
     const loading = record.loading === true;
     this.output.classList.toggle('quiet', loading);
@@ -245,6 +254,48 @@ class PreviewView {
       // The subagent lines stay unknown until every subagent transcript has been counted.
       showText(cells.sub, subagents === undefined ? unknown : formatTokens(subagents[part], locale));
       cells.sub.classList.toggle('unknown', subagents === undefined);
+    }
+  }
+
+  private updateJobs(record: SessionRecord, model: ViewModel): void {
+    const { strings, locale, now } = model;
+    const jobs = jobsOf(record);
+    this.jobs.hidden = jobs.length === 0;
+    if (jobs.length === 0) return;
+    showText(this.jobsLabel, strings['field.jobs']);
+    const items = jobs.map((job) => ({
+      status: job.status,
+      // The session's own description of the command; the command line is never shown.
+      label: line(job.label) ?? strings['job.unnamed'],
+      state: strings[JOB_KEYS[job.status]],
+      since: job.status === 'running' ? job.startedAt : job.endedAt,
+    }));
+    const signature = JSON.stringify(items);
+    if (signature !== this.jobSignature) {
+      this.jobSignature = signature;
+      this.jobAges = [];
+      this.jobList.replaceChildren(...items.map((item) => {
+        const li = el('li', 'job');
+        li.dataset.status = item.status;
+        const marker = el('span', 'task-marker');
+        marker.setAttribute('aria-hidden', 'true');
+        marker.textContent = JOB_MARKERS[item.status];
+        const label = el('span', 'job-label');
+        label.textContent = item.label;
+        const state = el('span', 'job-state');
+        const word = el('span');
+        word.textContent = item.state;
+        const sep = el('span');
+        const age = el('span', 'age');
+        state.append(word, sep, age);
+        this.jobAges.push({ age, sep, since: item.since });
+        li.append(marker, label, state);
+        return li;
+      }));
+    }
+    for (const entry of this.jobAges) {
+      setAge(entry.age, entry.since, now, locale);
+      showText(entry.sep, entry.age.hidden ? undefined : ' · ');
     }
   }
 

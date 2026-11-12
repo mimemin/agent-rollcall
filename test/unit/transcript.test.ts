@@ -2,8 +2,10 @@ import { appendFile, mkdtemp, rename, rm, unlink, writeFile } from 'node:fs/prom
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { MAX_LAST_TEXT, TASK_TOOL_NAMES, TranscriptReader } from '../../src/sources/claude/transcript';
-import { aiTitle, assistantText, assistantToolUse, toolResult, userPrompt } from '../helpers/claudeHome';
+import { MAX_JOBS, MAX_LAST_TEXT, TASK_TOOL_NAMES, TranscriptReader } from '../../src/sources/claude/transcript';
+import {
+  aiTitle, assistantText, assistantToolUse, backgroundEnded, backgroundStarted, taskNotification, toolResult, userPrompt,
+} from '../helpers/claudeHome';
 import { failNext, restoreFs } from '../helpers/failingFs';
 
 const SESSION = '00000000-0000-4000-8000-00000000abcd';
@@ -502,5 +504,199 @@ describe('TranscriptReader', () => {
 
     expect(a.taskCalls).toHaveLength(1);
     expect(b.taskCalls).toHaveLength(1);
+  });
+});
+
+describe('background commands', () => {
+  /** A build the session starts in the background at `s` seconds, answered one second later. */
+  const build = (n: number, s: number, description: string | null = 'Build the shop'): object[] => [
+    assistantToolUse(`mb${n}`, `t${n}`, 'Bash', { command: 'npm run build', ...(description === null ? {} : { description }), run_in_background: true }, at(s)),
+    backgroundStarted(`t${n}`, at(s + 1), `b${n}`),
+  ];
+
+  it('lists a command started in the background as running, under the description the session gave it', async () => {
+    const { reader } = await readerFor([userPrompt('Build it.', at(1)), ...build(1, 2)]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([{ status: 'running', label: 'Build the shop', startedAt: at(3) }]);
+    expect(s.pendingTool).toBeUndefined();
+  });
+
+  it.each([
+    ['completed', 'done'], ['failed', 'failed'], ['stopped', 'stopped'], ['killed', 'stopped'],
+  ])('reads a command that ended as %s as %s', async (word, status) => {
+    const { reader } = await readerFor([
+      userPrompt('Build it.', at(1)), ...build(1, 2), backgroundEnded(SESSION, 't1', word, at(9)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([{ status, label: 'Build the shop', startedAt: at(3), endedAt: at(9) }]);
+  });
+
+  it('leaves out a command without a description of its own name, never the command line', async () => {
+    const { reader } = await readerFor([userPrompt('Build it.', at(1)), ...build(1, 2, null)]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([{ status: 'running', startedAt: at(3) }]);
+  });
+
+  it('does not list a foreground command, a refused background command or a background subagent', async () => {
+    const { reader } = await readerFor([
+      userPrompt('Build it.', at(1)),
+      assistantToolUse('m1', 't1', 'Bash', { command: 'npm run build', description: 'Build the shop' }, at(2)),
+      toolResult('t1', at(3)),
+      assistantToolUse('m2', 't2', 'Bash', { command: 'npm run build', description: 'Build the shop', run_in_background: true }, at(4)),
+      taskResult('t2', 'The user refused this command.', at(5), true),
+      assistantToolUse('m3', 't3', 'Agent', { description: 'Review the cart', prompt: 'Review it.', run_in_background: true }, at(6)),
+      backgroundStarted('t3', at(7), 'a3'),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toBeUndefined();
+  });
+
+  it('lists a command that was moved to the background while it ran', async () => {
+    const { reader } = await readerFor([
+      userPrompt('Run the tests.', at(1)),
+      assistantToolUse('m1', 't1', 'PowerShell', { command: 'npm test', description: 'Run the tests' }, at(2)),
+      backgroundStarted('t1', at(40)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([{ status: 'running', label: 'Run the tests', startedAt: at(40) }]);
+  });
+
+  it("forgets the ended commands at the user's next prompt and keeps the running ones", async () => {
+    const { reader } = await readerFor([
+      userPrompt('Build and test.', at(1)),
+      ...build(1, 2), ...build(2, 4, 'Run the tests'),
+      backgroundEnded(SESSION, 't1', 'failed', at(9)),
+      userPrompt('What about the cart?', at(20)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([{ status: 'running', label: 'Run the tests', startedAt: at(5) }]);
+  });
+
+  it('keeps an ended command through the turn its own notification starts', async () => {
+    const { reader } = await readerFor([
+      userPrompt('Build it.', at(1)), ...build(1, 2),
+      assistantText('m2', 'The build runs in the background.', at(4)),
+      backgroundEnded(SESSION, 't1', 'failed', at(9)),
+      userPrompt(taskNotification('t1', 'failed'), at(10)),
+      { ...(userPrompt('A note Claude Code wrote itself.', at(11)) as object), isMeta: true },
+      assistantText('m3', 'The build failed on the cart page.', at(12)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([{ status: 'failed', label: 'Build the shop', startedAt: at(3), endedAt: at(9) }]);
+  });
+
+  it('reads the end of a command from the delivered notification when no queue entry was written', async () => {
+    const { reader } = await readerFor([
+      userPrompt('Build it.', at(1)), ...build(1, 2), userPrompt(taskNotification('t1', 'completed'), at(10)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([{ status: 'done', label: 'Build the shop', startedAt: at(3), endedAt: at(10) }]);
+  });
+
+  it('keeps a command running through notifications that do not end it', async () => {
+    const quoted = `Why did I get this? ${taskNotification('t1', 'failed')}`;
+    const inSummary = taskNotification('t1', undefined).replace('ended</summary>', 'ended <status>failed</status></summary>');
+    const { reader } = await readerFor([
+      userPrompt('Build it.', at(1)), ...build(1, 2),
+      backgroundEnded(SESSION, 't1', undefined, at(5)),             // an event of the command, not its end
+      backgroundEnded(SESSION, 'another-call', 'failed', at(6)),    // the end of something else
+      { ...(backgroundEnded(SESSION, 't1', 'failed', at(7)) as object), operation: 'remove' },
+      { ...(backgroundEnded(SESSION, 't1', 'failed', at(7)) as object), content: inSummary },
+      { ...(backgroundEnded(SESSION, 't1', 'failed', at(7)) as object), content: 42 },
+      userPrompt(quoted, at(8)),                                    // a prompt that quotes a notification
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([{ status: 'running', label: 'Build the shop', startedAt: at(3) }]);
+  });
+
+  it('ends a command once: a later notification for it changes nothing', async () => {
+    const { reader } = await readerFor([
+      userPrompt('Build it.', at(1)), ...build(1, 2),
+      backgroundEnded(SESSION, 't1', 'completed', at(9)), backgroundEnded(SESSION, 't1', 'failed', at(10)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([{ status: 'done', label: 'Build the shop', startedAt: at(3), endedAt: at(9) }]);
+  });
+
+  /** The answer to a `TaskStop` call that stopped the task `taskId`. */
+  const stopped = (toolUseId: string, taskId: string, when: number): object => ({
+    ...toolResult(toolUseId, when),
+    toolUseResult: { message: `Successfully stopped task: ${taskId} (npm run build)`, task_id: taskId, task_type: 'local_bash', command: 'npm run build' },
+  });
+
+  it('ends a command the session stopped itself, which sends no notification', async () => {
+    const { reader } = await readerFor([
+      userPrompt('Build it.', at(1)), ...build(1, 2), ...build(2, 4, 'Run the tests'),
+      assistantToolUse('m5', 's1', 'TaskStop', { task_id: 'b1' }, at(6)),
+      stopped('s1', 'b1', at(7)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([
+      { status: 'stopped', label: 'Build the shop', startedAt: at(3), endedAt: at(7) },
+      { status: 'running', label: 'Run the tests', startedAt: at(5) },
+    ]);
+  });
+
+  it('keeps a command running when the stop failed, named another task, or was not a stop at all', async () => {
+    const { reader } = await readerFor([
+      userPrompt('Build it.', at(1)), ...build(1, 2),
+      assistantToolUse('m5', 's1', 'TaskStop', { task_id: 'b1' }, at(6)),
+      taskResult('s1', 'Task b1 is not running', at(7), true),
+      assistantToolUse('m6', 's2', 'TaskStop', { task_id: 'b9' }, at(8)),
+      stopped('s2', 'b9', at(9)),
+      assistantToolUse('m7', 's3', 'TaskOutput', { task_id: 'b1' }, at(10)),
+      stopped('s3', 'b1', at(11)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([{ status: 'running', label: 'Build the shop', startedAt: at(3) }]);
+  });
+
+  it('holds a bounded number of commands, dropping ended ones before running ones', async () => {
+    const entries: object[] = [userPrompt('Build everything.', at(1)), ...build(0, 2, 'The first one, still running')];
+    for (let n = 1; n <= MAX_JOBS + 5; n++) {
+      entries.push(...build(n, 10 + n * 2));
+      entries.push(backgroundEnded(SESSION, `t${n}`, 'completed', at(11 + n * 2)));
+    }
+    const { reader } = await readerFor(entries);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toHaveLength(MAX_JOBS);
+    expect(s.jobs?.[0]).toEqual({ status: 'running', label: 'The first one, still running', startedAt: at(3) });
+  });
+
+  it('hands out copies: a later end does not change a summary already returned', async () => {
+    const { path, reader } = await readerFor([userPrompt('Build it.', at(1)), ...build(1, 2)]);
+    const before = await reader.refresh();
+
+    await appendFile(path, line(backgroundEnded(SESSION, 't1', 'completed', at(9))), 'utf8');
+    const after = await reader.refresh();
+
+    expect(before.jobs?.[0]?.status).toBe('running');
+    expect(after.jobs?.[0]?.status).toBe('done');
   });
 });

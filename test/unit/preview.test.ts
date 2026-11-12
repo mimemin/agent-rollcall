@@ -485,3 +485,47 @@ describe('placePreview', () => {
     }
   });
 });
+
+describe('background commands in the preview', () => {
+  const rows = (): HTMLElement[] => [...openDialog().querySelectorAll<HTMLElement>('.preview-jobs li')];
+  const openOn = (jobs: ViewRecord['jobs']): void => {
+    show(makeModel([rec('a', { jobs }), rec('b')]));
+    hover(card('a'));
+    vi.advanceTimersByTime(DELAY);
+  };
+
+  it('lists each command with its state and how long it has run or since when it ended', () => {
+    openOn([
+      { status: 'running', label: 'Build the shop', startedAt: NOW - 125_000 },
+      { status: 'failed', label: 'Run the tests', startedAt: NOW - 300_000, endedAt: NOW - 40_000 },
+      { status: 'done', startedAt: NOW - 300_000, endedAt: NOW - 7_000 },
+      { status: 'stopped', label: 'Watch the logs' },
+    ]);
+
+    expect(text(openDialog().querySelector('.preview-jobs-label'))).toBe('Background commands');
+    expect(rows().map((li) => li.getAttribute('data-status'))).toEqual(['running', 'failed', 'done', 'stopped']);
+    expect(rows().map((li) => text(li.querySelector('.job-label')))).toEqual(['Build the shop', 'Run the tests', 'Command', 'Watch the logs']);
+    expect(rows().map((li) => text(li.querySelector('.job-state')))).toEqual(['running · 2m', 'failed · 40s', 'done · 7s', 'stopped']);
+    expect(rows().map((li) => li.querySelector('.age')?.getAttribute('data-since') ?? null))
+      .toEqual([String(NOW - 125_000), String(NOW - 40_000), String(NOW - 7_000), null]);
+  });
+
+  it('hides the block without background commands', () => {
+    openOn(undefined);
+
+    expect(openDialog().querySelector('.preview-jobs')?.closest('[hidden]')).not.toBeNull();
+  });
+
+  it('follows the commands while it is open', () => {
+    openOn([{ status: 'running', label: 'Build the shop', startedAt: NOW - 5_000 }]);
+
+    show(makeModel([rec('a', { jobs: [{ status: 'done', label: 'Build the shop', startedAt: NOW - 5_000, endedAt: NOW }] }), rec('b')]));
+
+    expect(rows().map((li) => li.getAttribute('data-status'))).toEqual(['done']);
+    expect(text(rows()[0]?.querySelector('.job-state'))).toBe('done · 0s');
+
+    show(makeModel([rec('a'), rec('b')]));
+
+    expect(openDialog().querySelector('.preview-jobs')?.closest('[hidden]')).not.toBeNull();
+  });
+});

@@ -122,6 +122,49 @@ like any `user` entry that is more than tool results, it ends a finished turn
 (so a busy session woken by one reads *Working*, not *Waiting on background
 work*).
 
+### Background commands
+
+Read in 2.1.322 transcripts on 2026-11-12, over about 230 background commands:
+
+- A command goes to the background when its `Bash` or `PowerShell` call has
+  `input.run_in_background: true`. `input.description` is the session's own
+  short description of the command.
+- The call is answered at once. The `tool_result` text reads `Command running
+  in background with ID: <id>. …`, and the entry's `toolUseResult` carries
+  `backgroundTaskId` (string) beside `stdout`, `stderr` and `interrupted`.
+- When the command ends, a `queue-operation` entry with `operation: "enqueue"`
+  is written. Its `content` is a string:
+
+  ```text
+  <task-notification>
+  <task-id>…</task-id>
+  <tool-use-id>…</tool-use-id>
+  <output-file>…</output-file>
+  <status>completed</status>
+  <summary>Background command "…" completed (exit code 0)</summary>
+  </task-notification>
+  ```
+
+  `tool-use-id` is the id of the call that started the command. Status words
+  seen for commands: `completed`, `failed`, `stopped`; `killed` was seen for
+  other background work. The summary is free text and quotes the command line.
+- The same text is delivered to the session afterwards: as a `user` entry whose
+  `message.content` is that string (it starts a turn), or as an `attachment`
+  entry of type `queued_command` when the session was in the middle of a turn.
+  A `queue-operation` with `operation: "remove"` follows.
+- Subagents and monitors report through the same notification. A monitor event
+  carries no `<status>`.
+- A command the session stops itself, with the `TaskStop` tool (`input.task_id`
+  is the background task id), sends **no** notification. The answer to that
+  call has `toolUseResult: { message, task_id, task_type, command }`; a stop of
+  a task that no longer runs is answered with an error instead.
+
+*Inferred*, not verified: that a `backgroundTaskId` on a call without
+`run_in_background` means a foreground command moved to the background while it
+ran; and that a command does not outlive the process that started it (no
+notification was found for commands cut off by a window reload, so Agent
+Rollcall drops a command still running from before the process's `startedAt`).
+
 ### Subagents
 
 `<sessionId>/subagents/agent-<id>.jsonl` holds the subagent's own transcript, in
