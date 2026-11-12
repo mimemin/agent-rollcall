@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { TOOLS } from '../../src/tools/catalog';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SRC = join(ROOT, 'src');
@@ -38,6 +39,11 @@ const violations = shared.flatMap((file) =>
 describe('tool boundary', () => {
   it('shared code names no tool', () => {
     expect(violations).toEqual([]);
+  });
+
+  it('guards the id and the name of every tool in the catalog', () => {
+    // A tool added to the catalog without extending NAMES would slip through the guard above.
+    expect(TOOLS.flatMap((tool) => [tool.id, tool.name]).filter((text) => !NAMES.test(text))).toEqual([]);
   });
 
   it('checks at least the shared entry points', () => {
