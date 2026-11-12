@@ -208,6 +208,23 @@ describe('the on/off setting of a tool', () => {
   });
 });
 
+describe('the claudeHome setting', () => {
+  it('shows the cards of the other home when it changes at runtime', async () => {
+    const second = '00000000-0000-4000-8000-000000000002';
+    const other = await makeClaudeHome([{
+      pid: process.pid, sessionId: second, name: 'webshop-02', status: 'idle', transcript: [userPrompt('Add a coupon field.', at(3))],
+    }]);
+    onTestFinished(other.cleanup);
+    const { posted } = await activated();
+    const shown = (): string[] | undefined => models(posted).at(-1)?.records.map((r) => r.sessionId);
+    await vi.waitFor(() => expect(shown()).toEqual([SESSION]), WAIT);
+
+    changeSetting('agentRollcall.claudeHome', other.home);
+
+    await vi.waitFor(() => expect(shown()).toEqual([second]), WAIT);
+  });
+});
+
 describe('sessions of the last run', () => {
   /** No process has this pid, so the session's registry entry counts as left over. */
   const NO_SUCH_PID = 2_147_483_600;

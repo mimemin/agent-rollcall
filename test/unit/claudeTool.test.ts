@@ -16,6 +16,8 @@ vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode);
 /** 2026-11-11T09:00:00Z plus `s` seconds. */
 const at = (s: number): number => Date.UTC(2026, 10, 11, 9, 0, 0) + s * 1000;
 const SESSION = '00000000-0000-4000-8000-000000000001';
+/** A session of a second home. */
+const OTHER_SESSION = '00000000-0000-4000-8000-000000000002';
 /** No process has this pid, so the session's registry entry counts as left over. */
 const NO_SUCH_PID = 2_147_483_600;
 /** The fake sessions' working folder, built without a literal separator. */
@@ -100,9 +102,20 @@ describe('the Claude Code tool', () => {
 
   it('starts again from another folder when the claudeHome setting changed', async () => {
     const { tool } = await created();
+    const other = await makeClaudeHome([{
+      pid: process.pid, sessionId: OTHER_SESSION, name: 'webshop-02', status: 'idle',
+      transcript: [userPrompt('Add a coupon field.', at(3))],
+    }]);
+    onTestFinished(other.cleanup);
+    tool.start();
+    await vi.waitFor(() => expect(tool.getRecords().map((r) => r.sessionId)).toEqual([SESSION]), WAIT);
 
+    mock.settings['agentRollcall.claudeHome'] = other.home;
     expect(tool.affectedBy((key) => key === 'claudeHome')).toBe(true);
     expect(tool.affectedBy((key) => key === 'viewMode')).toBe(false);
+    tool.start();
+
+    await vi.waitFor(() => expect(tool.getRecords().map((r) => r.sessionId)).toEqual([OTHER_SESSION]), WAIT);
   });
 
   it('reads nothing and fires nothing once it is disposed', async () => {
