@@ -32,8 +32,15 @@ export interface Box { left: number; top: number; right: number; bottom: number 
  * Where the preview's top-left corner goes, in the coordinates of `anchor` and `area`: beside the
  * card (right, then left) where there is room, else below or above it, else over it. The result
  * always keeps a preview of `size` inside `area` (less a small margin), as long as it fits at all.
+ * A click on a card opens its session, so a preview that has to cover the card keeps off the spot
+ * under `pointerX` (the pointer's horizontal position) whenever the view is wide enough for that.
  */
-export function placePreview(anchor: Box, size: { width: number; height: number }, area: Box): { left: number; top: number } {
+export function placePreview(
+  anchor: Box,
+  size: { width: number; height: number },
+  area: Box,
+  pointerX?: number,
+): { left: number; top: number } {
   const minX = area.left + MARGIN;
   const maxX = area.right - MARGIN - size.width;
   const minY = area.top + MARGIN;
@@ -49,6 +56,12 @@ export function placePreview(anchor: Box, size: { width: number; height: number 
   if (below <= maxY) return { left: clampX(anchor.left), top: below };
   const above = anchor.top - GAP - size.height;
   if (above >= minY) return { left: clampX(anchor.left), top: above };
+  if (pointerX !== undefined) {
+    // Over the card, at the end of the view farther from the pointer; the other end if that one still covers it.
+    const ends = pointerX < (minX + maxX + size.width) / 2 ? [maxX, minX] : [minX, maxX];
+    const clear = ends.find((x) => pointerX < x || pointerX > x + size.width);
+    if (clear !== undefined) return { left: clear, top: clampY(anchor.top) };
+  }
   return { left: clampX(anchor.left), top: clampY(anchor.top) };
 }
 
@@ -376,6 +389,10 @@ export function attachPreview(
   let pending: HTMLElement | undefined;
   let openTimer: ReturnType<typeof setTimeout> | undefined;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Where the pointer last was, so a preview that must cover its card leaves that spot clickable. */
+  let pointerX: number | undefined;
+  /** The pointer's position when the open preview opened: frozen, so a redraw never moves it to the other end. */
+  let placedAt: number | undefined;
 
   const cardOf = (target: EventTarget | null): HTMLElement | undefined => {
     if (!(target instanceof Element) || preview.contains(target)) return undefined;
@@ -407,7 +424,7 @@ export function attachPreview(
     preview.style.setProperty('max-width', `${Math.max(0, area.right - area.left - 2 * MARGIN)}px`);
     preview.style.setProperty('max-height', `${Math.max(0, area.bottom - area.top - 2 * MARGIN)}px`);
     const box = preview.getBoundingClientRect();
-    const place = placePreview(anchor.getBoundingClientRect(), { width: box.width, height: box.height }, area);
+    const place = placePreview(anchor.getBoundingClientRect(), { width: box.width, height: box.height }, area, placedAt);
     preview.style.setProperty('left', `${Math.round(place.left - area.left + root.scrollLeft)}px`);
     preview.style.setProperty('top', `${Math.round(place.top - area.top + root.scrollTop)}px`);
   }
@@ -421,6 +438,7 @@ export function attachPreview(
     if (record === undefined || current === undefined || !isCard(record.state)) return;
     anchor = card;
     mode = how;
+    placedAt = how === 'hover' ? pointerX : undefined;
     view.update(record, current);
     if (preview.parentElement !== root) root.append(preview);
     position();
@@ -458,7 +476,12 @@ export function attachPreview(
     }, model()?.previewDelayMs ?? 0);
   };
 
+  root.addEventListener('mousemove', (event) => {
+    if (!preview.contains(event.target as Node | null)) pointerX = event.clientX;
+  });
+
   root.addEventListener('mouseover', (event) => {
+    if (!preview.contains(event.target as Node | null)) pointerX = event.clientX;
     if (anchor !== undefined && within(event.target)) cancelClose();
     const card = cardOf(event.target);
     if (card === undefined || card === anchor || card === pending || mode === 'keyboard') return;

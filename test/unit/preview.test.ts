@@ -559,6 +559,43 @@ describe('placePreview', () => {
     expect(inside(below, size, a) && inside(above, size, a)).toBe(true);
   });
 
+  describe('over a full-width card in a short, wide view', () => {
+    const a = area(1100, 260);
+    const size = { width: 416, height: 250 };
+    const card = rect(8, 8, 1092, 60);
+
+    it('keeps the pointer on the card by standing at the far end from a pointer at the left', () => {
+      const p = placePreview(card, size, a, 200);
+
+      expect(p.left).toBeGreaterThan(200);
+      expect(inside(p, size, a)).toBe(true);
+    });
+
+    it('stands at the left end for a pointer at the right', () => {
+      const p = placePreview(card, size, a, 900);
+
+      expect(p.left + size.width).toBeLessThan(900);
+      expect(inside(p, size, a)).toBe(true);
+    });
+
+    it('leaves the pointer uncovered wherever it is, when the view is wide enough for that', () => {
+      for (const x of [10, 150, 300, 550, 800, 1000, 1090]) {
+        const p = placePreview(card, size, a, x);
+
+        expect(x < p.left || x > p.left + size.width, `pointer at ${x}`).toBe(true);
+      }
+    });
+
+    it('keeps the old place without a pointer (keyboard), and stays inside a view too narrow to dodge', () => {
+      expect(placePreview(card, size, a).left).toBe(8);
+
+      const narrow = area(480, 260);
+      const p = placePreview(rect(8, 8, 472, 60), { width: 380, height: 250 }, narrow, 240);
+
+      expect(inside(p, { width: 380, height: 250 }, narrow)).toBe(true);
+    });
+  });
+
   it('always stays fully inside the view, whatever the corner and size', () => {
     for (const [w, h] of [[820, 480], [480, 480], [820, 200]] as const) {
       const a = area(w, h);
