@@ -17,8 +17,9 @@ reorders them.
 from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
 will replace it.*
 
-> **Status: pre-release.** Version 0.1.0 has not been released yet. Its behaviour is covered by automated tests
-> and was checked in a browser harness; it has not yet been accepted in day-to-day use in a real VS Code window.
+> **Status: pre-release.** No version has been published yet. The current build is 0.2.0
+> ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
+> VS Code on Windows; nobody else has tried it, and it has not run on macOS or Linux.
 > Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic; see
 > [Trademarks](#trademarks).
 
@@ -83,18 +84,20 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
   **Agent Rollcall: Show Sessions** from the Command Palette, or click the status bar item. The view never opens or
   focuses itself. You can drag it elsewhere; it adapts to its size.
 - **Status bar.** The item reads **Sessions: N**, where N counts the active sessions: every session that is not
-  *Idle*. It takes the warning colour while a session is *Waiting for you*. Its hover lists the active sessions
-  with their states, the ones that need you first, and a link that opens the panel; it works while the panel is
-  closed. The view's tab carries a badge with the number of sessions that need you (*Waiting for you*, *Your
-  turn* or *Unanswered question*).
+  *Idle*. It takes the warning colour while a session is *Waiting for you*. Its hover lists the active sessions,
+  the ones that need you first, and has a link that opens the panel; it works while the panel is closed. Each
+  session is one item: its state, its title, and what it waits for or the end of its last message. A working
+  session's item stops at the title; what it is doing is on its card. The view's tab carries a badge with the
+  number of sessions that need you (*Waiting for you*, *Your turn* or *Unanswered question*).
 - **Go to a session.** Click a card, or focus it and press Enter. This opens the session's tab in the official
   Claude Code extension and marks the session as seen. See [which sessions can be opened](#which-sessions-can-be-opened).
 - **Preview.** Rest the pointer on a card's message (the lines under its title), or focus the card and press Space,
   to see more: state, tool, peer name, branch and folder, model and effort, a token breakdown with the current
   context size, the task list when known, a longer part of the last message, and the buttons **Go to session**,
-  **Copy name** and **Mark as seen**. Escape closes it. The preview stays inside the panel, so a short panel shows
-  less of it. Only the message opens it (the title, on a card that has no message yet), and where the panel has
-  room it leaves those lines uncovered, so a click there still goes to the session.
+  **Copy name** and **Mark as seen**. The preview stays inside the panel, so a short panel shows less of it. Only
+  the message opens it (the title, on a card that has no message yet), and where the panel has room it leaves
+  those lines uncovered, so a click there still goes to the session. Escape or its **×** closes it, and it then
+  stays closed until the pointer has left those lines.
 - **Reorder.** Drag a card, or focus it and press Alt and an arrow key. The order is remembered across restarts and
   shared by all VS Code windows. New sessions are added at the end; existing cards keep their place.
 - **Seen.** A session counts as seen when you click its card, use **Mark as seen**, or switch to its tab from
@@ -184,7 +187,7 @@ Agent Rollcall reads local files and shows them. Nothing else.
 | Claude Code | File formats observed in Claude Code 2.1.319 and 2.1.322. |
 | Official Claude Code extension | `anthropic.claude-code` 2.1.322; how it opens a session was read from its code, not run. |
 | VS Code | 1.95 or later, desktop. |
-| Windows | Developed and unit-tested on Windows 11; not yet run in a real VS Code window. |
+| Windows | Developed and unit-tested on Windows 11, where its author uses it every day. |
 | macOS, Linux | Expected to work (paths come from the home folder, no shell is used), but untested in a window. CI runs the unit tests on Ubuntu as well as Windows. |
 
 The extension runs on your local machine. In a remote window (SSH, WSL, a container) it reads the local Claude Code

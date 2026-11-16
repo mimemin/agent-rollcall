@@ -5,9 +5,47 @@ All notable changes to Agent Rollcall are recorded in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+No version has been published yet. The versions below are builds the author installed from a package file and used;
+a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTING.md#releasing)).
+
 ## [Unreleased]
 
-The first version, planned as 0.1.0. It stays here until it has been accepted in a real VS Code window.
+## [0.2.0] - 2026-11-17
+
+Not published. What changed since 0.1.0, found in daily use.
+
+### Added
+
+- The tool a session belongs to, as its logo in the tool's colour on every card and every idle row, and as a *Tool*
+  row in the preview. The logos are the only colours in the panel that do not come from the VS Code theme.
+- A setting, `agentRollcall.claudeCode.enabled`, on by default. When it is off, Claude Code's sessions are neither
+  read nor shown.
+
+### Changed
+
+- The preview opens when the pointer rests on a card's message (on its title, for a card that has no message yet),
+  no longer anywhere on the card. Where the panel has room the preview leaves those lines uncovered, so a click
+  there still goes to the session. After its **×** or Escape it stays closed until the pointer has left them.
+- A session whose turn ended while a command it started in the background still runs reads *Waiting on background
+  work* whether you have looked at it or not. Before, it read *Your turn* until you looked at it. A last message
+  that ends with a question still makes it *Your turn*, and so does the end of the command if the session stays
+  quiet.
+- The layout button in the view's title bar switches between the view modes *Auto* and *Rows* at every press,
+  instead of opening a list. Like VS Code's own view buttons it shows the icon of the mode a press moves to; its
+  tooltip names that mode and the one in use. *Cards* is chosen with **Agent Rollcall: Choose View Mode** in the
+  Command Palette, or in the settings.
+- The status bar hover shows the sessions as a list, one item each. The item of a working session is its state and
+  title; what it is doing is on its card.
+
+### Fixed
+
+- In a narrow panel the preview covered its card, came back right after it was closed, and kept a click from
+  reaching the card.
+- The status bar hover was redrawn every few seconds while a session worked, which showed as a flicker.
+
+## [0.1.0] - 2026-11-12
+
+Not published. The first build.
 
 ### Added
 
@@ -22,15 +60,13 @@ The first version, planned as 0.1.0. It stays here until it has been accepted in
   the sessions that need you.
 - Background commands of a session (a build, a type check, a test run) as one line on the card, such as
   `Background: 1 failed · 2 running · 1 done`, and as a list in the preview. A session with a command still running
-  reads *Waiting on background work* until it ends, whether you have seen its last message or not.
+  stays on a card after you have seen its last message.
 - After a reload or restart of the window, the sessions that were open in it keep their cards as **Closed** until
   they run again; a click opens the session, and the **×** on the card removes it.
 - Exact progress (`4/9`, a bar and the current item) for sessions that use Claude Code's task tools; nothing is shown
   otherwise.
-- A preview when the pointer rests on a card's message, or on Space, with a token breakdown, the task list, a
-  longer part of the last message and the actions *Go to session*, *Copy name* and *Mark as seen*.
-- The tool a session belongs to, as its logo in the tool's colour on every card and every idle row, and as a *Tool*
-  row in the preview.
+- A preview on hover, or on Space, with a token breakdown, the task list, a longer part of the last message and the
+  actions *Go to session*, *Copy name* and *Mark as seen*.
 - *Go to session* opens the session's tab in the official Claude Code extension, for sessions that extension runs in
   the current window. Other sessions say why they cannot be opened. No process is ever started.
 - Seen marks: a session becomes *Your turn* when it finishes a turn you have not looked at, and is marked seen when
@@ -39,13 +75,12 @@ The first version, planned as 0.1.0. It stays here until it has been accepted in
   are shared by all VS Code windows and survive restarts.
 - A status bar item, **Sessions: N**, counting the active sessions, with a hover that lists them and their states.
   The view's tab carries a badge with the number of sessions that need you.
-- View modes *Auto*, *Cards* and *Rows*, a button in the view's title bar that switches between Auto and Rows,
-  and a layout that adapts to wide, narrow and short panels.
-- Colours, fonts and borders taken from the active VS Code theme; the panel carries no palette of its own beyond the
-  tool logos.
+- View modes *Auto*, *Cards* and *Rows*, and a layout that adapts to wide, narrow and short panels.
+- Colours, fonts and borders taken from the active VS Code theme; the panel carries no palette of its own.
 - English and Turkish UI.
-- Settings `agentRollcall.viewMode`, `agentRollcall.claudeHome`, `agentRollcall.claudeCode.enabled` (on by default;
-  off, Claude Code's sessions are neither read nor shown) and `agentRollcall.previewDelayMs`.
+- Settings `agentRollcall.viewMode`, `agentRollcall.claudeHome` and `agentRollcall.previewDelayMs`.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.2.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#020---2026-11-17
+[0.1.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#010---2026-11-12
