@@ -46,7 +46,7 @@ The six states:
 | State | Meaning |
 | --- | --- |
 | **Working** | The session is doing its own work. If subagents run beside it, the chip adds how many. |
-| **Waiting on subagents** | The session produces nothing itself while subagents it started are still running; the chip shows how many. When it waits on other background work instead, such as a long shell command, the card says **Waiting on background work**. A session you have already looked at also stays on a card in this state while a command it started in the background still runs. |
+| **Waiting on subagents** | The session produces nothing itself while subagents it started are still running; the chip shows how many. When it waits on other background work instead, such as a long shell command, the card says **Waiting on background work**. A session whose turn has ended is also in this state while a command it started in the background still runs, whether you have looked at it or not; only a last message that ends with a question makes it **Your turn** meanwhile. |
 | **Waiting for you** | A permission or question dialog is open in the session. The card shows what it is waiting for and, when known, the tool call. |
 | **Your turn** | The turn is finished and you have not looked at it since. If the last message ends with a question, the chip adds "question". |
 | **Unanswered question** | The last message ends with a question, and you have looked at it without answering. The card stays where it is, marked with a question mark, until you reply or move it to the idle sessions with the **×** in its corner. A newer question brings it back. |

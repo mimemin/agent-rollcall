@@ -156,11 +156,16 @@ Details:
   subagent transcript is waiting on other background work (for example a
   background shell command). Show it as *Waiting on background work*, the same
   visual state without a subagent count. **Design call.**
-- A session that is no longer busy, whose last message has been seen, but which
-  has a background command still running (§5.6a) also reads *Waiting on
-  background work* instead of joining the idle line: the owner asked for a build
-  and wants to see that it still runs. An unseen message still makes it *Your
-  turn*. (Owner request, 2026-11-12.)
+- A session that is no longer busy but has a background command still running
+  (§5.6a) also reads *Waiting on background work* instead of joining the idle
+  line: the owner asked for a build and wants to see that it still runs. (Owner
+  request, 2026-11-12.) This holds whether its last message has been seen or
+  not: the command will wake the session, so the turn is not the user's yet.
+  The first build showed *Your turn* until the message was seen; the owner
+  found a session that said "the build still runs" in blue, and saw it turn to
+  *Waiting on background work* only after a visit (2026-11-17). An unseen
+  message that ends with a question is still *Your turn*, and an unseen message
+  becomes *Your turn* when the last command ends without waking the session.
 - A session whose process has exited is dropped from the panel.
 
 Which sessions get a card — Owner decision, to be tuned in use: Working, Waiting
@@ -248,9 +253,9 @@ answering.
 - It counts among the sessions that need the user: the view badge and the
   status bar's "need you" figure include it. **Design call**, stated to the
   owner.
-- Order of precedence: background subagents and an unseen message come first;
-  an unanswered question comes before *Waiting on background work* for a seen
-  session.
+- Order of precedence: background subagents come first, then an unseen
+  question, then an unseen message of a session with no background command
+  running; an unanswered question comes before *Waiting on background work*.
 - The set-aside marks are stored beside the seen marks (ids and times only),
   shared by all windows, merged and pruned the same way.
 - Limit: a message that lists questions and ends with a full stop is not
@@ -306,7 +311,9 @@ Rules (**design calls**):
 - At most 30 commands are held per session, ended ones dropped first.
 
 Known limits: a watcher or a dev server started in the background keeps its
-session on a card for as long as it runs. Whether the registry stays `busy`
+session on a card for as long as it runs, and for that long a finished turn of
+that session reads *Waiting on background work*, not *Your turn*, unless its
+message ends with a question. Whether the registry stays `busy`
 while only a background command runs was not checked; both cases end in the
 same state.
 

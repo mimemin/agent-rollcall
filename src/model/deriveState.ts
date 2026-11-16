@@ -41,12 +41,16 @@ export function deriveState(i: StateInputs): SessionState {
   }
   // A foreground subagent runs only inside a busy turn: one left unfinished (interrupted) says nothing here.
   if (i.activeBackground > 0) return 'waitingOnSubagents';
-  if (i.lastAssistantAt !== undefined && (i.seenAt === undefined || i.lastAssistantAt > i.seenAt)) return 'yourTurn';
+  const unseen = i.lastAssistantAt !== undefined && (i.seenAt === undefined || i.lastAssistantAt > i.seenAt);
+  const jobsRun = (i.runningJobs ?? 0) > 0;
+  // A command the session started still runs and will wake it: the turn is not the user's yet, seen or
+  // not, unless the message asks them something. The card must say so without a visit to the session.
+  if (unseen && (i.endsWithQuestion === true || !jobsRun)) return 'yourTurn';
   // Seen is not answered: a question stays in view until the user replies or sets it aside.
   if (i.endsWithQuestion === true && i.lastAssistantAt !== undefined
     && (i.dismissedAt === undefined || i.lastAssistantAt > i.dismissedAt)) return 'unanswered';
-  // Seen, but a command it started still runs: it stays in view until that ends.
-  if ((i.runningJobs ?? 0) > 0) return 'waitingOnBackground';
+  // It stays in view until the command ends.
+  if (jobsRun) return 'waitingOnBackground';
   return 'idle';
 }
 
