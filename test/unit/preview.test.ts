@@ -77,6 +77,14 @@ const button = (name: string): HTMLButtonElement => {
 const hover = (target: Element, from: Element | null = null): void => {
   target.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: from }));
 };
+/** The part of a card that opens its preview when the pointer rests on it: its title. */
+const zone = (of: HTMLElement): HTMLElement => {
+  const found = of.querySelector<HTMLElement>('[data-preview-zone]');
+  if (!found) throw new Error('no preview zone');
+  return found;
+};
+/** Puts the pointer on the title of `of`. */
+const rest = (of: HTMLElement, from: Element | null = null): void => hover(zone(of), from);
 const leave = (target: Element, to: Element | null = null): void => {
   target.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: to }));
 };
@@ -103,7 +111,7 @@ afterEach(() => {
 
 describe('attachPreview', () => {
   it('opens after the delay and closes on Escape', () => {
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY - 1);
     expect(dialog()).toBeNull();
 
@@ -120,7 +128,7 @@ describe('attachPreview', () => {
   it('uses the delay from the model', () => {
     show(makeModel(current.records, { previewDelayMs: 1000 }));
 
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(999);
     expect(dialog()).toBeNull();
     vi.advanceTimersByTime(1);
@@ -128,7 +136,7 @@ describe('attachPreview', () => {
   });
 
   it('is a dialog named by its title, placed in the view root', () => {
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
     const d = openDialog();
     const labelId = d.getAttribute('aria-labelledby') ?? '';
@@ -139,7 +147,7 @@ describe('attachPreview', () => {
   });
 
   it('does not open when the pointer leaves the card before the delay', () => {
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY - 50);
     leave(card('a'), document.body);
     vi.advanceTimersByTime(DELAY);
@@ -147,8 +155,56 @@ describe('attachPreview', () => {
     expect(dialog()).toBeNull();
   });
 
-  it('stays open while the pointer moves from the card into the preview, and closes when it leaves both', () => {
+  it('opens from the title only: the rest of the card stays a plain click target', () => {
+    const footer = card('a').querySelector('.footer');
+    if (!footer) throw new Error('no footer');
+
     hover(card('a'));
+    hover(footer, card('a'));
+    vi.advanceTimersByTime(DELAY * 3);
+
+    expect(dialog()).toBeNull();
+  });
+
+  it('does not open when the pointer moves from the title to the rest of the card before the delay', () => {
+    rest(card('a'));
+    vi.advanceTimersByTime(DELAY - 50);
+    leave(zone(card('a')), card('a'));
+    hover(card('a'), zone(card('a')));
+    vi.advanceTimersByTime(DELAY);
+
+    expect(dialog()).toBeNull();
+  });
+
+  it('stays closed after its close button while the pointer is still on the title, and opens again on a return', () => {
+    rest(card('a'));
+    vi.advanceTimersByTime(DELAY);
+
+    button('Close').click();
+    // The preview is gone from under the pointer, which is now found on the title again.
+    rest(card('a'));
+    vi.advanceTimersByTime(DELAY * 3);
+    expect(dialog()).toBeNull();
+
+    leave(zone(card('a')), document.body);
+    rest(card('a'));
+    vi.advanceTimersByTime(DELAY);
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('stays closed after Escape while the pointer is still on the title', () => {
+    rest(card('a'));
+    vi.advanceTimersByTime(DELAY);
+
+    key(document.body, 'Escape');
+    rest(card('a'));
+    vi.advanceTimersByTime(DELAY * 3);
+
+    expect(dialog()).toBeNull();
+  });
+
+  it('stays open while the pointer moves from the card into the preview, and closes when it leaves both', () => {
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
     const d = openDialog();
 
@@ -163,7 +219,7 @@ describe('attachPreview', () => {
   });
 
   it('stays open while the pointer moves inside the card', () => {
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
     const title = card('a').querySelector('.title');
     if (!title) throw new Error('no title');
@@ -176,7 +232,7 @@ describe('attachPreview', () => {
   });
 
   it('survives a model update arriving mid-hover, and updates its content in place', () => {
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY - 100);
     show(makeModel([rec('a', { title: 'webshop renamed' }), rec('b')]));
     vi.advanceTimersByTime(100);
@@ -191,20 +247,20 @@ describe('attachPreview', () => {
   });
 
   it('closes when its record leaves the model or stops being a card', () => {
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
 
     show(makeModel([rec('a', { state: 'idle' }), rec('b')]));
     expect(dialog()).toBeNull();
 
-    hover(card('b'));
+    rest(card('b'));
     vi.advanceTimersByTime(DELAY);
     show(makeModel([rec('a')]));
     expect(dialog()).toBeNull();
   });
 
   it('closes when a drag starts', () => {
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
 
     card('b').dispatchEvent(new Event('dragstart', { bubbles: true }));
@@ -242,7 +298,7 @@ describe('attachPreview', () => {
   it('does not move focus when opened by hover', () => {
     card('b').focus();
 
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
 
     expect(dialog()).not.toBeNull();
@@ -273,7 +329,7 @@ describe('attachPreview', () => {
   });
 
   it('shows unknown for missing values and the task items when known', () => {
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
 
     expect(field('Name')).toBe('unknown');
@@ -311,7 +367,7 @@ describe('attachPreview', () => {
 
   it('breaks the tokens down and reads the subagent lines as unknown until they are counted', () => {
     show(makeModel([rec('a', { tokens: { main: tokens(1000, 2000, 30_000, 4000), contextSize: 120_000 } }), rec('b')]));
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
 
     expect(field('Tokens')).toContain('37K+');
@@ -338,7 +394,7 @@ describe('attachPreview', () => {
     const hostile = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
     const long = hostile + 'x'.repeat(MAX_PREVIEW_TEXT * 2) + ' the end';
     show(makeModel([rec('a', { title: '<b>webshop</b>', lastOutput: long, peerName: '<i>peer</i>', branch: '<u>b</u>' }), rec('b')]));
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
     const d = openDialog();
     const output = text(d.querySelector('.preview-output'));
@@ -357,7 +413,7 @@ describe('attachPreview', () => {
 
   it('posts markSeen, copyName and open from its footer', () => {
     show(makeModel([rec('a', { peerName: 'webshop-9c' }), rec('b')]));
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
 
     button('Mark as seen').click();
@@ -376,7 +432,7 @@ describe('attachPreview', () => {
 
   it('says "Copied" on both copy controls for about 1.5 s', () => {
     show(makeModel([rec('a', { peerName: 'webshop-9c' }), rec('b')]));
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
     const inline = openDialog().querySelector<HTMLButtonElement>('dd .copy');
     const footer = [...openDialog().querySelectorAll<HTMLButtonElement>('.preview-footer button')].find((b) => text(b) === 'Copy name');
@@ -394,7 +450,7 @@ describe('attachPreview', () => {
 
   it('copies the name from the name line too, and offers no copy without a name', () => {
     show(makeModel([rec('a', { peerName: 'webshop-9c' }), rec('b')]));
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
     const inline = openDialog().querySelector<HTMLButtonElement>('dd .copy');
 
@@ -408,14 +464,14 @@ describe('attachPreview', () => {
 
   it('says why a session cannot be opened on its open button', () => {
     show(makeModel([rec('a', { canOpen: false, cannotOpenReason: 'This session runs outside VS Code, so it cannot be opened from here.' }), rec('b')]));
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
 
     expect(button('Go to session').getAttribute('title')).toBe('This session runs outside VS Code, so it cannot be opened from here.');
   });
 
   it('positions itself through the CSSOM', () => {
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
     const d = openDialog();
 
@@ -424,10 +480,10 @@ describe('attachPreview', () => {
   });
 
   it('switches to another card hovered after the delay', () => {
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
     leave(card('a'), card('b'));
-    hover(card('b'), card('a'));
+    rest(card('b'), card('a'));
     vi.advanceTimersByTime(DELAY);
 
     expect(text(openDialog().querySelector('.preview-title'))).toBe('webshop b');
@@ -447,7 +503,7 @@ describe('the tool in the preview', () => {
   /** Shows `record` beside the session 'b' and opens the preview on it. */
   const openOn = (record: ViewRecord): void => {
     show(makeModel([record, rec('b')]));
-    hover(cardById(record.id));
+    rest(cardById(record.id));
     vi.advanceTimersByTime(DELAY);
   };
   const isShown = (el: Element | null | undefined): boolean =>
@@ -481,7 +537,7 @@ describe('the tool in the preview', () => {
     // The same preview shown for a Claude Code session brings them back.
     show(makeModel([of('codex', 'x', { peerName: 'webshop-01' }), rec('b', { peerName: 'webshop-02' })]));
     leave(cardById('codex:x'), card('b'));
-    hover(card('b'), cardById('codex:x'));
+    rest(card('b'), cardById('codex:x'));
     vi.advanceTimersByTime(DELAY);
 
     expect(isShown(label('Name'))).toBe(true);
@@ -565,14 +621,14 @@ describe('placePreview', () => {
     const card = rect(8, 8, 1092, 60);
 
     it('keeps the pointer on the card by standing at the far end from a pointer at the left', () => {
-      const p = placePreview(card, size, a, 200);
+      const p = placePreview(card, size, a, { pointerX: 200 });
 
       expect(p.left).toBeGreaterThan(200);
       expect(inside(p, size, a)).toBe(true);
     });
 
     it('stands at the left end for a pointer at the right', () => {
-      const p = placePreview(card, size, a, 900);
+      const p = placePreview(card, size, a, { pointerX: 900 });
 
       expect(p.left + size.width).toBeLessThan(900);
       expect(inside(p, size, a)).toBe(true);
@@ -580,7 +636,7 @@ describe('placePreview', () => {
 
     it('leaves the pointer uncovered wherever it is, when the view is wide enough for that', () => {
       for (const x of [10, 150, 300, 550, 800, 1000, 1090]) {
-        const p = placePreview(card, size, a, x);
+        const p = placePreview(card, size, a, { pointerX: x });
 
         expect(x < p.left || x > p.left + size.width, `pointer at ${x}`).toBe(true);
       }
@@ -590,10 +646,53 @@ describe('placePreview', () => {
       expect(placePreview(card, size, a).left).toBe(8);
 
       const narrow = area(480, 260);
-      const p = placePreview(rect(8, 8, 472, 60), { width: 380, height: 250 }, narrow, 240);
+      const p = placePreview(rect(8, 8, 472, 60), { width: 380, height: 250 }, narrow, { pointerX: 240 });
 
       expect(inside(p, { width: 380, height: 250 }, narrow)).toBe(true);
     });
+  });
+
+  describe('over a full-width card in a narrow view', () => {
+    const a = area(640, 400);
+    const size = { width: 416, height: 380 };
+
+    it('opens under the title of an upper card, shortened to the room there, and leaves the title uncovered', () => {
+      const title = rect(32, 48, 596, 68);
+
+      const p = placePreview(rect(16, 8, 612, 190), size, a, { zone: title, pointerX: 300 });
+
+      expect(p.top).toBeGreaterThanOrEqual(title.bottom);
+      expect(p.maxHeight).toBeDefined();
+      expect(p.top + (p.maxHeight ?? size.height)).toBeLessThanOrEqual(a.bottom);
+      expect(p.maxHeight ?? 0).toBeGreaterThanOrEqual(180);
+    });
+
+    it('opens over the title of a lower card, and leaves the title uncovered', () => {
+      const title = rect(32, 250, 596, 270);
+
+      const p = placePreview(rect(16, 210, 612, 392), size, a, { zone: title, pointerX: 300 });
+
+      expect(p.top).toBeGreaterThanOrEqual(a.top);
+      expect(p.top + Math.min(size.height, p.maxHeight ?? size.height)).toBeLessThanOrEqual(title.top);
+    });
+
+    it('is not shortened where it fits whole under the title', () => {
+      const p = placePreview(rect(16, 8, 612, 190), { width: 416, height: 200 }, a, { zone: rect(32, 48, 596, 68) });
+
+      expect(p.top).toBeGreaterThanOrEqual(68);
+      expect(p.maxHeight).toBeUndefined();
+    });
+  });
+
+  it('keeps off the pointer in a view too short to open under or over the title', () => {
+    const a = area(1100, 260);
+    const size = { width: 416, height: 250 };
+
+    const p = placePreview(rect(8, 100, 1092, 150), size, a, { zone: rect(300, 110, 600, 130), pointerX: 400 });
+
+    expect(p.left).toBeGreaterThan(400);
+    expect(p.maxHeight).toBeUndefined();
+    expect(inside(p, size, a)).toBe(true);
   });
 
   it('always stays fully inside the view, whatever the corner and size', () => {
@@ -613,7 +712,7 @@ describe('background commands in the preview', () => {
   const rows = (): HTMLElement[] => [...openDialog().querySelectorAll<HTMLElement>('.preview-jobs li')];
   const openOn = (jobs: ViewRecord['jobs']): void => {
     show(makeModel([rec('a', { jobs }), rec('b')]));
-    hover(card('a'));
+    rest(card('a'));
     vi.advanceTimersByTime(DELAY);
   };
 

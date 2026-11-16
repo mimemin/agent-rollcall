@@ -273,6 +273,12 @@ body.vscode-high-contrast-light .tool-logo path {
   font-weight: 600;
 }
 
+/* The title is where the pointer rests to open the preview; the mark says so before the delay ends. */
+.card .title:hover {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
 .title.unknown {
   color: var(--vscode-descriptionForeground);
   font-weight: 400;

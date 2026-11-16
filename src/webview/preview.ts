@@ -1,7 +1,9 @@
 // The hover preview (spec §5.8): a panel inside the view, beside the card, with the session's
 // details, its task list, a longer stretch of the last output and three actions. It opens after the
-// preview delay of hovering a card, or on Space on a focused card, and is updated in place by every
-// model. Every text enters through `textContent`; transcript text is untrusted.
+// preview delay of resting the pointer on a card's title, or on Space on a focused card, and is
+// updated in place by every model. Only the title opens it: a click anywhere on a card opens the
+// session, so the rest of the card must stay a click target that nothing covers on the way.
+// Every text enters through `textContent`; transcript text is untrusted.
 import { clampText, formatTokens } from '../model/format';
 import { isCard } from '../model/order';
 import type { JobStatus, Progress, SessionRecord, TokenTotals } from '../model/sessionRecord';
@@ -18,8 +20,12 @@ const CLOSE_GRACE_MS = 150;
 /** Space between the card and the preview, and between the preview and the edge of the view. */
 const GAP = 6;
 const MARGIN = 4;
+/** The least height a preview is shortened to so that it fits under or over the title. */
+const MIN_SHORT_HEIGHT = 180;
 
 const CARD = '[data-card]';
+/** The part of a card that opens its preview on hover (set by the card on its title). */
+const ZONE = '[data-preview-zone]';
 const TOKEN_ROWS: [keyof TokenTotals, StringKey][] = [
   ['input', 'field.input'], ['output', 'field.output'], ['cacheRead', 'field.cacheRead'], ['cacheWrite', 'field.cacheWrite'],
 ];
@@ -28,19 +34,30 @@ const JOB_MARKERS: Record<JobStatus, string> = { running: '▸', done: '✓', fa
 
 export interface Box { left: number; top: number; right: number; bottom: number }
 
+/** What a preview that has to cover its card keeps clear of. */
+export interface KeepClear {
+  /** The card's title, where the pointer rests to open the preview. */
+  zone?: Box;
+  /** The pointer's horizontal position. */
+  pointerX?: number;
+}
+
 /**
  * Where the preview's top-left corner goes, in the coordinates of `anchor` and `area`: beside the
  * card (right, then left) where there is room, else below or above it, else over it. The result
  * always keeps a preview of `size` inside `area` (less a small margin), as long as it fits at all.
- * A click on a card opens its session, so a preview that has to cover the card keeps off the spot
- * under `pointerX` (the pointer's horizontal position) whenever the view is wide enough for that.
+ *
+ * A click on a card opens its session, so a preview that has to cover the card leaves the spot the
+ * pointer is on clickable. It opens under the title, or over it, with `maxHeight` when it has to be
+ * shortened for that. In a view too short for either it stands at the end of the view farther from
+ * the pointer.
  */
 export function placePreview(
   anchor: Box,
   size: { width: number; height: number },
   area: Box,
-  pointerX?: number,
-): { left: number; top: number } {
+  clear: KeepClear = {},
+): { left: number; top: number; maxHeight?: number } {
   const minX = area.left + MARGIN;
   const maxX = area.right - MARGIN - size.width;
   const minY = area.top + MARGIN;
@@ -56,11 +73,23 @@ export function placePreview(
   if (below <= maxY) return { left: clampX(anchor.left), top: below };
   const above = anchor.top - GAP - size.height;
   if (above >= minY) return { left: clampX(anchor.left), top: above };
+
+  const { zone, pointerX } = clear;
+  if (zone !== undefined) {
+    const under = area.bottom - MARGIN - (zone.bottom + GAP);
+    const over = zone.top - GAP - minY;
+    const x = clampX(anchor.left);
+    if (under >= size.height) return { left: x, top: zone.bottom + GAP };
+    if (over >= size.height) return { left: x, top: zone.top - GAP - size.height };
+    if (Math.max(under, over) >= MIN_SHORT_HEIGHT) {
+      return under >= over ? { left: x, top: zone.bottom + GAP, maxHeight: under } : { left: x, top: minY, maxHeight: over };
+    }
+  }
   if (pointerX !== undefined) {
     // Over the card, at the end of the view farther from the pointer; the other end if that one still covers it.
     const ends = pointerX < (minX + maxX + size.width) / 2 ? [maxX, minX] : [minX, maxX];
-    const clear = ends.find((x) => pointerX < x || pointerX > x + size.width);
-    if (clear !== undefined) return { left: clear, top: clampY(anchor.top) };
+    const free = ends.find((x) => pointerX < x || pointerX > x + size.width);
+    if (free !== undefined) return { left: free, top: clampY(anchor.top) };
   }
   return { left: clampX(anchor.left), top: clampY(anchor.top) };
 }
@@ -377,16 +406,21 @@ export function attachPreview(
   post: (m: WebviewMessage) => void,
 ): PreviewController {
   const view = new PreviewView({
-    open: (id) => { post({ type: 'open', id }); close(); },
+    open: (id) => { post({ type: 'open', id }); dismiss(); },
     copyName: (id) => post({ type: 'copyName', id }),
     markSeen: (id) => post({ type: 'markSeen', id }),
-    close: () => close(),
+    close: () => dismiss(),
   });
   const preview = view.element;
   /** The card the open preview belongs to, and how it was opened. */
   let anchor: HTMLElement | undefined;
   let mode: 'hover' | 'keyboard' | undefined;
+  /** The title the pointer rests on while the delay runs. */
   let pending: HTMLElement | undefined;
+  /** Set by a close the user asked for, until the pointer is next seen: see `dismiss`. */
+  let justDismissed = false;
+  /** The title the pointer was found on right after such a close; it opens nothing until the pointer leaves it. */
+  let ignored: HTMLElement | undefined;
   let openTimer: ReturnType<typeof setTimeout> | undefined;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   /** Where the pointer last was, so a preview that must cover its card leaves that spot clickable. */
@@ -398,6 +432,11 @@ export function attachPreview(
     if (!(target instanceof Element) || preview.contains(target)) return undefined;
     const card = target.closest<HTMLElement>(CARD);
     return card !== null && root.contains(card) ? card : undefined;
+  };
+  /** The title under `target`, when it is the title of a card in the view. */
+  const zoneOf = (target: EventTarget | null): HTMLElement | undefined => {
+    const zone = target instanceof Element ? target.closest<HTMLElement>(ZONE) : null;
+    return zone !== null && cardOf(zone) !== undefined ? zone : undefined;
   };
   const within = (node: EventTarget | null): boolean =>
     node instanceof Node && (preview.contains(node) || (anchor?.contains(node) ?? false));
@@ -424,7 +463,9 @@ export function attachPreview(
     preview.style.setProperty('max-width', `${Math.max(0, area.right - area.left - 2 * MARGIN)}px`);
     preview.style.setProperty('max-height', `${Math.max(0, area.bottom - area.top - 2 * MARGIN)}px`);
     const box = preview.getBoundingClientRect();
-    const place = placePreview(anchor.getBoundingClientRect(), { width: box.width, height: box.height }, area, placedAt);
+    const zone = anchor.querySelector(ZONE)?.getBoundingClientRect();
+    const place = placePreview(anchor.getBoundingClientRect(), { width: box.width, height: box.height }, area, { zone, pointerX: placedAt });
+    if (place.maxHeight !== undefined) preview.style.setProperty('max-height', `${Math.floor(place.maxHeight)}px`);
     preview.style.setProperty('left', `${Math.round(place.left - area.left + root.scrollLeft)}px`);
     preview.style.setProperty('top', `${Math.round(place.top - area.top + root.scrollTop)}px`);
   }
@@ -457,6 +498,17 @@ export function attachPreview(
     if (focusInside && card.isConnected) card.focus({ preventScroll: true });
   }
 
+  /**
+   * A close the user asked for (the close button, Escape, an action that leaves the view). The
+   * preview was under the pointer, so the pointer is likely to be found on a title next; that title
+   * must not bring the preview straight back.
+   */
+  function dismiss(): void {
+    const wasOpen = anchor !== undefined;
+    close();
+    if (wasOpen) justDismissed = true;
+  }
+
   const scheduleClose = (): void => {
     if (closeTimer !== undefined) return;
     closeTimer = setTimeout(() => {
@@ -465,14 +517,14 @@ export function attachPreview(
     }, CLOSE_GRACE_MS);
   };
 
-  const scheduleOpen = (card: HTMLElement): void => {
+  const scheduleOpen = (zone: HTMLElement): void => {
     cancelOpen();
-    pending = card;
+    pending = zone;
     openTimer = setTimeout(() => {
       openTimer = undefined;
-      const target = pending;
+      const card = pending === undefined ? undefined : cardOf(pending);
       pending = undefined;
-      if (target?.isConnected && mode !== 'keyboard') open(target, 'hover');
+      if (card !== undefined && mode !== 'keyboard') open(card, 'hover');
     }, model()?.previewDelayMs ?? 0);
   };
 
@@ -483,14 +535,20 @@ export function attachPreview(
   root.addEventListener('mouseover', (event) => {
     if (!preview.contains(event.target as Node | null)) pointerX = event.clientX;
     if (anchor !== undefined && within(event.target)) cancelClose();
-    const card = cardOf(event.target);
-    if (card === undefined || card === anchor || card === pending || mode === 'keyboard') return;
-    scheduleOpen(card);
+    const zone = zoneOf(event.target);
+    if (justDismissed) {
+      justDismissed = false;
+      ignored = zone;
+    }
+    if (zone === undefined || zone === ignored || zone === pending || mode === 'keyboard') return;
+    if (cardOf(zone) === anchor) return;
+    scheduleOpen(zone);
   });
 
   root.addEventListener('mouseout', (event) => {
     const to = event.relatedTarget;
     if (pending !== undefined && !(to instanceof Node && pending.contains(to))) cancelOpen();
+    if (ignored !== undefined && !(to instanceof Node && ignored.contains(to))) ignored = undefined;
     if (mode === 'hover' && !within(to)) scheduleClose();
   });
 
@@ -507,7 +565,7 @@ export function attachPreview(
     if (event.key !== 'Escape' || anchor === undefined) return;
     event.preventDefault();
     event.stopPropagation();
-    close();
+    dismiss();
   });
 
   // A keyboard-opened preview closes once focus has settled outside both the card and the preview.

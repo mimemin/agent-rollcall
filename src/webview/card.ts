@@ -154,6 +154,8 @@ export class CardView {
     card.setAttribute('role', 'group');
     this.label.id = uniqueId('card-state');
     this.title.id = uniqueId('card-title');
+    // The pointer resting here opens the preview (`preview.ts`); the rest of the card is only a click target.
+    this.title.dataset.previewZone = '';
     card.setAttribute('aria-labelledby', `${this.label.id} ${this.title.id}`);
 
     const chip = el('div', 'chip');

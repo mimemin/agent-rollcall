@@ -330,6 +330,13 @@ stretch of the last output; and a footer with *Go to session*, *Copy name*,
 A webview cannot draw outside its own area, so the preview is bounded by the
 panel; in a short panel it shows less. This was explained and accepted.
 
+Only the card's title opens the preview on hover, and a preview that has to
+overlap its card opens under or over that title, never on it. After the close
+button or Escape it stays closed until the pointer has left the title. (Owner
+finding, 2026-11-16: in a narrow panel on a laptop the preview opened from the
+whole card, covered it, came back at once after ×, and the card could not be
+clicked to go to the session.)
+
 ### 5.9 Jumping to a session
 
 *Go to session* opens that session's tab in the official extension. Two known
