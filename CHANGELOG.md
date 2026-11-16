@@ -27,8 +27,8 @@ The first version, planned as 0.1.0. It stays here until it has been accepted in
   they run again; a click opens the session, and the **×** on the card removes it.
 - Exact progress (`4/9`, a bar and the current item) for sessions that use Claude Code's task tools; nothing is shown
   otherwise.
-- A preview when the pointer rests on a card's title, or on Space, with a token breakdown, the task list, a longer
-  part of the last message and the actions *Go to session*, *Copy name* and *Mark as seen*.
+- A preview when the pointer rests on a card's message, or on Space, with a token breakdown, the task list, a
+  longer part of the last message and the actions *Go to session*, *Copy name* and *Mark as seen*.
 - The tool a session belongs to, as its logo in the tool's colour on every card and every idle row, and as a *Tool*
   row in the preview.
 - *Go to session* opens the session's tab in the official Claude Code extension, for sessions that extension runs in

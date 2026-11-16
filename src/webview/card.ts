@@ -154,8 +154,6 @@ export class CardView {
     card.setAttribute('role', 'group');
     this.label.id = uniqueId('card-state');
     this.title.id = uniqueId('card-title');
-    // The pointer resting here opens the preview (`preview.ts`); the rest of the card is only a click target.
-    this.title.dataset.previewZone = '';
     card.setAttribute('aria-labelledby', `${this.label.id} ${this.title.id}`);
 
     const chip = el('div', 'chip');
@@ -261,6 +259,10 @@ export class CardView {
     showText(this.outputText, output);
     this.output.hidden = this.outputText.hidden;
     this.body.hidden = this.jobs.hidden && this.lead.hidden && this.output.hidden;
+    // The pointer resting on the body opens the preview (`preview.ts`), which shows more of the same text; a card
+    // without a body opens it from its title. The rest of the card is only a click target.
+    setAttr(this.body, 'data-preview-zone', this.body.hidden ? undefined : '');
+    setAttr(this.title, 'data-preview-zone', this.body.hidden ? '' : undefined);
   }
 
   private updateFooter(record: SessionRecord, model: ViewModel): void {

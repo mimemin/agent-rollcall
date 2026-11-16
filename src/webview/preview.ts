@@ -1,8 +1,9 @@
 // The hover preview (spec §5.8): a panel inside the view, beside the card, with the session's
 // details, its task list, a longer stretch of the last output and three actions. It opens after the
-// preview delay of resting the pointer on a card's title, or on Space on a focused card, and is
-// updated in place by every model. Only the title opens it: a click anywhere on a card opens the
-// session, so the rest of the card must stay a click target that nothing covers on the way.
+// preview delay of resting the pointer on a card's body (its title, on a card without one), or on
+// Space on a focused card, and is updated in place by every model. Only that part opens it: a click
+// anywhere on a card opens the session, so the card must stay a click target that nothing covers on
+// the way.
 // Every text enters through `textContent`; transcript text is untrusted.
 import { clampText, formatTokens } from '../model/format';
 import { isCard } from '../model/order';
@@ -20,11 +21,11 @@ const CLOSE_GRACE_MS = 150;
 /** Space between the card and the preview, and between the preview and the edge of the view. */
 const GAP = 6;
 const MARGIN = 4;
-/** The least height a preview is shortened to so that it fits under or over the title. */
+/** The least height a preview is shortened to so that it fits under or over the part it opened from. */
 const MIN_SHORT_HEIGHT = 180;
 
 const CARD = '[data-card]';
-/** The part of a card that opens its preview on hover (set by the card on its title). */
+/** The part of a card that opens its preview on hover (set by the card: its body, else its title). */
 const ZONE = '[data-preview-zone]';
 const TOKEN_ROWS: [keyof TokenTotals, StringKey][] = [
   ['input', 'field.input'], ['output', 'field.output'], ['cacheRead', 'field.cacheRead'], ['cacheWrite', 'field.cacheWrite'],
@@ -36,7 +37,7 @@ export interface Box { left: number; top: number; right: number; bottom: number 
 
 /** What a preview that has to cover its card keeps clear of. */
 export interface KeepClear {
-  /** The card's title, where the pointer rests to open the preview. */
+  /** The part of the card where the pointer rests to open the preview. */
   zone?: Box;
   /** The pointer's horizontal position. */
   pointerX?: number;
@@ -48,7 +49,7 @@ export interface KeepClear {
  * always keeps a preview of `size` inside `area` (less a small margin), as long as it fits at all.
  *
  * A click on a card opens its session, so a preview that has to cover the card leaves the spot the
- * pointer is on clickable. It opens under the title, or over it, with `maxHeight` when it has to be
+ * pointer is on clickable. It opens under `zone`, or over it, with `maxHeight` when it has to be
  * shortened for that. In a view too short for either it stands at the end of the view farther from
  * the pointer.
  */
@@ -415,11 +416,11 @@ export function attachPreview(
   /** The card the open preview belongs to, and how it was opened. */
   let anchor: HTMLElement | undefined;
   let mode: 'hover' | 'keyboard' | undefined;
-  /** The title the pointer rests on while the delay runs. */
+  /** The zone the pointer rests on while the delay runs. */
   let pending: HTMLElement | undefined;
   /** Set by a close the user asked for, until the pointer is next seen: see `dismiss`. */
   let justDismissed = false;
-  /** The title the pointer was found on right after such a close; it opens nothing until the pointer leaves it. */
+  /** The zone the pointer was found on right after such a close; it opens nothing until the pointer leaves it. */
   let ignored: HTMLElement | undefined;
   let openTimer: ReturnType<typeof setTimeout> | undefined;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -433,7 +434,7 @@ export function attachPreview(
     const card = target.closest<HTMLElement>(CARD);
     return card !== null && root.contains(card) ? card : undefined;
   };
-  /** The title under `target`, when it is the title of a card in the view. */
+  /** The zone under `target`, when it belongs to a card in the view. */
   const zoneOf = (target: EventTarget | null): HTMLElement | undefined => {
     const zone = target instanceof Element ? target.closest<HTMLElement>(ZONE) : null;
     return zone !== null && cardOf(zone) !== undefined ? zone : undefined;
@@ -500,7 +501,7 @@ export function attachPreview(
 
   /**
    * A close the user asked for (the close button, Escape, an action that leaves the view). The
-   * preview was under the pointer, so the pointer is likely to be found on a title next; that title
+   * preview was under the pointer, so the pointer is likely to be found on a zone next; that zone
    * must not bring the preview straight back.
    */
   function dismiss(): void {

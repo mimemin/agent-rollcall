@@ -89,11 +89,12 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
   turn* or *Unanswered question*).
 - **Go to a session.** Click a card, or focus it and press Enter. This opens the session's tab in the official
   Claude Code extension and marks the session as seen. See [which sessions can be opened](#which-sessions-can-be-opened).
-- **Preview.** Rest the pointer on a card's title, or focus the card and press Space, to see more: state, tool, peer
-  name, branch and folder, model and effort, a token breakdown with the current context size, the task list when
-  known, a longer part of the last message, and the buttons **Go to session**, **Copy name** and **Mark as seen**.
-  Escape closes it. The preview stays inside the panel, so a short panel shows less of it. Only the title opens it,
-  and it never covers the title it opened from, so a click there still goes to the session.
+- **Preview.** Rest the pointer on a card's message (the lines under its title), or focus the card and press Space,
+  to see more: state, tool, peer name, branch and folder, model and effort, a token breakdown with the current
+  context size, the task list when known, a longer part of the last message, and the buttons **Go to session**,
+  **Copy name** and **Mark as seen**. Escape closes it. The preview stays inside the panel, so a short panel shows
+  less of it. Only the message opens it (the title, on a card that has no message yet), and where the panel has
+  room it leaves those lines uncovered, so a click there still goes to the session.
 - **Reorder.** Drag a card, or focus it and press Alt and an arrow key. The order is remembered across restarts and
   shared by all VS Code windows. New sessions are added at the end; existing cards keep their place.
 - **Seen.** A session counts as seen when you click its card, use **Mark as seen**, or switch to its tab from
@@ -123,7 +124,7 @@ extension then asks you before it opens a session that is held elsewhere.
 | `agentRollcall.viewMode` | `auto` | `auto`, `cards` or `rows`. |
 | `agentRollcall.claudeHome` | empty | Folder that holds Claude Code's data. Empty means `CLAUDE_CONFIG_DIR` when it is set, else `~/.claude`. User settings only: a workspace cannot set it. |
 | `agentRollcall.claudeCode.enabled` | `true` | Show Claude Code sessions. When it is off, Claude Code's files are not read. |
-| `agentRollcall.previewDelayMs` | `350` | Milliseconds the pointer rests on a card's title before the preview opens. |
+| `agentRollcall.previewDelayMs` | `350` | Milliseconds the pointer rests on a card's message before the preview opens. |
 
 ### Commands
 

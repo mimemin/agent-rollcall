@@ -77,13 +77,13 @@ const button = (name: string): HTMLButtonElement => {
 const hover = (target: Element, from: Element | null = null): void => {
   target.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: from }));
 };
-/** The part of a card that opens its preview when the pointer rests on it: its title. */
+/** The part of a card that opens its preview when the pointer rests on it: its body, or its title when it has none. */
 const zone = (of: HTMLElement): HTMLElement => {
   const found = of.querySelector<HTMLElement>('[data-preview-zone]');
   if (!found) throw new Error('no preview zone');
   return found;
 };
-/** Puts the pointer on the title of `of`. */
+/** Puts the pointer on that part of `of`. */
 const rest = (of: HTMLElement, from: Element | null = null): void => hover(zone(of), from);
 const leave = (target: Element, to: Element | null = null): void => {
   target.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: to }));
@@ -155,7 +155,56 @@ describe('attachPreview', () => {
     expect(dialog()).toBeNull();
   });
 
-  it('opens from the title only: the rest of the card stays a plain click target', () => {
+  it('opens from the body of a card: its message and the lines with it', () => {
+    show(makeModel([rec('a', { lastOutput: 'Rounding is fixed in the cart total.' }), rec('b')]));
+    const body = card('a').querySelector('.body');
+    if (!body) throw new Error('no body');
+
+    hover(body, card('a'));
+    vi.advanceTimersByTime(DELAY);
+
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('does not open from the title of a card that has a body', () => {
+    show(makeModel([rec('a', { lastOutput: 'Rounding is fixed in the cart total.' }), rec('b')]));
+    const title = card('a').querySelector('.title');
+    if (!title) throw new Error('no title');
+
+    hover(title, card('a'));
+    vi.advanceTimersByTime(DELAY * 3);
+
+    expect(dialog()).toBeNull();
+  });
+
+  it('opens from the title of a card that has no body', () => {
+    const title = card('a').querySelector('.title');
+    if (!title) throw new Error('no title');
+
+    hover(title, card('a'));
+    vi.advanceTimersByTime(DELAY);
+
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('moves the place it opens from to the body when a card gets one', () => {
+    const title = card('a').querySelector('.title');
+    if (!title) throw new Error('no title');
+    show(makeModel([rec('a', { lastOutput: 'Rounding is fixed in the cart total.' }), rec('b')]));
+
+    hover(title, card('a'));
+    vi.advanceTimersByTime(DELAY * 3);
+    expect(dialog()).toBeNull();
+
+    show(makeModel([rec('a'), rec('b')]));
+    leave(title, card('a'));
+    hover(title, card('a'));
+    vi.advanceTimersByTime(DELAY);
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('does not open from the rest of the card, which stays a plain click target', () => {
+    show(makeModel([rec('a', { lastOutput: 'Rounding is fixed in the cart total.', branch: 'develop' }), rec('b')]));
     const footer = card('a').querySelector('.footer');
     if (!footer) throw new Error('no footer');
 
@@ -166,7 +215,7 @@ describe('attachPreview', () => {
     expect(dialog()).toBeNull();
   });
 
-  it('does not open when the pointer moves from the title to the rest of the card before the delay', () => {
+  it('does not open when the pointer moves from there to the rest of the card before the delay', () => {
     rest(card('a'));
     vi.advanceTimersByTime(DELAY - 50);
     leave(zone(card('a')), card('a'));
@@ -176,12 +225,12 @@ describe('attachPreview', () => {
     expect(dialog()).toBeNull();
   });
 
-  it('stays closed after its close button while the pointer is still on the title, and opens again on a return', () => {
+  it('stays closed after its close button while the pointer is still where it opened from, and opens again on a return', () => {
     rest(card('a'));
     vi.advanceTimersByTime(DELAY);
 
     button('Close').click();
-    // The preview is gone from under the pointer, which is now found on the title again.
+    // The preview is gone from under the pointer, which is now found on the same part of the card again.
     rest(card('a'));
     vi.advanceTimersByTime(DELAY * 3);
     expect(dialog()).toBeNull();
@@ -192,7 +241,7 @@ describe('attachPreview', () => {
     expect(dialog()).not.toBeNull();
   });
 
-  it('stays closed after Escape while the pointer is still on the title', () => {
+  it('stays closed after Escape while the pointer is still where it opened from', () => {
     rest(card('a'));
     vi.advanceTimersByTime(DELAY);
 

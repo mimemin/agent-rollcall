@@ -7,5 +7,5 @@
   "config.viewMode.description": "Oturumlar görünümünün düzeni: auto kartları gösterir ve panel kısaldığında tek satırlık listeye geçer; cards ve rows tek bir düzende kalır.",
   "config.claudeHome.description": "Claude Code verilerinin bulunduğu klasör. Otomatik bulunması için boş bırakın.",
   "config.claudeCode.enabled.description": "Claude Code oturumlarını göster.",
-  "config.previewDelayMs.description": "Önizlemenin açılması için imlecin bir kartın başlığı üzerinde beklemesi gereken süre (milisaniye)."
+  "config.previewDelayMs.description": "Önizlemenin açılması için imlecin bir kartın mesajı üzerinde beklemesi gereken süre (milisaniye)."
 }
