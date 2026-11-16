@@ -2,8 +2,8 @@
 // in the hover's MarkdownString as the `md` interface and copies the model onto the StatusBarItem.
 //
 // Titles, peer names and excerpts come from session transcripts and are untrusted. They reach the
-// hover only through `appendText`, which escapes markdown; the only markdown written here is line
-// breaks and the one fixed link that opens the panel.
+// hover only through `appendText`, which escapes markdown; the only markdown written here is the
+// list markers, line breaks and the one fixed link that opens the panel.
 import { isActive, needsYou, sortRecords } from '../model/order';
 import { clampStart, clampText, stripControl } from '../model/format';
 import type { SessionRecord } from '../model/sessionRecord';
@@ -20,7 +20,8 @@ const MAX_LINES = 10;
 const TITLE_MAX = 60;
 const EXCERPT_MAX = 80;
 const SEPARATOR = ' · ';
-const LINE_BREAK = '  \n';
+const LIST_ITEM = '- ';
+const LINE_END = '\n';
 const PARAGRAPH_BREAK = '\n\n';
 
 export interface StatusLine { state: string; title: string; excerpt: string }
@@ -125,20 +126,27 @@ export const defuseAutolinks = (text: string): string =>
 const escapeLinkText = (text: string): string => text.replace(/[\\[\]]/g, '\\$&');
 
 /**
- * Writes the hover: one plain-text line per listed session (state · title · excerpt, unknown parts
- * left out), "and N more" when not every session is listed, then the link that opens the panel.
+ * Writes the hover: a list with one plain-text item per listed session (state · title · excerpt,
+ * unknown parts left out), "and N more" when not every session is listed, then the link that opens
+ * the panel. A list, since a long item wraps and plain lines then read as one paragraph. Every item
+ * starts with the state, a word of our own, so no transcript text stands right after a marker.
  */
 export function toTooltip(
   model: StatusModel,
   strings: Strings,
   md: { appendText(t: string): void; appendMarkdown(t: string): void },
 ): void {
-  const textLines = model.lines.map((line) => [line.state, line.title, line.excerpt].filter((s) => s !== '').join(SEPARATOR));
+  for (const line of model.lines) {
+    md.appendMarkdown(LIST_ITEM);
+    md.appendText(defuseAutolinks([line.state, line.title, line.excerpt].filter((s) => s !== '').join(SEPARATOR)));
+    md.appendMarkdown(LINE_END);
+  }
+  // A blank line ends the list.
+  if (model.lines.length > 0) md.appendMarkdown(LINE_END);
   const more = model.count - model.lines.length;
-  if (more > 0) textLines.push(fill(strings['status.more'], more));
-  textLines.forEach((line, index) => {
-    md.appendText(defuseAutolinks(line));
-    md.appendMarkdown(index < textLines.length - 1 ? LINE_BREAK : PARAGRAPH_BREAK);
-  });
+  if (more > 0) {
+    md.appendText(fill(strings['status.more'], more));
+    md.appendMarkdown(PARAGRAPH_BREAK);
+  }
   md.appendMarkdown(`[${escapeLinkText(strings['status.openPanel'])}](command:${OPEN_PANEL_COMMAND})`);
 }

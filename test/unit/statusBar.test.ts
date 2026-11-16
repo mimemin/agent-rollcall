@@ -255,8 +255,8 @@ describe('toTooltip', () => {
     expect(visible).toContain('see `code` and <b>**bold**</b> next line');
     expect(visible).toContain('<img src=x onerror=alert(1)>');
     expect(text).toContain('[y](command:workbench.action.terminal.new "t")');
-    // The only markdown is line breaks and the one link that opens the panel.
-    for (const piece of calls.markdown) expect(['  \n', '\n\n', LINK]).toContain(piece);
+    // The only markdown is the list markers, line breaks and the one link that opens the panel.
+    for (const piece of calls.markdown) expect(['- ', '\n', '\n\n', LINK]).toContain(piece);
     expect(calls.markdown.filter((m) => m.includes('command:'))).toEqual([LINK]);
   });
 
@@ -285,7 +285,8 @@ describe('toTooltip', () => {
     expect(text.replace(/\u2060/g, '')).toContain('see https://evil.example/x, www.evil.example and me@evil.example');
   });
 
-  it('writes one line per session: state, title, excerpt', () => {
+  // A long line wraps in the hover: without the markers four sessions read as one paragraph.
+  it('writes the sessions as a list, one item each: state, title, excerpt', () => {
     const model = buildStatus([
       record('a', { state: 'yourTurn', lastOutput: 'Done.', startedAt: 1 }),
       record('b', { state: 'waitingForYou', stateDetail: 'input needed', startedAt: 2 }),
@@ -295,11 +296,20 @@ describe('toTooltip', () => {
     const calls = capture(model);
 
     expect(calls.all).toEqual([
-      'T:Waiting for you · webshop b · input needed', 'M:  \n',
-      'T:Your turn · webshop a · Done.', 'M:  \n',
-      'T:Your turn', 'M:\n\n',
+      'M:- ', 'T:Waiting for you · webshop b · input needed', 'M:\n',
+      'M:- ', 'T:Your turn · webshop a · Done.', 'M:\n',
+      'M:- ', 'T:Your turn', 'M:\n',
+      'M:\n',
       `M:${LINK}`,
     ]);
+  });
+
+  it('starts every item with the state, a word of our own, never with text from a transcript', () => {
+    const model = buildStatus([record('a', { state: 'yourTurn', title: '1. not a list', lastOutput: '- nor this' })], strings);
+
+    const calls = capture(model);
+
+    expect(calls.all.slice(0, 3)).toEqual(['M:- ', 'T:Your turn · 1. not a list · - nor this', 'M:\n']);
   });
 
   it('ends a long list with how many more there are', () => {
@@ -309,7 +319,8 @@ describe('toTooltip', () => {
 
     expect(calls.text).toHaveLength(11);
     expect(calls.text[10]).toBe('and 2 more');
-    expect(calls.all.slice(-3)).toEqual(['T:and 2 more', 'M:\n\n', `M:${LINK}`]);
+    // After the list and a blank line: a line of its own, not an eleventh session.
+    expect(calls.all.slice(-5)).toEqual(['M:\n', 'M:\n', 'T:and 2 more', 'M:\n\n', `M:${LINK}`]);
   });
 
   it('only offers to open the panel when no session is active', () => {
