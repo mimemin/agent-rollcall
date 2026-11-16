@@ -389,6 +389,10 @@ that need the user.
 - The user can drag cards to reorder; the order is remembered.
 - A view switch offers **Auto** (default: cards, rows when short), **Cards**,
   **Rows**. The earlier "list + preview" mockup is not built.
+  The switch is one button in the view's title bar that moves to the next mode
+  at every press; its icon and tooltip show the mode in use. The first build
+  opened a list to pick from, which the owner found one step too many
+  (2026-11-17); that list stays as a command in the Command Palette.
 
 ### 5.12 "Seen"
 

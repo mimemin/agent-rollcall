@@ -308,3 +308,56 @@ describe('the dismiss message', () => {
     await vi.waitFor(() => expect(state()).toBe('idle'), WAIT);
   });
 });
+
+describe('the view mode button', () => {
+  const MODE = 'agentRollcall.viewMode';
+  const press = async (command: string): Promise<void> => { await mock.commands.get(command)?.(); };
+  const context = (): unknown[] => mock.executed
+    .filter((e) => e.command === 'setContext' && e.args[0] === MODE).map((e) => e.args[1]);
+
+  it('moves to the next view mode at every press, and back to Auto after Rows', async () => {
+    await activated();
+
+    await press('agentRollcall.cycleViewMode.fromAuto');
+    expect(mock.settings[MODE]).toBe('cards');
+    await press('agentRollcall.cycleViewMode.fromCards');
+    expect(mock.settings[MODE]).toBe('rows');
+    await press('agentRollcall.cycleViewMode.fromRows');
+    expect(mock.settings[MODE]).toBe('auto');
+  });
+
+  it('goes by the setting, not by the button that was pressed', async () => {
+    await activated('webshop-01', { settings: { [MODE]: 'rows' } });
+
+    await press('agentRollcall.cycleViewMode.fromAuto');
+
+    expect(mock.settings[MODE]).toBe('auto');
+  });
+
+  it('counts an unknown setting as Auto', async () => {
+    await activated('webshop-01', { settings: { [MODE]: 'grid' } });
+
+    await press('agentRollcall.cycleViewMode.fromAuto');
+
+    expect(mock.settings[MODE]).toBe('cards');
+  });
+
+  it('tells VS Code the view mode at start and at every change, so the right button shows', async () => {
+    await activated('webshop-01', { settings: { [MODE]: 'cards' } });
+    expect(context()).toEqual(['cards']);
+
+    await press('agentRollcall.cycleViewMode.fromCards');
+    expect(context()).toEqual(['cards', 'rows']);
+
+    changeSetting(MODE, 'grid');
+    expect(context()).toEqual(['cards', 'rows', 'auto']);
+  });
+
+  it('shows the layout of the new mode in the panel', async () => {
+    const { posted } = await activated();
+
+    await press('agentRollcall.cycleViewMode.fromAuto');
+
+    await vi.waitFor(() => expect(models(posted).at(-1)?.viewMode).toBe('cards'), WAIT);
+  });
+});

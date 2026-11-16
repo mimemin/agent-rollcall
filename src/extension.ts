@@ -10,7 +10,7 @@ import { ToolSet } from './tools/toolSet';
 import { SessionsViewProvider } from './view/sessionsViewProvider';
 import { buildStatus, OPEN_PANEL_COMMAND, toTooltip } from './view/statusBar';
 import { getStrings } from './view/strings';
-import { buildViewModel } from './view/viewModel';
+import { buildViewModel, readViewMode } from './view/viewModel';
 import { VIEW_MODES, type ViewMode, type WebviewMessage } from './webview/protocol';
 
 const SECTION = 'agentRollcall';
@@ -195,6 +195,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     await settings().update('viewMode', mode, target);
   }
 
+  /**
+   * The button in the view's title bar: every press moves to the next view mode, and to the first after the
+   * last. It goes by the setting; which of the three buttons was pressed says nothing.
+   */
+  async function cycleViewMode(): Promise<void> {
+    const current = VIEW_MODES.indexOf(readViewMode(settings().get('viewMode')));
+    const next = VIEW_MODES[(current + 1) % VIEW_MODES.length];
+    if (next !== undefined) await writeViewMode(next);
+  }
+
+  /** Tells VS Code the view mode: the title bar shows the button of that mode (`when` clauses in the manifest). */
+  function publishViewMode(): void {
+    void vscode.commands.executeCommand('setContext', `${SECTION}.viewMode`, readViewMode(settings().get('viewMode')));
+  }
+
   async function pickViewMode(): Promise<void> {
     const strings = getStrings(vscode.env.language);
     const items = VIEW_MODES.map((mode) => ({ label: strings[`viewMode.${mode}`], mode }));
@@ -263,6 +278,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.workspace.onDidChangeConfiguration((event) => {
       /** Whether the change touches `key`, a bare key under the extension's section. */
       const affects = (key: string): boolean => event.affectsConfiguration(`${SECTION}.${key}`);
+      if (affects('viewMode')) publishViewMode();
       // A tool switched on or off takes effect now, without a reload of the window.
       const switched = TOOL_FACTORIES.some((factory) => affects(enabledKey(factory)));
       const created = switched ? applyEnabled() : [];
@@ -282,7 +298,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await Promise.all(set.tools.map((tool) => safely(() => tool.refresh(), Promise.resolve())));
     }),
     vscode.commands.registerCommand('agentRollcall.setViewMode', pickViewMode),
+    ...['fromAuto', 'fromCards', 'fromRows'].map((from) =>
+      vscode.commands.registerCommand(`agentRollcall.cycleViewMode.${from}`, cycleViewMode)),
   );
+  publishViewMode();
 
   // Seen marks first, so the first records already use them (never rejects).
   await store.load();

@@ -122,7 +122,8 @@ export const vscode = {
     getConfiguration: (section: string) => ({
       get: (key: string) => mock.settings[`${section}.${key}`],
       inspect: () => undefined,
-      update: (key: string, value: unknown) => { mock.settings[`${section}.${key}`] = value; return Promise.resolve(); },
+      // A written setting is reported like any other change.
+      update: (key: string, value: unknown) => { changeSetting(`${section}.${key}`, value); return Promise.resolve(); },
     }),
     onDidChangeConfiguration: (listener: Listener) => {
       mock.configListeners.add(listener);

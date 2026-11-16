@@ -39,7 +39,8 @@ The first version, planned as 0.1.0. It stays here until it has been accepted in
   are shared by all VS Code windows and survive restarts.
 - A status bar item, **Sessions: N**, counting the active sessions, with a hover that lists them and their states.
   The view's tab carries a badge with the number of sessions that need you.
-- View modes *Auto*, *Cards* and *Rows*, and a layout that adapts to wide, narrow and short panels.
+- View modes *Auto*, *Cards* and *Rows*, changed with one button in the view's title bar that moves to the next
+  mode at every press, and a layout that adapts to wide, narrow and short panels.
 - Colours, fonts and borders taken from the active VS Code theme; the panel carries no palette of its own beyond the
   tool logos.
 - English and Turkish UI.

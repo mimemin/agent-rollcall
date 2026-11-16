@@ -98,11 +98,13 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
 - **Reorder.** Drag a card, or focus it and press Alt and an arrow key. The order is remembered across restarts and
   shared by all VS Code windows. New sessions are added at the end; existing cards keep their place.
 - **Seen.** A session counts as seen when you click its card, use **Mark as seen**, or switch to its tab from
-  another tab. Every finished turn becomes *Your turn*, even when its tab was already in front. Seeing a question
-  is not answering it: a seen session whose last message ends with a question stays a card, as *Unanswered
-  question*.
-- **View modes.** The layout button in the view's title bar (**Agent Rollcall: Choose View Mode**) picks **Auto**
-  (cards, and one-line rows when the panel is short), **Cards** or **Rows**.
+  another tab. Every finished turn becomes *Your turn*, even when its tab was already in front; a turn that ended
+  while a command it started in the background still runs becomes *Your turn* when that command has ended. Seeing
+  a question is not answering it: a seen session whose last message ends with a question stays a card, as
+  *Unanswered question*.
+- **View modes.** The layout button in the view's title bar moves to the next view mode at every press: **Auto**
+  (cards, and one-line rows when the panel is short), **Cards**, **Rows**, and Auto again. Its icon and its tooltip
+  show the mode in use. **Agent Rollcall: Choose View Mode** in the Command Palette picks one from a list.
 
 The UI is in English, or in Turkish when VS Code's display language is Turkish.
 
@@ -132,7 +134,7 @@ extension then asks you before it opens a session that is held elsewhere.
 | --- | --- |
 | **Agent Rollcall: Show Sessions** | Shows and focuses the Sessions view. |
 | **Agent Rollcall: Refresh Sessions** | Reads Claude Code's files again now, instead of at the next two-second check. |
-| **Agent Rollcall: Choose View Mode** | Picks Auto, Cards or Rows. |
+| **Agent Rollcall: Choose View Mode** | Picks Auto, Cards or Rows from a list. |
 
 ## Progress
 

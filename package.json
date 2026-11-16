@@ -82,16 +82,57 @@
       {
         "command": "agentRollcall.setViewMode",
         "title": "%command.setViewMode.title%",
+        "category": "Agent Rollcall"
+      },
+      {
+        "command": "agentRollcall.cycleViewMode.fromAuto",
+        "title": "%command.cycleViewMode.fromAuto.title%",
         "category": "Agent Rollcall",
         "icon": "$(layout)"
+      },
+      {
+        "command": "agentRollcall.cycleViewMode.fromCards",
+        "title": "%command.cycleViewMode.fromCards.title%",
+        "category": "Agent Rollcall",
+        "icon": "$(table)"
+      },
+      {
+        "command": "agentRollcall.cycleViewMode.fromRows",
+        "title": "%command.cycleViewMode.fromRows.title%",
+        "category": "Agent Rollcall",
+        "icon": "$(list-flat)"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "agentRollcall.setViewMode",
-          "when": "view == agentRollcall.sessions",
+          "command": "agentRollcall.cycleViewMode.fromAuto",
+          "when": "view == agentRollcall.sessions && agentRollcall.viewMode != cards && agentRollcall.viewMode != rows",
           "group": "navigation"
+        },
+        {
+          "command": "agentRollcall.cycleViewMode.fromCards",
+          "when": "view == agentRollcall.sessions && agentRollcall.viewMode == cards",
+          "group": "navigation"
+        },
+        {
+          "command": "agentRollcall.cycleViewMode.fromRows",
+          "when": "view == agentRollcall.sessions && agentRollcall.viewMode == rows",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "agentRollcall.cycleViewMode.fromAuto",
+          "when": "false"
+        },
+        {
+          "command": "agentRollcall.cycleViewMode.fromCards",
+          "when": "false"
+        },
+        {
+          "command": "agentRollcall.cycleViewMode.fromRows",
+          "when": "false"
         }
       ]
     },
