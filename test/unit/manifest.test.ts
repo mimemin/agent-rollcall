@@ -64,18 +64,20 @@ describe('extension manifest', () => {
       expect(entry(CYCLE[1])?.when).toBe('view == agentRollcall.sessions && agentRollcall.viewMode == cards');
       expect(entry(CYCLE[2])?.when).toBe('view == agentRollcall.sessions && agentRollcall.viewMode == rows');
     });
-    it('gives each its own icon and a title that names the mode and the next one, in both languages', () => {
-      const own = commands.filter((c) => CYCLE.includes(c.command));
-      const en = nls('package.nls.json');
-      const tr = nls('package.nls.tr.json');
+    // As VS Code's own view buttons do ("View as Table" in Problems): the button shows what a press brings.
+    it('shows on each the icon of the mode the press moves to', () => {
+      const icon = (command: string): string | undefined => commands.find((c) => c.command === command)?.icon;
 
-      expect(new Set(own.map((c) => c.icon)).size).toBe(3);
-      for (const c of own) expect(c.icon).toMatch(/^\$\([a-z-]+\)$/);
-      expect(own.map((c) => en[c.title.replace(/%/g, '')])).toEqual([
-        'View Mode: Auto (Next: Cards)', 'View Mode: Cards (Next: Rows)', 'View Mode: Rows (Next: Auto)',
+      expect(CYCLE.map(icon)).toEqual(['$(table)', '$(list-flat)', '$(layout)']);
+    });
+    it('names on each the mode the press moves to, then the mode in use, in both languages', () => {
+      const own = CYCLE.map((command) => commands.find((c) => c.command === command)?.title.replace(/%/g, '') ?? '');
+
+      expect(own.map((key) => nls('package.nls.json')[key])).toEqual([
+        'Switch to Cards View (Now: Auto)', 'Switch to Rows View (Now: Cards)', 'Switch to Auto View (Now: Rows)',
       ]);
-      expect(own.map((c) => tr[c.title.replace(/%/g, '')])).toEqual([
-        'Görünüm Modu: Otomatik (Sıradaki: Kartlar)', 'Görünüm Modu: Kartlar (Sıradaki: Satırlar)', 'Görünüm Modu: Satırlar (Sıradaki: Otomatik)',
+      expect(own.map((key) => nls('package.nls.tr.json')[key])).toEqual([
+        'Kartlar Görünümüne Geç (Şu An: Otomatik)', 'Satırlar Görünümüne Geç (Şu An: Kartlar)', 'Otomatik Görünüme Geç (Şu An: Satırlar)',
       ]);
     });
     it('keeps the three out of the command palette, where Choose View Mode stays', () => {

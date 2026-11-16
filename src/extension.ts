@@ -205,7 +205,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (next !== undefined) await writeViewMode(next);
   }
 
-  /** Tells VS Code the view mode: the title bar shows the button of that mode (`when` clauses in the manifest). */
+  /**
+   * Tells VS Code the view mode: the title bar shows the button for that mode (`when` clauses in the manifest),
+   * which carries the icon of the mode a press moves to, as VS Code's own view buttons do.
+   */
   function publishViewMode(): void {
     void vscode.commands.executeCommand('setContext', `${SECTION}.viewMode`, readViewMode(settings().get('viewMode')));
   }

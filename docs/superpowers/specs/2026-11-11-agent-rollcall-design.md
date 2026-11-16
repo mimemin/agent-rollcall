@@ -390,9 +390,13 @@ that need the user.
 - A view switch offers **Auto** (default: cards, rows when short), **Cards**,
   **Rows**. The earlier "list + preview" mockup is not built.
   The switch is one button in the view's title bar that moves to the next mode
-  at every press; its icon and tooltip show the mode in use. The first build
-  opened a list to pick from, which the owner found one step too many
-  (2026-11-17); that list stays as a command in the Command Palette.
+  at every press. Its icon is that of the mode a press moves to, as on VS
+  Code's own view buttons ("View as Table" in Problems); its tooltip names that
+  mode and the one in use, since Auto and Rows look the same in a short panel.
+  The first build opened a list to pick from, which the owner found one step
+  too many, and a second showed the icon of the mode in use, which the owner
+  read as the wrong icon (both 2026-11-17). The list stays as a command in the
+  Command Palette.
 
 ### 5.12 "Seen"
 

@@ -103,8 +103,9 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
   a question is not answering it: a seen session whose last message ends with a question stays a card, as
   *Unanswered question*.
 - **View modes.** The layout button in the view's title bar moves to the next view mode at every press: **Auto**
-  (cards, and one-line rows when the panel is short), **Cards**, **Rows**, and Auto again. Its icon and its tooltip
-  show the mode in use. **Agent Rollcall: Choose View Mode** in the Command Palette picks one from a list.
+  (cards, and one-line rows when the panel is short), **Cards**, **Rows**, and Auto again. Like VS Code's own
+  view buttons, it shows the icon of the mode a press moves to; its tooltip names that mode and the one in use.
+  **Agent Rollcall: Choose View Mode** in the Command Palette picks one from a list.
 
 The UI is in English, or in Turkish when VS Code's display language is Turkish.
 

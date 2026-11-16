@@ -88,19 +88,19 @@
         "command": "agentRollcall.cycleViewMode.fromAuto",
         "title": "%command.cycleViewMode.fromAuto.title%",
         "category": "Agent Rollcall",
-        "icon": "$(layout)"
+        "icon": "$(table)"
       },
       {
         "command": "agentRollcall.cycleViewMode.fromCards",
         "title": "%command.cycleViewMode.fromCards.title%",
         "category": "Agent Rollcall",
-        "icon": "$(table)"
+        "icon": "$(list-flat)"
       },
       {
         "command": "agentRollcall.cycleViewMode.fromRows",
         "title": "%command.cycleViewMode.fromRows.title%",
         "category": "Agent Rollcall",
-        "icon": "$(list-flat)"
+        "icon": "$(layout)"
       }
     ],
     "menus": {
