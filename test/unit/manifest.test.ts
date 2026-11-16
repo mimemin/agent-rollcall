@@ -49,41 +49,41 @@ describe('extension manifest', () => {
     const menus = (pkg.contributes as { menus?: Record<string, MenuEntry[]> }).menus ?? {};
     const title = menus['view/title'] ?? [];
     const commands = pkg.contributes.commands as { command: string; title: string; icon?: string }[];
-    const CYCLE = ['agentRollcall.cycleViewMode.fromAuto', 'agentRollcall.cycleViewMode.fromCards', 'agentRollcall.cycleViewMode.fromRows'];
+    const TOGGLE = ['agentRollcall.toggleViewMode.fromAuto', 'agentRollcall.toggleViewMode.fromCards', 'agentRollcall.toggleViewMode.fromRows'];
     const entry = (command: string): MenuEntry | undefined => title.find((m) => m.command === command);
 
     it('is one button per view mode, and nothing else', () => {
-      expect(title.map((m) => m.command)).toEqual(CYCLE);
+      expect(title.map((m) => m.command)).toEqual(TOGGLE);
       for (const m of title) {
         expect(m.group).toBe('navigation');
         expect(m.when).toEqual(expect.stringContaining('view == agentRollcall.sessions'));
       }
     });
     it('shows exactly one of them for every value of the context key, Auto when the key is not set yet', () => {
-      expect(entry(CYCLE[0])?.when).toBe('view == agentRollcall.sessions && agentRollcall.viewMode != cards && agentRollcall.viewMode != rows');
-      expect(entry(CYCLE[1])?.when).toBe('view == agentRollcall.sessions && agentRollcall.viewMode == cards');
-      expect(entry(CYCLE[2])?.when).toBe('view == agentRollcall.sessions && agentRollcall.viewMode == rows');
+      expect(entry(TOGGLE[0])?.when).toBe('view == agentRollcall.sessions && agentRollcall.viewMode != cards && agentRollcall.viewMode != rows');
+      expect(entry(TOGGLE[1])?.when).toBe('view == agentRollcall.sessions && agentRollcall.viewMode == cards');
+      expect(entry(TOGGLE[2])?.when).toBe('view == agentRollcall.sessions && agentRollcall.viewMode == rows');
     });
     // As VS Code's own view buttons do ("View as Table" in Problems): the button shows what a press brings.
     it('shows on each the icon of the mode the press moves to', () => {
       const icon = (command: string): string | undefined => commands.find((c) => c.command === command)?.icon;
 
-      expect(CYCLE.map(icon)).toEqual(['$(table)', '$(list-flat)', '$(layout)']);
+      expect(TOGGLE.map(icon)).toEqual(['$(list-flat)', '$(list-flat)', '$(layout)']);
     });
     it('names on each the mode the press moves to, then the mode in use, in both languages', () => {
-      const own = CYCLE.map((command) => commands.find((c) => c.command === command)?.title.replace(/%/g, '') ?? '');
+      const own = TOGGLE.map((command) => commands.find((c) => c.command === command)?.title.replace(/%/g, '') ?? '');
 
       expect(own.map((key) => nls('package.nls.json')[key])).toEqual([
-        'Switch to Cards View (Now: Auto)', 'Switch to Rows View (Now: Cards)', 'Switch to Auto View (Now: Rows)',
+        'Switch to Rows View (Now: Auto)', 'Switch to Rows View (Now: Cards)', 'Switch to Auto View (Now: Rows)',
       ]);
       expect(own.map((key) => nls('package.nls.tr.json')[key])).toEqual([
-        'Kartlar Görünümüne Geç (Şu An: Otomatik)', 'Satırlar Görünümüne Geç (Şu An: Kartlar)', 'Otomatik Görünüme Geç (Şu An: Satırlar)',
+        'Satırlar Görünümüne Geç (Şu An: Otomatik)', 'Satırlar Görünümüne Geç (Şu An: Kartlar)', 'Otomatik Görünüme Geç (Şu An: Satırlar)',
       ]);
     });
     it('keeps the three out of the command palette, where Choose View Mode stays', () => {
       const palette = menus.commandPalette ?? [];
 
-      expect(palette.filter((m) => m.when === 'false').map((m) => m.command)).toEqual(CYCLE);
+      expect(palette.filter((m) => m.when === 'false').map((m) => m.command)).toEqual(TOGGLE);
       expect(palette.some((m) => m.command === 'agentRollcall.setViewMode')).toBe(false);
       expect(commands.some((c) => c.command === 'agentRollcall.setViewMode')).toBe(true);
     });

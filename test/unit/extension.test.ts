@@ -315,21 +315,30 @@ describe('the view mode button', () => {
   const context = (): unknown[] => mock.executed
     .filter((e) => e.command === 'setContext' && e.args[0] === MODE).map((e) => e.args[1]);
 
-  it('moves to the next view mode at every press, and back to Auto after Rows', async () => {
+  // Auto shows cards wherever they fit, so a stop at Cards would be a press that changes nothing.
+  it('switches between Auto and Rows at every press', async () => {
     await activated();
 
-    await press('agentRollcall.cycleViewMode.fromAuto');
-    expect(mock.settings[MODE]).toBe('cards');
-    await press('agentRollcall.cycleViewMode.fromCards');
+    await press('agentRollcall.toggleViewMode.fromAuto');
     expect(mock.settings[MODE]).toBe('rows');
-    await press('agentRollcall.cycleViewMode.fromRows');
+    await press('agentRollcall.toggleViewMode.fromRows');
     expect(mock.settings[MODE]).toBe('auto');
+    await press('agentRollcall.toggleViewMode.fromAuto');
+    expect(mock.settings[MODE]).toBe('rows');
+  });
+
+  it('leaves Cards, chosen from the list or in the settings, for Rows', async () => {
+    await activated('webshop-01', { settings: { [MODE]: 'cards' } });
+
+    await press('agentRollcall.toggleViewMode.fromCards');
+
+    expect(mock.settings[MODE]).toBe('rows');
   });
 
   it('goes by the setting, not by the button that was pressed', async () => {
     await activated('webshop-01', { settings: { [MODE]: 'rows' } });
 
-    await press('agentRollcall.cycleViewMode.fromAuto');
+    await press('agentRollcall.toggleViewMode.fromAuto');
 
     expect(mock.settings[MODE]).toBe('auto');
   });
@@ -337,16 +346,16 @@ describe('the view mode button', () => {
   it('counts an unknown setting as Auto', async () => {
     await activated('webshop-01', { settings: { [MODE]: 'grid' } });
 
-    await press('agentRollcall.cycleViewMode.fromAuto');
+    await press('agentRollcall.toggleViewMode.fromAuto');
 
-    expect(mock.settings[MODE]).toBe('cards');
+    expect(mock.settings[MODE]).toBe('rows');
   });
 
   it('tells VS Code the view mode at start and at every change, so the right button shows', async () => {
     await activated('webshop-01', { settings: { [MODE]: 'cards' } });
     expect(context()).toEqual(['cards']);
 
-    await press('agentRollcall.cycleViewMode.fromCards');
+    await press('agentRollcall.toggleViewMode.fromCards');
     expect(context()).toEqual(['cards', 'rows']);
 
     changeSetting(MODE, 'grid');
@@ -356,8 +365,8 @@ describe('the view mode button', () => {
   it('shows the layout of the new mode in the panel', async () => {
     const { posted } = await activated();
 
-    await press('agentRollcall.cycleViewMode.fromAuto');
+    await press('agentRollcall.toggleViewMode.fromAuto');
 
-    await vi.waitFor(() => expect(models(posted).at(-1)?.viewMode).toBe('cards'), WAIT);
+    await vi.waitFor(() => expect(models(posted).at(-1)?.viewMode).toBe('rows'), WAIT);
   });
 });

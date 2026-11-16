@@ -196,13 +196,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
 
   /**
-   * The button in the view's title bar: every press moves to the next view mode, and to the first after the
-   * last. It goes by the setting; which of the three buttons was pressed says nothing.
+   * The button in the view's title bar: a press switches between Auto and Rows. Cards is no stop of its own,
+   * since Auto shows cards wherever they fit and the press would change nothing; a view set to Cards (from the
+   * list or in the settings) goes to Rows. It goes by the setting; which of the three buttons was pressed says
+   * nothing.
    */
-  async function cycleViewMode(): Promise<void> {
-    const current = VIEW_MODES.indexOf(readViewMode(settings().get('viewMode')));
-    const next = VIEW_MODES[(current + 1) % VIEW_MODES.length];
-    if (next !== undefined) await writeViewMode(next);
+  async function toggleViewMode(): Promise<void> {
+    await writeViewMode(readViewMode(settings().get('viewMode')) === 'rows' ? 'auto' : 'rows');
   }
 
   /**
@@ -302,7 +302,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.commands.registerCommand('agentRollcall.setViewMode', pickViewMode),
     ...['fromAuto', 'fromCards', 'fromRows'].map((from) =>
-      vscode.commands.registerCommand(`agentRollcall.cycleViewMode.${from}`, cycleViewMode)),
+      vscode.commands.registerCommand(`agentRollcall.toggleViewMode.${from}`, toggleViewMode)),
   );
   publishViewMode();
 

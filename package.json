@@ -85,20 +85,20 @@
         "category": "Agent Rollcall"
       },
       {
-        "command": "agentRollcall.cycleViewMode.fromAuto",
-        "title": "%command.cycleViewMode.fromAuto.title%",
-        "category": "Agent Rollcall",
-        "icon": "$(table)"
-      },
-      {
-        "command": "agentRollcall.cycleViewMode.fromCards",
-        "title": "%command.cycleViewMode.fromCards.title%",
+        "command": "agentRollcall.toggleViewMode.fromAuto",
+        "title": "%command.toggleViewMode.fromAuto.title%",
         "category": "Agent Rollcall",
         "icon": "$(list-flat)"
       },
       {
-        "command": "agentRollcall.cycleViewMode.fromRows",
-        "title": "%command.cycleViewMode.fromRows.title%",
+        "command": "agentRollcall.toggleViewMode.fromCards",
+        "title": "%command.toggleViewMode.fromCards.title%",
+        "category": "Agent Rollcall",
+        "icon": "$(list-flat)"
+      },
+      {
+        "command": "agentRollcall.toggleViewMode.fromRows",
+        "title": "%command.toggleViewMode.fromRows.title%",
         "category": "Agent Rollcall",
         "icon": "$(layout)"
       }
@@ -106,32 +106,32 @@
     "menus": {
       "view/title": [
         {
-          "command": "agentRollcall.cycleViewMode.fromAuto",
+          "command": "agentRollcall.toggleViewMode.fromAuto",
           "when": "view == agentRollcall.sessions && agentRollcall.viewMode != cards && agentRollcall.viewMode != rows",
           "group": "navigation"
         },
         {
-          "command": "agentRollcall.cycleViewMode.fromCards",
+          "command": "agentRollcall.toggleViewMode.fromCards",
           "when": "view == agentRollcall.sessions && agentRollcall.viewMode == cards",
           "group": "navigation"
         },
         {
-          "command": "agentRollcall.cycleViewMode.fromRows",
+          "command": "agentRollcall.toggleViewMode.fromRows",
           "when": "view == agentRollcall.sessions && agentRollcall.viewMode == rows",
           "group": "navigation"
         }
       ],
       "commandPalette": [
         {
-          "command": "agentRollcall.cycleViewMode.fromAuto",
+          "command": "agentRollcall.toggleViewMode.fromAuto",
           "when": "false"
         },
         {
-          "command": "agentRollcall.cycleViewMode.fromCards",
+          "command": "agentRollcall.toggleViewMode.fromCards",
           "when": "false"
         },
         {
-          "command": "agentRollcall.cycleViewMode.fromRows",
+          "command": "agentRollcall.toggleViewMode.fromRows",
           "when": "false"
         }
       ]
