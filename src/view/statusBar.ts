@@ -50,12 +50,15 @@ function titleOf(record: SessionRecord): string {
   return clampStart(title !== '' ? title : oneLine(record.peerName ?? ''), TITLE_MAX);
 }
 
-/** What a waiting session waits for, what a working one is doing, else the end of the last output; empty while loading or unknown. */
+/**
+ * What a waiting session waits for, else the end of the last output; empty while loading or unknown.
+ * A working session has none: what it is doing and what it said last change with every tool call, and
+ * VS Code redraws an open hover at every change of its content (measured on four sessions: every
+ * change of the hover within a minute was such an excerpt). The panel shows that line.
+ */
 function excerptOf(record: SessionRecord): string {
-  if (record.loading === true) return '';
+  if (record.loading === true || record.state === 'working') return '';
   if (record.state === 'waitingForYou') return clampStart(oneLine(record.stateDetail ?? ''), EXCERPT_MAX);
-  const activity = record.state === 'working' ? oneLine(record.activity ?? '') : '';
-  if (activity !== '') return clampStart(activity, EXCERPT_MAX);
   return clampText(oneLine(record.lastOutput ?? ''), EXCERPT_MAX);
 }
 

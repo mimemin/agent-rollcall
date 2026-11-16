@@ -377,7 +377,9 @@ where N is the number of active sessions: every session that is not idle
 (Owner decision, 2026-11-12, after the first run: a count of only the sessions
 needing the user read as a total and seemed to lose a session once it started
 working). Its hover is a native VS Code tooltip listing the active sessions
-(state, title, and what the session waits for, is doing or said last), the ones
+(state, title, and what the session waits for or said last; a working session
+shows state and title only, since its line would change with every tool call
+and redraw the open hover — owner finding, 2026-11-17), the ones
 needing the user first, with a link that opens the panel. It works while the
 panel is closed. It takes the warning colour while a session waits for the
 user; with N = 0 it is quiet. The view's badge keeps counting only the sessions

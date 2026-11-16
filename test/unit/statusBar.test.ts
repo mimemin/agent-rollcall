@@ -48,7 +48,7 @@ describe('buildStatus', () => {
       { state: 'Waiting for you', title: 'webshop c', excerpt: 'input needed · Bash: npm run test' },
       { state: 'Your turn', title: 'webshop a', excerpt: 'All tests pass.' },
       { state: 'Your turn', title: 'webshop e', excerpt: 'Done.' },
-      { state: 'Working', title: 'webshop b', excerpt: 'Bash: npm run test:api' },
+      { state: 'Working', title: 'webshop b', excerpt: '' },
       { state: 'Waiting on subagents', title: 'webshop f', excerpt: 'Three agents are writing.' },
     ]);
   });
@@ -133,6 +133,27 @@ describe('buildStatus', () => {
     expect(longOutput?.excerpt).toBe('…' + ('y'.repeat(200) + ' ' + tail).slice(-80));
     expect(longOutput?.excerpt.includes('Start')).toBe(false);
     expect(shortOutput?.excerpt).toBe('line one line two tabbed end');
+  });
+
+  // What a working session does changes with every tool call, and an open hover is redrawn at every change.
+  it('shows no excerpt for a working session: neither what it is doing nor what it said last', () => {
+    const records = [
+      record('a', { state: 'working', activity: 'Bash: npm run test', lastOutput: 'Running the tests.' }),
+      record('b', { state: 'working', lastOutput: 'Reading the cart module.', startedAt: 2 }),
+    ];
+
+    expect(buildStatus(records, strings).lines.map((l) => l.excerpt)).toEqual(['', '']);
+  });
+
+  it('keeps the last output of a session that waits on subagents or background work', () => {
+    const records = [
+      record('a', { state: 'waitingOnSubagents', activeSubagents: 1, lastOutput: 'The reviewer runs; I continue when it reports.', startedAt: 1 }),
+      record('b', { state: 'waitingOnBackground', lastOutput: 'The build still runs.', startedAt: 2 }),
+    ];
+
+    expect(buildStatus(records, strings).lines.map((l) => l.excerpt)).toEqual([
+      'The reviewer runs; I continue when it reports.', 'The build still runs.',
+    ]);
   });
 
   it('shows no excerpt for a session still loading', () => {
