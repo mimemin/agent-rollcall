@@ -6,7 +6,12 @@ export type ViewMode = 'auto' | 'cards' | 'rows';
 
 export const VIEW_MODES: readonly ViewMode[] = ['auto', 'cards', 'rows'];
 
-export interface ViewRecord extends SessionRecord { canOpen: boolean; cannotOpenReason?: string }
+export interface ViewRecord extends SessionRecord {
+  canOpen: boolean;
+  cannotOpenReason?: string;
+  /** What the open action says when it is not the usual "Go to session". */
+  openLabel?: string;
+}
 
 export interface ViewModel {
   /** In the order to draw them: the host has sorted them already. */

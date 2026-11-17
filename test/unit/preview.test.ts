@@ -460,6 +460,15 @@ describe('attachPreview', () => {
     expect(d.querySelectorAll('img, script')).toHaveLength(0);
   });
 
+  it('names the open action as the record\'s tool asks', () => {
+    show(makeModel([rec('a', { openLabel: 'Open Codex' }), rec('b')]));
+    rest(card('a'));
+    vi.advanceTimersByTime(DELAY);
+
+    button('Open Codex').click();
+    expect(posted).toContainEqual({ type: 'open', id: 'claude-code:a' });
+  });
+
   it('posts markSeen, copyName and open from its footer', () => {
     show(makeModel([rec('a', { peerName: 'webshop-9c' }), rec('b')]));
     rest(card('a'));

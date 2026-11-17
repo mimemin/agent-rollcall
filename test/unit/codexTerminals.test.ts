@@ -85,6 +85,14 @@ describe('Codex checkCanOpen', () => {
     expect(checkCanOpen(record('codex_app'), [CWD], true, 'darwin')).toEqual({ canOpen: false, reason: 'notVsCodeSession' });
   });
 
+  it('says the action opens the Codex side bar, for an extension session only', () => {
+    const en = getStrings('en');
+    expect(describeCheck({ canOpen: true }, en, 'Codex', record('codex_vscode'))).toEqual({ canOpen: true, label: 'Open Codex' });
+    expect(describeCheck({ canOpen: true }, getStrings('tr'), 'Codex', record('codex_vscode')))
+      .toEqual({ canOpen: true, label: 'Codex yan panelini aç' });
+    expect(describeCheck({ canOpen: true }, en, 'Codex', record('codex-tui'))).toEqual({ canOpen: true });
+  });
+
   it('names Codex in the missing-extension reason', () => {
     expect(describeCheck({ canOpen: false, reason: 'extensionMissing' }, getStrings('en'), 'Codex'))
       .toEqual({ canOpen: false, reason: 'The Codex extension is not installed in this window.' });

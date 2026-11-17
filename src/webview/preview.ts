@@ -273,7 +273,7 @@ class PreviewView {
     else if (record.lastOutput !== undefined) output = clampText(record.lastOutput, MAX_PREVIEW_TEXT).trim();
     showText(this.output, output);
 
-    showText(this.openButton, strings['action.open']);
+    showText(this.openButton, record.openLabel ?? strings['action.open']);
     setAttr(this.openButton, 'title', record.canOpen ? undefined : record.cannotOpenReason);
     this.copyButtonLabel.set(strings['action.copyName'], strings['action.copied']);
     this.copyButton.hidden = peer === undefined;

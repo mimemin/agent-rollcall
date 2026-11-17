@@ -46,7 +46,8 @@ export function buildViewModel(inputs: ViewModelInputs): ViewModel {
   const strings = getStrings(inputs.locale);
   const records: ViewRecord[] = sortRecords(inputs.records, inputs.order).map((r) => {
     const check = inputs.check(r);
-    return check.canOpen ? { ...r, canOpen: true } : { ...r, canOpen: false, cannotOpenReason: check.reason };
+    if (!check.canOpen) return { ...r, canOpen: false, cannotOpenReason: check.reason };
+    return check.label === undefined ? { ...r, canOpen: true } : { ...r, canOpen: true, openLabel: check.label };
   });
   return {
     records,

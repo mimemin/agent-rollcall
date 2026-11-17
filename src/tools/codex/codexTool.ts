@@ -119,7 +119,7 @@ class CodexTool implements Tool {
 
   checkCanOpen(record: SessionRecord, strings: Strings): OpenCheck {
     const check = checkCanOpen(record, workspaceFolderPaths(), extensionInstalled(), process.platform, this.terminalOf(record) !== undefined);
-    return describeCheck(check, strings, CODEX_INFO.name);
+    return describeCheck(check, strings, CODEX_INFO.name, record);
   }
 
   open(record: SessionRecord): Promise<void> {

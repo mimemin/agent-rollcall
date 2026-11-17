@@ -39,8 +39,13 @@ export function checkCanOpen(
 }
 
 /** The check as the panel shows it: the reason a sentence in `strings`. */
-export function describeCheck(check: CodexOpenCheck, strings: Strings, toolName: string): OpenCheck {
-  if (check.canOpen) return check;
+export function describeCheck(
+  check: CodexOpenCheck, strings: Strings, toolName: string, record?: Pick<SessionRecord, 'entrypoint'>,
+): OpenCheck {
+  if (check.canOpen) {
+    // The side bar shows whichever conversation the user had there: the action says what it opens.
+    return record !== undefined && !isTerminalSession(record) ? { canOpen: true, label: fill(strings['action.openSidebar'], toolName) } : check;
+  }
   const reason = check.reason === 'extensionMissing' ? fill(strings['open.extensionMissing'], toolName) : strings[`open.${check.reason}`];
   return { canOpen: false, reason };
 }

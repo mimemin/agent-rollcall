@@ -65,6 +65,15 @@ describe('buildViewModel', () => {
     expect(byId('other')).toMatchObject({ canOpen: false, cannotOpenReason: 'This session belongs to another VS Code window.' });
   });
 
+  it('carries the label a tool gives its open action, and only then', () => {
+    const model = buildViewModel(inputs({
+      records: [record('side', { entrypoint: 'codex_vscode' }), record('tab', { entrypoint: 'claude-vscode' })],
+      check: (r) => (r.sessionId === 'side' ? { canOpen: true, label: 'Open Codex' } : { canOpen: true }),
+    }));
+    expect(model.records.find((r) => r.sessionId === 'side')).toMatchObject({ canOpen: true, openLabel: 'Open Codex' });
+    expect('openLabel' in (model.records.find((r) => r.sessionId === 'tab') ?? {})).toBe(false);
+  });
+
   it('says so when the official extension is missing, in the language of the user', () => {
     const model = buildViewModel(inputs({
       records: [record('here', { entrypoint: 'claude-vscode', cwd: '/work/webshop' })],

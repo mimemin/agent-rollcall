@@ -6,8 +6,11 @@ import type { Disposable } from '../sources/sessionSource';
 import type { Strings } from '../view/strings';
 import type { ToolInfo } from './toolInfo';
 
-/** Whether this window can open a session; `reason` is a sentence for the user, already in their language. */
-export type OpenCheck = { canOpen: true } | { canOpen: false; reason: string };
+/**
+ * Whether this window can open a session; `reason` is a sentence for the user, already in their language.
+ * `label` names what opening does when it is not "Go to session", already in the user's language.
+ */
+export type OpenCheck = { canOpen: true; label?: string } | { canOpen: false; reason: string };
 
 export interface ToolStatus {
   /** False once the tool's data folder was looked for and is not there; true before that. */

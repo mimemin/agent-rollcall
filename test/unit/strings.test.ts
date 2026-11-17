@@ -18,6 +18,7 @@ const PINNED: [string, string, string][] = [
   ['idle.count.one', '1 idle session', '1 boşta oturum'],
   ['subagents.count.one', '1 subagent', '1 alt ajan'],
   ['action.open', 'Go to session', 'Oturuma git'],
+  ['action.openSidebar', 'Open {0}', '{0} yan panelini aç'],
   ['action.copyName', 'Copy name', 'Kimliği kopyala'],
   ['action.copied', 'Copied', 'Kopyalandı'],
   ['action.markSeen', 'Mark as seen', 'Görüldü işaretle'],
