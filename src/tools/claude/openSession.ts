@@ -4,10 +4,10 @@
 // Opening a session that is live in another process can make the official extension offer to open
 // it a second time (docs/design/claude-code-internals.md, "When the jump must not be attempted").
 // So the jump is only ever attempted for a record that passes `checkCanOpen`.
-import { posix, win32 } from 'node:path';
 import { clampStart, stripControl } from '../../model/format';
 import type { SessionRecord } from '../../model/sessionRecord';
 import { fill, type Strings } from '../../view/strings';
+import { isInside } from '../folders';
 
 export const OFFICIAL_EXTENSION_ID = 'anthropic.claude-code';
 /** The official extension's "open in a tab" command; for a session it already shows, it focuses that tab. */
@@ -28,20 +28,6 @@ export type ClaudeOpenCheck =
 
 /** A session id as the registry writes it (a UUID): letters, digits and dashes only. */
 const PLAIN_SESSION_ID = /^[A-Za-z0-9-]{1,128}$/;
-
-/** `path` normalised for comparison: forward slashes, no dot segments, no trailing slash, lower case on win32. */
-function comparable(path: string, platform: NodeJS.Platform): string {
-  const windows = platform === 'win32';
-  const normal = (windows ? win32.normalize(path) : posix.normalize(path)).replace(/\\/g, '/').replace(/\/+$/, '');
-  return windows ? normal.toLowerCase() : normal;
-}
-
-/** True when `path` is `folder` or lies inside it, comparing whole segments. */
-function isInside(path: string, folder: string, platform: NodeJS.Platform): boolean {
-  const p = comparable(path, platform);
-  const f = comparable(folder, platform);
-  return p === f || p.startsWith(`${f}/`);
-}
 
 /**
  * Whether the official extension in this window can open `record`: only a session it started
