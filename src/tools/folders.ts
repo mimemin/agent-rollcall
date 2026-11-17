@@ -19,3 +19,8 @@ export function isInside(path: string, folder: string, platform: NodeJS.Platform
 export function isInAnyFolder(path: string | undefined, folders: string[], platform: NodeJS.Platform): boolean {
   return path !== undefined && path !== '' && folders.some((folder) => folder !== '' && isInside(path, folder, platform));
 }
+
+/** True when `a` and `b` name the same folder, compared as `isInside` does. */
+export function isSamePath(a: string, b: string, platform: NodeJS.Platform): boolean {
+  return isInside(a, b, platform) && isInside(b, a, platform);
+}

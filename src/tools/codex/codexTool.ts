@@ -10,7 +10,8 @@ import type { Disposable } from '../../sources/sessionSource';
 import { fill, getStrings, type Strings } from '../../view/strings';
 import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
 import { CODEX_INFO } from './info';
-import { checkCanOpen, CODEX_EXTENSION_ID, describeCheck, openRecord } from './openSession';
+import { checkCanOpen, CODEX_EXTENSION_ID, describeCheck, isTerminalSession, openRecord } from './openSession';
+import { TerminalMatcher } from './terminals';
 
 /** The setting that names the Codex home; a change starts the tool again. */
 const HOME_SETTING = 'codexHome';
@@ -31,12 +32,32 @@ class CodexTool implements Tool {
   private source: CodexSource | undefined;
   private sourceListener: Disposable | undefined;
   private disposed = false;
+  /** The terminals of this window running `codex`, as shell integration reported them since the extension started. */
+  private readonly terminals = new TerminalMatcher<vscode.Terminal>(process.platform);
 
   constructor(private readonly host: ToolHost) {
+    const w = vscode.window;
     this.subscriptions = [
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.fire()),
       vscode.extensions.onDidChange(() => this.fire()),
-    ];
+      // Older hosts and test doubles may lack these events: the terminal sessions then stay unmatched.
+      w.onDidStartTerminalShellExecution?.((e) => {
+        this.terminals.started(e.terminal, e.execution.commandLine.value, e.execution.cwd?.fsPath, Date.now());
+        this.fire();
+      }),
+      w.onDidEndTerminalShellExecution?.((e) => {
+        this.terminals.ended(e.terminal);
+        this.fire();
+      }),
+      w.onDidCloseTerminal?.((t) => {
+        this.terminals.ended(t);
+        this.fire();
+      }),
+      // Switching to a session's terminal marks it seen, as switching to a Claude Code tab does.
+      w.onDidChangeActiveTerminal?.((t) => {
+        if (t !== undefined) for (const record of this.getRecords()) if (this.terminalOf(record) === t) host.markSeen(record.id);
+      }),
+    ].filter((s): s is vscode.Disposable => s !== undefined);
   }
 
   start(): void {
@@ -97,7 +118,8 @@ class CodexTool implements Tool {
   }
 
   checkCanOpen(record: SessionRecord, strings: Strings): OpenCheck {
-    return describeCheck(checkCanOpen(record, workspaceFolderPaths(), extensionInstalled(), process.platform), strings, CODEX_INFO.name);
+    const check = checkCanOpen(record, workspaceFolderPaths(), extensionInstalled(), process.platform, this.terminalOf(record) !== undefined);
+    return describeCheck(check, strings, CODEX_INFO.name);
   }
 
   open(record: SessionRecord): Promise<void> {
@@ -106,6 +128,11 @@ class CodexTool implements Tool {
       markSeen: (id) => this.host.markSeen(id),
       check: (r) => this.checkCanOpen(r, strings),
       exec: (command) => vscode.commands.executeCommand(command),
+      showTerminal: (r) => {
+        const terminal = this.terminalOf(r);
+        terminal?.show(false);
+        return terminal !== undefined;
+      },
       inform: (message) => void vscode.window.showInformationMessage(message),
       warn: (message) => void vscode.window.showWarningMessage(message),
       failedText: (title) => fill(strings['open.failed'], title),
@@ -128,6 +155,11 @@ class CodexTool implements Tool {
     this.source?.dispose();
     for (const subscription of this.subscriptions) subscription.dispose();
     this.listeners.clear();
+  }
+
+  /** The terminal a terminal session runs in, when exactly one terminal of this window fits it. */
+  private terminalOf(record: SessionRecord): vscode.Terminal | undefined {
+    return isTerminalSession(record) ? this.terminals.find(record.cwd, record.startedAt) : undefined;
   }
 
   private fire(): void {

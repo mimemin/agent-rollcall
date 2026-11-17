@@ -2,8 +2,8 @@
 //
 // The Codex extension has no command that shows a given conversation: opening a session of the
 // extension opens its side bar, which shows whichever conversation the user had there
-// (docs/design/codex-internals.md, "The VS Code extension"). A terminal session cannot be matched
-// to a terminal of this window yet. Nothing here starts a process.
+// (docs/design/codex-internals.md, "The VS Code extension"). A terminal session is shown in its
+// terminal when `TerminalMatcher` found that terminal in this window. Nothing here starts a process.
 import type { SessionRecord } from '../../model/sessionRecord';
 import { fill, type Strings } from '../../view/strings';
 import type { OpenCheck } from '../tool';
@@ -20,13 +20,18 @@ export type CodexOpenCheck =
   | { canOpen: true }
   | { canOpen: false; reason: 'terminalNotMatched' | 'notVsCodeSession' | 'otherWindow' | 'extensionMissing' };
 
+/** True for a session of the terminal UI. */
+export const isTerminalSession = (record: Pick<SessionRecord, 'entrypoint'>): boolean => record.entrypoint === TERMINAL_ORIGINATOR;
+
+/** `terminalFound`: whether this window has the terminal a terminal session runs in. */
 export function checkCanOpen(
   record: Pick<SessionRecord, 'entrypoint' | 'cwd'>,
   workspaceFolders: string[],
   extensionInstalled: boolean,
   platform: NodeJS.Platform,
+  terminalFound = false,
 ): CodexOpenCheck {
-  if (record.entrypoint === TERMINAL_ORIGINATOR) return { canOpen: false, reason: 'terminalNotMatched' };
+  if (isTerminalSession(record)) return terminalFound ? { canOpen: true } : { canOpen: false, reason: 'terminalNotMatched' };
   if (record.entrypoint !== EXTENSION_ORIGINATOR) return { canOpen: false, reason: 'notVsCodeSession' };
   if (!extensionInstalled) return { canOpen: false, reason: 'extensionMissing' };
   if (!isInAnyFolder(record.cwd, workspaceFolders, platform)) return { canOpen: false, reason: 'otherWindow' };
@@ -44,12 +49,14 @@ export interface OpenEffects {
   markSeen(recordId: string): void;
   check(record: SessionRecord): OpenCheck;
   exec(command: string): Thenable<unknown>;
+  /** Shows the terminal the session runs in; false when it is not known (any more). */
+  showTerminal(record: SessionRecord): boolean;
   inform(message: string): void;
   warn(message: string): void;
   failedText(title: string): string;
 }
 
-/** Marks the record seen, then opens the Codex side bar when this window can, or says why it cannot. Never rejects. */
+/** Marks the record seen, then shows its terminal or the Codex side bar when this window can, or says why it cannot. Never rejects. */
 export async function openRecord(record: SessionRecord, effects: OpenEffects): Promise<void> {
   try {
     effects.markSeen(record.id);
@@ -62,6 +69,10 @@ export async function openRecord(record: SessionRecord, effects: OpenEffects): P
     return;
   }
   try {
+    if (isTerminalSession(record)) {
+      if (!effects.showTerminal(record)) effects.warn(effects.failedText(record.title ?? record.sessionId.slice(0, 8)));
+      return;
+    }
     await effects.exec(OPEN_SIDEBAR_COMMAND);
   } catch {
     effects.warn(effects.failedText(record.title ?? record.sessionId.slice(0, 8)));

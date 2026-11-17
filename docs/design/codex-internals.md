@@ -230,5 +230,14 @@ No `task_complete` follows. The turn has ended: the card leaves *Working*.
 - The plan (`update_plan`): the one attempt was stopped before Codex made a
   plan. Read it if present; do not depend on it.
 - Compressed (`.jsonl.zst`) and archived sessions: not read by design.
-- Matching a terminal-UI session to a VS Code terminal (design §5.5): to be
-  tried with VS Code's shell integration while building.
+
+## Matching a terminal-UI session to a VS Code terminal (design §5.5)
+
+Observed with zsh on macOS: VS Code's shell integration reports `codex` with
+`confidence` 2 (high) and the terminal's folder, also in a terminal that
+survived a window reload. The thread's `session_meta.timestamp` came about a
+second after that report. The match is: exactly one running `codex` in the
+session's folder, started no later than a few seconds after the thread (or,
+with several, the one started within ten seconds of it). A `codex` started
+before the extension (re)started is not seen, so its session is not matched.
+Not yet observed on Windows (PowerShell).
