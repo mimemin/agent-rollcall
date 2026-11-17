@@ -507,7 +507,9 @@ describe('TranscriptReader', () => {
     await reader.refresh();
 
     const buffers = Object.values(reader).filter((value): value is Buffer => Buffer.isBuffer(value));
-    for (const buffer of buffers) expect(buffer.buffer.byteLength).toBeLessThan(64 * 1024);
+    // A small kept buffer may sit in Node's shared pool slab: 8 KiB before Node 26, 64 KiB from Node 26 on.
+    const pooled = Math.max(Buffer.poolSize, 64 * 1024);
+    for (const buffer of buffers) expect(buffer.buffer.byteLength).toBeLessThanOrEqual(pooled);
     expect(reader.consumed).toBeGreaterThan(1024 * 1024);
   });
 

@@ -288,7 +288,10 @@ describe('UserStateStore', () => {
     await expect(store.markSeen('claude-code:a', 5_000)).resolves.toBeUndefined();
     expect(store.seenAt('claude-code:a')).toBe(5_000);
     expect((await readJson(file)).seen).toEqual({});
-    expect((await readdir(dirname(file))).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    // macOS reports the store's own opening write late, so a re-read may still be writing (and then cleaning up) here.
+    await vi.waitFor(async () => {
+      expect((await readdir(dirname(file))).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    }, { timeout: 2_000 });
 
     vi.mocked(rename).mockImplementation(real.rename);
     await store.markSeen('claude-code:b', 6_000);
