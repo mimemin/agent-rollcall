@@ -30,6 +30,12 @@ const PRUNE_ABOVE = 500;
 const DEFAULT_RESYNC_MS = 3_000;
 /** Watcher events arriving this close together cause one re-read. */
 const WATCH_DEBOUNCE_MS = 30;
+/**
+ * One re-read this long after the watcher starts. On macOS a folder watcher can miss a change made in its
+ * first moments (seen when another watcher of the process had just closed): without this, such a change
+ * would wait for the safety re-read.
+ */
+const WATCH_SETTLE_MS = 250;
 /** A rename onto a file another process holds open can fail on Windows: tries, and the pause before each retry. */
 const ATTEMPTS = 5;
 const RETRY_DELAY_MS = 25;
@@ -98,6 +104,7 @@ export class UserStateStore {
   private watcher: FSWatcher | undefined;
   private interval: ReturnType<typeof setInterval> | undefined;
   private debounce: ReturnType<typeof setTimeout> | undefined;
+  private settle: ReturnType<typeof setTimeout> | undefined;
   private rereadQueued = false;
   /** Bumped by `setOrder`; while it differs from `writtenOrderRev` this window's order wins over the file's. */
   private orderRev = 0;
@@ -207,6 +214,7 @@ export class UserStateStore {
     this.watcher = undefined;
     clearInterval(this.interval);
     clearTimeout(this.debounce);
+    clearTimeout(this.settle);
   }
 
   private async doLoad(): Promise<void> {
@@ -226,6 +234,8 @@ export class UserStateStore {
         this.watcher?.close(); // the safety re-read carries on alone
         this.watcher = undefined;
       });
+      this.settle = setTimeout(() => this.queueReread(), WATCH_SETTLE_MS);
+      this.settle.unref();
     } catch {
       this.watcher = undefined;
     }
