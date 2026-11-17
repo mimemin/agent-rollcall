@@ -365,6 +365,14 @@ Sessions that do not belong to this window (another VS Code window, or a
 terminal CLI session) cannot always be opened. Then the action explains why
 instead of failing silently, and never starts a new process.
 
+A session that has moved into a git worktree still belongs to the window that
+started it, and its working folder is then usually outside that window's
+folders. So the window test goes by the folder the session was started in
+(the `originalCwd` of the transcript's latest `worktree-state` entry) and by
+the working folder only when the session is in no worktree. (Owner finding,
+2026-11-17: a session started in the window and moved to a worktree was
+refused as "another VS Code window".)
+
 The anti-goal outranks the one-click jump. If the early spike (section 9) shows
 that neither route can focus an already-open tab without resuming the session a
 second time, stop and bring that to the owner; do not ship a jump that

@@ -46,11 +46,13 @@ function isInside(path: string, folder: string, platform: NodeJS.Platform): bool
 /**
  * Whether the official extension in this window can open `record`: only a session it started
  * (entrypoint `claude-vscode`), only while it is installed, and only when the session's folder is a
- * workspace folder of this window or inside one. Path comparison ignores case on win32. A closed
- * session (remembered by this window from an earlier run) needs no folder check.
+ * workspace folder of this window or inside one. The session's folder is the one it was started in:
+ * a session that has moved into a git worktree keeps running in the window that started it, and its
+ * working folder is then usually outside that window's folders. Path comparison ignores case on
+ * win32. A closed session (remembered by this window from an earlier run) needs no folder check.
  */
 export function checkCanOpen(
-  record: Pick<SessionRecord, 'entrypoint' | 'cwd'> & { state?: SessionRecord['state'] },
+  record: Pick<SessionRecord, 'entrypoint' | 'cwd' | 'originCwd'> & { state?: SessionRecord['state'] },
   workspaceFolders: string[],
   officialInstalled: boolean,
   platform: NodeJS.Platform,
@@ -59,8 +61,8 @@ export function checkCanOpen(
   if (!officialInstalled) return { canOpen: false, reason: 'extensionMissing' };
   // A closed session is listed only because this window ran it; its folder is known only once its transcript is read.
   if (record.state === 'closed') return { canOpen: true };
-  const cwd = record.cwd;
-  if (cwd === undefined || cwd === '' || !workspaceFolders.some((folder) => folder !== '' && isInside(cwd, folder, platform))) {
+  const started = record.originCwd ?? record.cwd;
+  if (started === undefined || started === '' || !workspaceFolders.some((folder) => folder !== '' && isInside(started, folder, platform))) {
     return { canOpen: false, reason: 'otherWindow' };
   }
   return { canOpen: true };
@@ -72,7 +74,7 @@ export function sessionUri(sessionId: string, scheme = 'vscode'): string {
 }
 
 /** The records `checkCanOpen` lets this window open: the only ones a session tab may be matched to. */
-export function openableRecords<T extends Pick<SessionRecord, 'entrypoint' | 'cwd'>>(
+export function openableRecords<T extends Pick<SessionRecord, 'entrypoint' | 'cwd' | 'originCwd'>>(
   records: T[],
   workspaceFolders: string[],
   officialInstalled: boolean,

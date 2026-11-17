@@ -122,6 +122,32 @@ like any `user` entry that is more than tool results, it ends a finished turn
 (so a busy session woken by one reads *Working*, not *Waiting on background
 work*).
 
+### `worktree-state` and `relocated` (2.1.325)
+
+Observed on 2026-11-17 in one session of the official extension that entered
+an existing git worktree, left it and entered another (keys and folder paths
+only were read).
+
+- **`worktree-state`**: `{ type, sessionId, worktreeSession }`.
+  `worktreeSession` is `null` once the session has left the worktree, else an
+  object with `originalCwd`, `preEnterOriginalCwd`, `worktreePath`,
+  `worktreeName`, `worktreeBranch`, `sessionId`, `enteredExisting` (boolean)
+  and `extensionRoot`. In the sample `originalCwd`, `preEnterOriginalCwd` and
+  `extensionRoot` were all the folder the session was started in. The entry
+  is written again many times (46 entries for three changes); the last one
+  is the state.
+- **`relocated`**: `{ type, sessionId, relocatedCwd }`, written next to it
+  with the new working folder.
+- **What moves with the session.** The registry's `cwd` becomes the worktree
+  folder, later entries carry it as their `cwd`, and the transcript file
+  itself was found in the worktree folder's project folder
+  (`projects/<slug of the worktree path>/`). The session id stays, and the
+  session stays in the VS Code window that started it.
+
+Not checked: a worktree Claude Code creates itself (`enteredExisting: false`),
+and what the three folder fields hold when a session goes from one worktree
+straight into another.
+
 ### Background commands
 
 Read in 2.1.322 transcripts on 2026-11-12, over about 230 background commands:
@@ -349,11 +375,15 @@ Opening a session that is still live in another process can start a second
 Claude Code process on the same session, or at best puts a "still open
 elsewhere" question in front of the user in the wrong window. So Agent
 Rollcall calls `claude-vscode.editor.open(sessionId)` **only** for a session
-whose registry `entrypoint` is `claude-vscode` **and** whose `cwd` lies inside
-a workspace folder of the current window. It does not attempt the jump:
+whose registry `entrypoint` is `claude-vscode` **and** whose folder lies inside
+a workspace folder of the current window. That folder is the one the session
+was started in: the registry `cwd`, or, while the session is in a git
+worktree, the `originalCwd` of its latest `worktree-state` entry (the registry
+`cwd` is then the worktree, usually outside the window's folders, although the
+session still runs in that window). It does not attempt the jump:
 
 - for a live pid whose registry entry belongs to another VS Code window
-  (its `cwd` is outside this window's workspace folders);
+  (that folder is outside this window's workspace folders);
 - for a session with any other `entrypoint` (a terminal CLI, an SDK host,
   …).
 

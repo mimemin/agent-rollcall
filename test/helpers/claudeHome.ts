@@ -55,6 +55,18 @@ export function aiTitle(sessionId: string, title: string): object {
   return { type: 'ai-title', aiTitle: title, sessionId };
 }
 
+/**
+ * The entry Claude Code writes when a session enters a git worktree (`worktreePath`, started in
+ * `originalCwd`) or leaves it (`worktreePath` null).
+ */
+export function worktreeState(sessionId: string, worktreePath: string | null, originalCwd: string = DEFAULT_CWD): object {
+  const worktreeSession = worktreePath === null ? null : {
+    originalCwd, preEnterOriginalCwd: originalCwd, worktreePath, worktreeName: 'fix-cart',
+    worktreeBranch: 'fix/cart-total', sessionId, enteredExisting: true, extensionRoot: originalCwd,
+  };
+  return { type: 'worktree-state', worktreeSession, sessionId };
+}
+
 export function userPrompt(text: string, at: number): object {
   return {
     type: 'user', ...envelope(at), permissionMode: 'default',

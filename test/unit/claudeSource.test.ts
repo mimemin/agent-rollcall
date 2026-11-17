@@ -6,7 +6,8 @@ import type { SessionRecord } from '../../src/model/sessionRecord';
 import { ClaudeCodeSource, type ClaudeSourceOptions } from '../../src/sources/claude/claudeSource';
 import { TranscriptReader, type TranscriptSummary } from '../../src/sources/claude/transcript';
 import {
-  aiTitle, assistantText, assistantToolUse, backgroundEnded, backgroundStarted, makeClaudeHome, toolResult, userPrompt, type FakeSession,
+  aiTitle, assistantText, assistantToolUse, backgroundEnded, backgroundStarted, makeClaudeHome, toolResult, userPrompt, worktreeState,
+  type FakeSession,
 } from '../helpers/claudeHome';
 import { failNext, restoreFs } from '../helpers/failingFs';
 
@@ -337,6 +338,22 @@ describe('ClaudeCodeSource', () => {
     await s.refresh();
 
     expect(s.getRecords().map((r) => r.cwd)).toEqual([String.raw`C:\work\webshop\api`, String.raw`C:\work\webshop`]);
+  });
+
+  it('carries the folder a session was started in while it works in a git worktree', async () => {
+    const worktree = String.raw`C:\work\webshop-fix-cart`;
+    const claudeHome = await home([
+      session(1, { cwd: worktree }, [worktreeState(id(1), worktree), endTurn(2)]),
+      session(2, {}, [endTurn(2)]),
+    ]);
+    const s = source(claudeHome);
+
+    await s.refresh();
+
+    expect(s.getRecords().map((r) => [r.cwd, r.originCwd])).toEqual([
+      [worktree, String.raw`C:\work\webshop`],
+      [String.raw`C:\work\webshop`, undefined],
+    ]);
   });
 
   it('flags a last output that ends with a question in every state', async () => {

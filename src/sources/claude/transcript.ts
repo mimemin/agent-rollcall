@@ -32,6 +32,8 @@ const ENDED_STATUS: ReadonlyMap<string, JobStatus> = new Map([
 ]);
 /** Every other free-text field that leaves the reader is cut to this many characters. */
 const MAX_FIELD = 200;
+/** A folder path that is compared with other paths, so not cut at `MAX_FIELD`. */
+const MAX_PATH = 1024;
 
 /**
  * One raw task-tool call, interpreted in Task 5. `resultText` and `isError` appear once the
@@ -44,6 +46,8 @@ export interface TaskCall {
 
 export interface TranscriptSummary {
   title?: string; branch?: string; cwd?: string; model?: string; effort?: string;
+  /** The folder the session was started in, while it works in a git worktree it has moved into. */
+  originCwd?: string;
   tokens: TokenTotals; contextSize?: number;
   lastText?: string; lastTextAt?: number; lastAssistantAt?: number; lastEntryAt?: number;
   activity?: string;
@@ -130,6 +134,7 @@ export class TranscriptAccumulator {
   private title?: string;
   private branch?: string;
   private cwd?: string;
+  private originCwd?: string;
   private model?: string;
   private effort?: string;
   private readonly tokens = zeroTokens();
@@ -175,6 +180,14 @@ export class TranscriptAccumulator {
           this.endJobs(entry.content, at);
         }
         return;
+      case 'worktree-state': {
+        // Written again at every change: the session entered a git worktree (an object naming the folder it
+        // came from) or left it (null). An entry that names no such folder leaves it unknown.
+        const worktree = entry.worktreeSession;
+        const origin = isObject(worktree) ? str(worktree, 'originalCwd') : undefined;
+        this.originCwd = origin === undefined ? undefined : clampStart(stripControl(origin), MAX_PATH);
+        return;
+      }
       default:
         // Includes `api-request-blob`, whose copies of tool_use blocks must not be counted.
         return;
@@ -347,6 +360,7 @@ export class TranscriptAccumulator {
     for (const call of this.unanswered.values()) pendingTool = call;
     const summary: TranscriptSummary = {
       title: this.title, branch: this.branch, cwd: this.cwd, model: this.model, effort: this.effort,
+      originCwd: this.originCwd,
       tokens: { ...this.tokens }, contextSize: this.contextSize,
       lastText: this.lastText, lastTextAt: this.lastTextAt,
       lastAssistantAt: this.lastAssistantAt, lastEntryAt: this.lastEntryAt,

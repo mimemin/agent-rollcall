@@ -204,6 +204,7 @@ function assemble(
     title: summary?.title ?? peerName ?? entry.sessionId.slice(0, 8),
     peerName,
     cwd: bounded(entry.cwd, MAX_PATH) ?? summary?.cwd,
+    originCwd: summary?.originCwd,
     branch: summary?.branch,
     model: summary?.model,
     effort: summary?.effort,

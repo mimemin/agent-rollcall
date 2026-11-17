@@ -37,6 +37,8 @@ export interface SessionRecord {
   title?: string;
   peerName?: string;
   cwd?: string;
+  /** The folder the session was started in, while it works in a git worktree it has moved into; left out otherwise. */
+  originCwd?: string;
   branch?: string;
   model?: string;
   effort?: string;

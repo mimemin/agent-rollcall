@@ -17,7 +17,7 @@ reorders them.
 from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
 will replace it.*
 
-> **Status: pre-release.** No version has been published yet. The current build is 0.2.0
+> **Status: pre-release.** No version has been published yet. The current build is 0.2.1
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
 > VS Code on Windows; nobody else has tried it, and it has not run on macOS or Linux.
 > Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic; see
@@ -115,8 +115,9 @@ The UI is in English, or in Turkish when VS Code's display language is Turkish.
 ### Which sessions can be opened
 
 **Go to session** works only for a session that the official Claude Code extension (`anthropic.claude-code`) runs
-and whose folder is open in the current VS Code window. Sessions in another VS Code window, or started from a
-terminal, are listed but not opened; clicking one tells you why.
+and whose folder is open in the current VS Code window. A session that has moved into a git worktree counts by the
+folder it was started in, so it still opens from the window that started it. Sessions in another VS Code window,
+or started from a terminal, are listed but not opened; clicking one tells you why.
 
 The reason is safety. Asking the official extension to open a session that is live in another process can lead it
 to start a second Claude Code process on that session. Agent Rollcall never does that, and never starts any process

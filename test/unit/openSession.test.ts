@@ -26,6 +26,15 @@ describe('checkCanOpen', () => {
     expect(checkCanOpen({ entrypoint: 'claude-vscode', cwd: 'C:\\work\\webshop' }, [], true, 'win32')).toEqual({ canOpen: false, reason: 'otherWindow' });
   });
 
+  it('goes by the folder a session was started in once it has moved into a git worktree', () => {
+    const moved = { entrypoint: 'claude-vscode', cwd: 'C:\\work\\webshop-fix-cart', originCwd: 'c:\\work\\webshop' };
+    // Started in this window's folder, working in a worktree next to it: still this window's session.
+    expect(checkCanOpen(moved, ['C:\\work\\webshop'], true, 'win32')).toEqual({ canOpen: true });
+    // The window that is open on the worktree folder did not start it.
+    expect(checkCanOpen(moved, ['C:\\work\\webshop-fix-cart'], true, 'win32')).toEqual({ canOpen: false, reason: 'otherWindow' });
+    expect(openableRecords([moved], ['C:\\work\\webshop'], true, 'win32')).toEqual([moved]);
+  });
+
   it('compares whole path segments, never a name prefix', () => {
     expect(checkCanOpen({ entrypoint: 'claude-vscode', cwd: 'C:\\work\\webshop-admin' }, ['C:\\work\\webshop'], true, 'win32').canOpen).toBe(false);
     expect(checkCanOpen({ entrypoint: 'claude-vscode', cwd: '/work/webshop-admin' }, ['/work/webshop'], true, 'linux').canOpen).toBe(false);

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MAX_JOBS, MAX_LAST_TEXT, TASK_TOOL_NAMES, TranscriptReader } from '../../src/sources/claude/transcript';
 import {
   aiTitle, assistantText, assistantToolUse, backgroundEnded, backgroundStarted, taskNotification, toolResult, userPrompt,
+  worktreeState,
 } from '../helpers/claudeHome';
 import { failNext, restoreFs } from '../helpers/failingFs';
 
@@ -72,6 +73,39 @@ describe('TranscriptReader', () => {
     expect(s.cwd).toBe(String.raw`C:\work\webshop`);
     expect(s.lastAssistantAt).toBe(at(3));
     expect(s.lastEntryAt).toBe(at(3));
+  });
+
+  it('names the folder a session was started in while it works in a git worktree', async () => {
+    const { reader } = await readerFor([
+      assistantText('m1', 'Looking.', at(1)),
+      worktreeState(SESSION, String.raw`C:\work\webshop-fix-cart`, String.raw`C:\work\webshop`),
+      assistantText('m2', 'Fixing.', at(2)),
+    ]);
+
+    expect((await reader.refresh()).originCwd).toBe(String.raw`C:\work\webshop`);
+  });
+
+  it('names no such folder before the session enters a worktree and after it leaves one', async () => {
+    const { path, reader } = await readerFor([assistantText('m1', 'Looking.', at(1))]);
+    expect((await reader.refresh()).originCwd).toBeUndefined();
+
+    await appendFile(path, line(worktreeState(SESSION, String.raw`C:\work\webshop-fix-cart`)), 'utf8');
+    expect((await reader.refresh()).originCwd).toBe(String.raw`C:\work\webshop`);
+
+    await appendFile(path, line(worktreeState(SESSION, null)), 'utf8');
+    expect((await reader.refresh()).originCwd).toBeUndefined();
+  });
+
+  it('names no such folder for a worktree entry it cannot read', async () => {
+    const entered = worktreeState(SESSION, String.raw`C:\work\webshop-fix-cart`);
+    for (const unreadable of [
+      { type: 'worktree-state', worktreeSession: 'fix-cart', sessionId: SESSION },
+      { type: 'worktree-state', worktreeSession: { originalCwd: 7, worktreePath: 'x' }, sessionId: SESSION },
+      { type: 'worktree-state', sessionId: SESSION },
+    ]) {
+      const { reader } = await readerFor([entered, unreadable]);
+      expect((await reader.refresh()).originCwd).toBeUndefined();
+    }
   });
 
   it('keeps the last text block and names the current tool', async () => {

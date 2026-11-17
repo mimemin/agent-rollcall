@@ -10,6 +10,16 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-17
+
+Not published.
+
+### Fixed
+
+- A session that had moved into a git worktree could not be opened from the window that started it: a click
+  said it belonged to another VS Code window. Such a session now counts by the folder it was started in. It also
+  keeps its card as **Closed** after a reload of that window, like the window's other sessions.
+
 ## [0.2.0] - 2026-11-17
 
 Not published. What changed since 0.1.0, found in daily use.
@@ -82,5 +92,6 @@ Not published. The first build.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.2.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#021---2026-11-17
 [0.2.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#020---2026-11-17
 [0.1.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#010---2026-11-12
