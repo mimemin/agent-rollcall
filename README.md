@@ -1,14 +1,14 @@
 # Agent Rollcall
 
-See every live Claude Code session on your machine as a card in VS Code's bottom panel: what each one is doing, and which ones are waiting for you.
+See every live Claude Code and Codex session on your machine as a card in VS Code's bottom panel: what each one is doing, and which ones are waiting for you.
 
 [![CI](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml/badge.svg)](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/mimemin/agent-rollcall?include_prereleases&sort=semver)](https://github.com/mimemin/agent-rollcall/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-If you run several Claude Code sessions at once, you usually have to open each one to learn whether it is still
-working, waiting for a permission, or done. Agent Rollcall reads the files Claude Code keeps on your machine and
-shows every session in one view, without opening any of them. Cards stay where you put them; activity never
+If you run several AI coding sessions at once, you usually have to open each one to learn whether it is still
+working, waiting for a permission, or done. Agent Rollcall reads the files Claude Code and OpenAI Codex keep on your
+machine and shows every session in one view, without opening any of them. Cards stay where you put them; activity never
 reorders them.
 
 ![The Sessions panel with sample data: six invented sessions, one in each state, and a collapsed idle line](docs/images/hero.png)
@@ -19,8 +19,9 @@ will replace it.*
 
 > **Status: pre-release.** No version has been published yet. The current build is 0.2.1
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
-> VS Code on Windows; nobody else has tried it, and it has not run on macOS or Linux.
-> Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic; see
+> VS Code on Windows. Codex support was built and tried on macOS; nobody else has tried it, and it has not run on
+> Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic or
+> OpenAI; see
 > [Trademarks](#trademarks).
 
 ## What it shows
@@ -30,7 +31,7 @@ Each session that is busy or needs you gets a card. A card shows, top to bottom:
 1. **State**, with an icon and a word (never colour alone), and how long the session has been in that state. In
    front of that time sits the small logo of the tool the session belongs to, in the tool's colour; a screen reader
    says the tool's name after the title.
-2. **Title** of the session, as Claude Code named it.
+2. **Title** of the session, as the tool named it.
 3. **Progress**, such as `4/9` with a bar and the current item, only when it is known exactly (see [Progress](#progress)).
 4. **Background commands**, such as `Background: 1 failed · 2 running · 1 done`, when the session started commands
    in the background (a build, a type check, a test run): how many still run and how the others ended. Ended ones
@@ -68,6 +69,20 @@ last message and leaves the judgement to you. The "question" mark is a heuristic
 
 A field that cannot be read shows as unknown or is left out. Nothing is estimated.
 
+## Supported tools
+
+| Tool | What its card shows | What it does not show |
+| --- | --- | --- |
+| **Claude Code** (terminal and the official VS Code extension) | Everything above. | — |
+| **OpenAI Codex** (the `codex` terminal UI and the Codex VS Code extension `openai.chatgpt`) | Working, Waiting for you (a command waiting for your approval), Your turn, Unanswered question and Idle; title, last message, the command it runs, the plan as progress when Codex keeps one, branch, folder, model · effort and tokens. | Peer names and subagents (Codex has none in its files), background commands, and Closed cards: a Codex session that ends leaves the panel. |
+
+Codex marks a session as live with a lock file while it keeps the session loaded. Two consequences:
+
+- After **Reload Window**, a conversation in the Codex side bar has no card until you send it the next message:
+  Codex reloads it only then.
+- Starting a new conversation in the Codex side bar unloads the previous one, so its card goes, even though you
+  can switch back to it there.
+
 ## Install
 
 Agent Rollcall is not on the Visual Studio Marketplace. Install it from a release file:
@@ -90,7 +105,7 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
   session's item stops at the title; what it is doing is on its card. The view's tab carries a badge with the
   number of sessions that need you (*Waiting for you*, *Your turn* or *Unanswered question*).
 - **Go to a session.** Click a card, or focus it and press Enter. This opens the session's tab in the official
-  Claude Code extension and marks the session as seen. See [which sessions can be opened](#which-sessions-can-be-opened).
+  Claude Code extension, the terminal a Codex session runs in, or the Codex side bar, and marks the session as seen. See [which sessions can be opened](#which-sessions-can-be-opened).
 - **Preview.** Rest the pointer on a card's message (the lines under its title), or focus the card and press Space,
   to see more: state, tool, peer name, branch and folder, model and effort, a token breakdown with the current
   context size, the task list when known, a longer part of the last message, and the buttons **Go to session**,
@@ -119,6 +134,15 @@ and whose folder is open in the current VS Code window. A session that has moved
 folder it was started in, so it still opens from the window that started it. Sessions in another VS Code window,
 or started from a terminal, are listed but not opened; clicking one tells you why.
 
+**Codex.** A session of the `codex` terminal UI opens its terminal when that terminal is in this window and
+Agent Rollcall saw `codex` start there: VS Code's shell integration reports which terminal ran `codex`, in which
+folder and when. The match is made only when exactly one terminal fits, so a session started before the window was
+last reloaded, in a terminal without shell integration, or in one of two terminals that ran `codex` in the same
+folder at about the same time, is not opened; clicking it tells you why. For `cd` and `codex`, use two commands
+rather than `cd … && codex`, so the terminal reports the right folder. A session of the Codex extension opens the
+Codex side bar (the action reads **Open Codex**); the side bar shows the conversation you had there, since the
+extension offers no way to pick one. Switching to a Codex session's terminal marks it seen.
+
 The reason is safety. Asking the official extension to open a session that is live in another process can lead it
 to start a second Claude Code process on that session. Agent Rollcall never does that, and never starts any process
 itself. If two VS Code windows have the same folder open, the folder check cannot tell them apart; the official
@@ -131,6 +155,8 @@ extension then asks you before it opens a session that is held elsewhere.
 | `agentRollcall.viewMode` | `auto` | `auto`, `cards` or `rows`. |
 | `agentRollcall.claudeHome` | empty | Folder that holds Claude Code's data. Empty means `CLAUDE_CONFIG_DIR` when it is set, else `~/.claude`. User settings only: a workspace cannot set it. |
 | `agentRollcall.claudeCode.enabled` | `true` | Show Claude Code sessions. When it is off, Claude Code's files are not read. |
+| `agentRollcall.codexHome` | empty | Folder that holds Codex's data. Empty means `CODEX_HOME` when it is set, else `~/.codex`. User settings only. |
+| `agentRollcall.codex.enabled` | `true` | Show Codex sessions. When it is off, Codex's files are not read. |
 | `agentRollcall.previewDelayMs` | `350` | Milliseconds the pointer rests on a card's message before the preview opens. |
 
 ### Commands
@@ -138,13 +164,14 @@ extension then asks you before it opens a session that is held elsewhere.
 | Command | What it does |
 | --- | --- |
 | **Agent Rollcall: Show Sessions** | Shows and focuses the Sessions view. |
-| **Agent Rollcall: Refresh Sessions** | Reads Claude Code's files again now, instead of at the next two-second check. |
+| **Agent Rollcall: Refresh Sessions** | Reads the tools' files again now, instead of at the next two-second check. |
 | **Agent Rollcall: Choose View Mode** | Picks Auto, Cards or Rows from a list. |
 
 ## Progress
 
 A card shows progress (`4/9`, a thin bar and the current item; the whole list in the preview) only for a session that
 keeps a task list with Claude Code's own task tools (`TaskCreate` and `TaskUpdate`, or the older `TodoWrite`).
+For Codex it shows the plan Codex keeps with its `update_plan` tool, when it keeps one.
 Otherwise it shows none. No percentage is guessed from anything else.
 
 Those tools are often off. In Claude Code 2.1.322 they were on by default only for a fixed list of older models; for
@@ -163,9 +190,12 @@ Agent Rollcall reads local files and shows them. Nothing else.
   session keeps under `sessions/`, the session transcripts under `projects/`, and the subagent transcripts and meta
   files beside them. It never writes anything in that folder. It never opens the credentials file
   (`.credentials.json`) or the `.key` files next to the registry files.
+- **Read only, Codex.** From the Codex folder (`~/.codex` by default) it lists `thread-writer-locks/`, reads the
+  session files under `sessions/` of the live sessions and the titles in `session_index.jsonl`. It never writes
+  anything in that folder, and never opens `auth.json`, `config.toml` or Codex's databases.
 - **No network.** It makes no network request: no telemetry, no update check, no remote fonts or scripts. The
   panel's webview runs under a strict Content Security Policy and loads only the extension's own files.
-- **No processes.** It starts no shell and no other process.
+- **No processes.** It starts no shell and no other process, and reads no process list.
 - **What it stores.** Two small files in VS Code's global storage folder for this extension:
   - `state.json`: the seen marks (a session id and a timestamp each), the time the extension first ran (sessions
     you never marked count as seen at that time), and the card order (a list of session ids);
@@ -187,9 +217,11 @@ Agent Rollcall reads local files and shows them. Nothing else.
 | --- | --- |
 | Claude Code | File formats observed in Claude Code 2.1.319 and 2.1.322. |
 | Official Claude Code extension | `anthropic.claude-code` 2.1.322; how it opens a session was read from its code, not run. |
+| OpenAI Codex | File formats observed in the Codex CLI 0.169.0 and the Codex extension `openai.chatgpt` 26.1111.21308, on macOS. |
 | VS Code | 1.95 or later, desktop. |
 | Windows | Developed and unit-tested on Windows 11, where its author uses it every day. |
-| macOS, Linux | Expected to work (paths come from the home folder, no shell is used), but untested in a window. CI runs the unit tests on Ubuntu as well as Windows. |
+| macOS | The unit tests pass, and Codex support was built and tried in a VS Code window on macOS (Apple silicon). |
+| Linux | Expected to work (paths come from the home folder, no shell is used), but untested in a window. CI runs the unit tests on Ubuntu as well as Windows. |
 
 The extension runs on your local machine. In a remote window (SSH, WSL, a container) it reads the local Claude Code
 folder, and remote sessions cannot be opened from it. This has not been tested.
@@ -212,14 +244,20 @@ unverified about them, are described in [docs/design/claude-code-internals.md](d
   title. The official extension shortens long tab titles; for those, click the card or use **Mark as seen**.
 - **Opening sessions.** Limited to sessions of the official extension in the current window, as described
   [above](#which-sessions-can-be-opened).
+- **Codex.** Codex's files are internals too, described in
+  [docs/design/codex-internals.md](docs/design/codex-internals.md). A session is live while Codex keeps its lock
+  file; a lock that a crash left behind counts only while its session was active in the last twelve hours.
+  *Waiting for you* is read from a command Codex wrote with a request to leave its sandbox and has not run yet; when
+  approvals are granted automatically, a card can read *Waiting for you* for a moment. Headless runs (`codex exec`)
+  are not listed.
 - **No actions.** The panel shows and jumps. You approve permissions, answer questions and send prompts in the
   session itself.
 
 ## Roadmap
 
-Agent Rollcall reads Claude Code through one "source" that turns its files into session records; the panel, the
-status bar and the stored state know nothing about Claude Code. Other agent tools, for example Codex or Gemini CLI,
-can be added as new sources without changing the panel. None is implemented yet.
+Each tool is read by its own "source" that turns its files into session records; the panel, the status bar and
+the stored state know no tool by name. Claude Code and Codex are implemented. GitHub Copilot is next, once Codex
+support has been accepted on Windows.
 
 ## Contributing
 
@@ -234,8 +272,8 @@ Agent Rollcall is an independent, non-commercial open-source project. It is not 
 or affiliated with Anthropic, OpenAI, GitHub, Microsoft, Google or any other company whose product it reads or
 names.
 
-- *Claude* and *Claude Code* are trademarks of Anthropic, PBC. *Visual Studio Code* is a trademark of Microsoft
-  Corporation. Every other product name on this page is a trademark of its owner.
+- *Claude* and *Claude Code* are trademarks of Anthropic, PBC. *OpenAI* and *Codex* are trademarks of OpenAI.
+  *Visual Studio Code* is a trademark of Microsoft Corporation. Every other product name on this page is a trademark of its owner.
 - These names are used for one purpose: to say which tool a session belongs to and which software the extension
   works with. No name is used in a way meant to suggest a partnership or an approval.
 - The logos in the panel identify the tools, are drawn from [Simple Icons](https://simpleicons.org) (CC0) and belong

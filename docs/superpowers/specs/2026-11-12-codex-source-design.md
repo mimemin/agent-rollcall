@@ -1,8 +1,31 @@
 # Codex as a second source — design
 
 Date: 2026-11-12
-Status: draft, waiting for the owner's approval
+Status: built on macOS (2026-11-17); waiting for the owner's acceptance on Windows
 Builds on: `2026-11-11-agent-rollcall-design.md` (called "the v1 design" below)
+
+## Changes after the spike (2026-11-17)
+
+The spike on real sessions (§9 step 2, findings in `docs/design/codex-internals.md`) changed four points of this
+design. Where the sections below disagree with this list, this list wins.
+
+1. **§5.1 — which sessions are listed:** filter on `session_meta.originator`, not `source`. Codex wrote
+   `source: vscode` for the terminal UI run in VS Code's terminal too. Listed: `codex-tui` and `codex_vscode`;
+   every other originator is hidden.
+2. **§5.2 — Waiting for you: Owner decision, 2026-11-17** ("Bence de gösterelim"). Codex does leave a trace of an
+   approval wait: the command is written with `sandbox_permissions:"require_escalated"` before Codex asks, and no
+   output follows until the user answers. A running turn whose last command is such a request reads
+   *Waiting for you*. This replaces "the limit" of §5.2.
+3. **§7 — live signal:** the lock file exists only while Codex keeps the thread loaded, so no lock probing is
+   needed. The 12-hour fallback stays, for a lock a crash may leave behind. Loaded means: the terminal UI runs (the
+   lock goes about a minute after it exits), or the conversation is the one in front of the Codex side bar. After a
+   window reload the extension reloads a conversation only when the user sends it a message (README, "Supported
+   tools").
+4. **§7 — title:** `session_index.jsonl` holds the thread name Codex gives; the first user message is the
+   fallback. No SQLite.
+
+The terminal match of §5.5 works as designed, by VS Code's shell integration; a `codex` started before the
+extension (re)started is not matched.
 
 Throughout this document, **Owner decision** marks something the owner said or
 confirmed. **Design call** marks a choice made while writing the design that the

@@ -10,6 +10,24 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+### Added
+
+- **OpenAI Codex sessions** as cards beside the Claude Code ones, with the green Codex logo: sessions of the `codex`
+  terminal UI and of the Codex VS Code extension (`openai.chatgpt`). A Codex card reads *Working*, *Waiting for you*
+  (a command waits for your approval), *Your turn*, *Unanswered question* or *Idle*, and shows the title, the last
+  message, the command it runs, the plan as progress, branch, folder, model · effort and tokens. Headless runs
+  (`codex exec`) are not listed. The files read are described in `docs/design/codex-internals.md`.
+- Clicking a Codex terminal session shows the terminal it runs in, when exactly one terminal of the window started
+  `codex` for it; switching to that terminal marks it seen. Clicking a Codex extension session opens the Codex side
+  bar, and its action reads **Open Codex**.
+- Settings `agentRollcall.codexHome` and `agentRollcall.codex.enabled`.
+
+### Fixed
+
+- On macOS a change another window made to the seen marks or the card order just as the panel started could take
+  three seconds to show: the folder watcher can miss a change in its first moments. The panel now reads the file
+  once more right after it starts watching.
+
 ## [0.2.1] - 2026-11-17
 
 Not published.

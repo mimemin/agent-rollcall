@@ -1,7 +1,7 @@
 {
   "name": "agent-rollcall",
   "displayName": "Agent Rollcall",
-  "description": "Shows every live Claude Code session as a card in the bottom panel: what each one is doing, and which ones are waiting for you.",
+  "description": "Shows every live Claude Code and Codex session as a card in the bottom panel: what each one is doing, and which ones are waiting for you.",
   "icon": "media/icon.png",
   "galleryBanner": {
     "color": "#1e2a3a",
@@ -28,6 +28,8 @@
   "keywords": [
     "claude",
     "claude code",
+    "codex",
+    "openai",
     "agents",
     "sessions",
     "status",
