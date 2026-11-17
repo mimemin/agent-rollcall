@@ -10,5 +10,7 @@
   "config.viewMode.description": "Oturumlar görünümünün düzeni: auto kartları gösterir ve panel kısaldığında tek satırlık listeye geçer; cards ve rows tek bir düzende kalır.",
   "config.claudeHome.description": "Claude Code verilerinin bulunduğu klasör. Otomatik bulunması için boş bırakın.",
   "config.claudeCode.enabled.description": "Claude Code oturumlarını göster.",
+  "config.codexHome.description": "Codex verilerinin bulunduğu klasör. Boş bırakılırsa CODEX_HOME, o da yoksa ana klasördeki .codex kullanılır.",
+  "config.codex.enabled.description": "Codex oturumlarını göster.",
   "config.previewDelayMs.description": "Önizlemenin açılması için imlecin bir kartın mesajı üzerinde beklemesi gereken süre (milisaniye)."
 }

@@ -50,7 +50,11 @@ async function activated(
   if (options.order !== undefined) {
     await writeFile(join(storage, 'state.json'), JSON.stringify({ version: 1, baselineAt: at(0), seen: {}, order: options.order }), 'utf8');
   }
-  resetMock({ 'agentRollcall.claudeHome': made.home, 'agentRollcall.previewDelayMs': 350, ...options.settings });
+  resetMock({
+    // These tests are about one tool: Codex is off unless a test turns it on.
+    'agentRollcall.claudeHome': made.home, 'agentRollcall.codexHome': join(made.home, 'no-codex-here'), 'agentRollcall.codex.enabled': false,
+    'agentRollcall.previewDelayMs': 350, ...options.settings,
+  });
 
   // With folders given, the window has them open and the official extension installed.
   mock.folders = options.folders ?? [];

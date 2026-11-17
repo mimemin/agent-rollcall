@@ -160,6 +160,17 @@
           "default": true,
           "description": "%config.claudeCode.enabled.description%"
         },
+        "agentRollcall.codexHome": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "%config.codexHome.description%"
+        },
+        "agentRollcall.codex.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.codex.enabled.description%"
+        },
         "agentRollcall.previewDelayMs": {
           "type": "number",
           "default": 350,

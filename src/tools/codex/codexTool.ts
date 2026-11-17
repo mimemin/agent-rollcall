@@ -1,0 +1,149 @@
+// Codex as a tool: its sessions read from the Codex home, the extension's ones opened through its side bar.
+// Nothing is ever written under the Codex home, and no Codex process is started.
+import { stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import * as vscode from 'vscode';
+import type { SessionRecord } from '../../model/sessionRecord';
+import { CodexSource } from '../../sources/codex/codexSource';
+import { resolveCodexHome } from '../../sources/codex/paths';
+import type { Disposable } from '../../sources/sessionSource';
+import { fill, getStrings, type Strings } from '../../view/strings';
+import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
+import { CODEX_INFO } from './info';
+import { checkCanOpen, CODEX_EXTENSION_ID, describeCheck, openRecord } from './openSession';
+
+/** The setting that names the Codex home; a change starts the tool again. */
+const HOME_SETTING = 'codexHome';
+
+const workspaceFolderPaths = (): string[] =>
+  (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath);
+
+const extensionInstalled = (): boolean => vscode.extensions.getExtension(CODEX_EXTENSION_ID) !== undefined;
+
+class CodexTool implements Tool {
+  readonly info = CODEX_INFO;
+  private readonly listeners = new Set<() => void>();
+  private readonly subscriptions: Disposable[];
+  private home = '';
+  private homeFound = true;
+  private homeChecked = false;
+  private firstReadDone = false;
+  private source: CodexSource | undefined;
+  private sourceListener: Disposable | undefined;
+  private disposed = false;
+
+  constructor(private readonly host: ToolHost) {
+    this.subscriptions = [
+      vscode.workspace.onDidChangeWorkspaceFolders(() => this.fire()),
+      vscode.extensions.onDidChange(() => this.fire()),
+    ];
+  }
+
+  start(): void {
+    if (this.disposed) return;
+    this.sourceListener?.dispose();
+    this.source?.dispose();
+    const setting = this.host.setting<unknown>(HOME_SETTING);
+    this.home = resolveCodexHome(typeof setting === 'string' ? setting : undefined, process.env, homedir());
+    const next = new CodexSource({
+      home: this.home,
+      seenAt: (id) => this.host.seenAt(id),
+      dismissedAt: (id) => this.host.dismissedAt(id),
+    });
+    this.source = next;
+    this.homeChecked = false;
+    this.firstReadDone = false;
+    this.sourceListener = next.onDidChange(() => {
+      this.firstReadDone = true;
+      this.fire();
+      void this.checkHome();
+    });
+    const firstRead = (): void => {
+      if (this.source !== next) return;
+      this.firstReadDone = true;
+      this.fire();
+    };
+    void next.start().then(firstRead, firstRead);
+    void this.checkHome();
+    this.fire();
+  }
+
+  async refresh(): Promise<void> {
+    if (this.disposed) return;
+    await Promise.all([this.source?.refresh(), this.checkHome()]);
+  }
+
+  async checkHome(): Promise<void> {
+    if (this.disposed) return;
+    const checked = this.home;
+    const found = await stat(checked).then((s) => s.isDirectory(), () => false);
+    if (checked !== this.home || (this.homeChecked && found === this.homeFound)) return;
+    this.homeChecked = true;
+    this.homeFound = found;
+    this.fire();
+  }
+
+  getRecords(): SessionRecord[] {
+    return this.source?.getRecords() ?? [];
+  }
+
+  status(): ToolStatus {
+    return { homeFound: this.homeFound, loaded: this.homeChecked && (this.firstReadDone || !this.homeFound) };
+  }
+
+  onDidChange(listener: () => void): Disposable {
+    this.listeners.add(listener);
+    return { dispose: () => this.listeners.delete(listener) };
+  }
+
+  checkCanOpen(record: SessionRecord, strings: Strings): OpenCheck {
+    return describeCheck(checkCanOpen(record, workspaceFolderPaths(), extensionInstalled(), process.platform), strings, CODEX_INFO.name);
+  }
+
+  open(record: SessionRecord): Promise<void> {
+    const strings = getStrings(vscode.env.language);
+    return openRecord(record, {
+      markSeen: (id) => this.host.markSeen(id),
+      check: (r) => this.checkCanOpen(r, strings),
+      exec: (command) => vscode.commands.executeCommand(command),
+      inform: (message) => void vscode.window.showInformationMessage(message),
+      warn: (message) => void vscode.window.showWarningMessage(message),
+      failedText: (title) => fill(strings['open.failed'], title),
+    });
+  }
+
+  /** Codex has no closed cards: the × is the panel's own. */
+  dismiss(): boolean {
+    return false;
+  }
+
+  affectedBy(affects: (key: string) => boolean): boolean {
+    return affects(HOME_SETTING);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.sourceListener?.dispose();
+    this.source?.dispose();
+    for (const subscription of this.subscriptions) subscription.dispose();
+    this.listeners.clear();
+  }
+
+  private fire(): void {
+    if (this.disposed) return;
+    for (const listener of [...this.listeners]) {
+      try {
+        listener();
+      } catch {
+        // One listener's fault never stops the others.
+      }
+    }
+  }
+}
+
+export const CODEX_FACTORY: ToolFactory = {
+  info: CODEX_INFO,
+  settingsKey: 'codex',
+  create: (host) => new CodexTool(host),
+};
