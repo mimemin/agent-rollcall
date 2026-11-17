@@ -10,6 +10,10 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-17
+
+Not published.
+
 ### Added
 
 - **OpenAI Codex sessions** as cards beside the Claude Code ones, with the green Codex logo: sessions of the `codex`
@@ -110,6 +114,7 @@ Not published. The first build.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.3.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#030---2026-11-17
 [0.2.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#021---2026-11-17
 [0.2.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#020---2026-11-17
 [0.1.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#010---2026-11-12
