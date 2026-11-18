@@ -1,14 +1,14 @@
 # Agent Rollcall
 
-See every live Claude Code and Codex session on your machine as a card in VS Code's bottom panel: what each one is doing, and which ones are waiting for you.
+See every live Claude Code, Codex and GitHub Copilot session on your machine as a card in VS Code's bottom panel: what each one is doing, and which ones are waiting for you.
 
 [![CI](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml/badge.svg)](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/mimemin/agent-rollcall?include_prereleases&sort=semver)](https://github.com/mimemin/agent-rollcall/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 If you run several AI coding sessions at once, you usually have to open each one to learn whether it is still
-working, waiting for a permission, or done. Agent Rollcall reads the files Claude Code and OpenAI Codex keep on your
-machine and shows every session in one view, without opening any of them. Cards stay where you put them; activity never
+working, waiting for a permission, or done. Agent Rollcall reads the files Claude Code, OpenAI Codex and GitHub Copilot keep on
+your machine and shows every session in one view, without opening any of them. Cards stay where you put them; activity never
 reorders them.
 
 ![The Sessions panel with sample data: six invented sessions, one in each state, and a collapsed idle line](docs/images/hero.png)
@@ -19,9 +19,9 @@ will replace it.*
 
 > **Status: pre-release.** No version has been published yet. The current build is 0.4.0
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
-> VS Code on Windows. Codex support was built and tried on macOS; nobody else has tried it, and it has not run on
-> Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic or
-> OpenAI; see
+> VS Code on Windows. Codex and GitHub Copilot support were built and tried on macOS; nobody else has tried them,
+> and they have not run on Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic,
+> OpenAI or GitHub; see
 > [Trademarks](#trademarks).
 
 ## What it shows
@@ -75,6 +75,7 @@ A field that cannot be read shows as unknown or is left out. Nothing is estimate
 | --- | --- | --- |
 | **Claude Code** (terminal and the official VS Code extension) | Everything above. | — |
 | **OpenAI Codex** (the `codex` terminal UI and the Codex VS Code extension `openai.chatgpt`) | Working, Waiting for you (a command waiting for your approval), Your turn, Unanswered question and Idle; title, last message, the command it runs, the plan as progress when Codex keeps one, branch, folder, model · effort and tokens. | Peer names and subagents (Codex has none in its files), background commands, and Closed cards: a Codex session that ends leaves the panel. |
+| **GitHub Copilot** (`copilot` in a terminal and "Copilot CLI" sessions in VS Code's Chat view) | Working, Waiting for you (a permission request or a question from the agent), Your turn, Unanswered question and Idle; title, last message, the tool it runs, branch and folder, model and effort, tokens. | Subagents, context size and plan progress. Inline completions and other chat session types are not listed. |
 
 Codex marks a session as live with a lock file while it keeps the session loaded. Two consequences:
 
@@ -82,6 +83,11 @@ Codex marks a session as live with a lock file while it keeps the session loaded
   Codex reloads it only then.
 - Starting a new conversation in the Codex side bar unloads the previous one, so its card goes, even though you
   can switch back to it there.
+
+GitHub Copilot's terminal sessions leave the list when `copilot` exits. Closing a session in VS Code's Chat view
+leaves no trace in Copilot's files, so its card cannot follow at once: with nothing running and no new activity for
+30 minutes it reads *Idle*, and after 12 hours without activity it leaves the list. A session closed while it waits
+for your answer keeps reading *Waiting for you* until then.
 
 ## Install
 
@@ -105,7 +111,8 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
   session's item stops at the title; what it is doing is on its card. The view's tab carries a badge with the
   number of sessions that need you (*Waiting for you*, *Your turn* or *Unanswered question*).
 - **Go to a session.** Click a card, or focus it and press Enter. This opens the session's tab in the official
-  Claude Code extension, the terminal a Codex session runs in, or the Codex side bar, and marks the session as seen. See [which sessions can be opened](#which-sessions-can-be-opened).
+  Claude Code extension, the terminal a Codex or GitHub Copilot session runs in, the Codex side bar, or a
+  GitHub Copilot chat, and marks the session as seen. See [which sessions can be opened](#which-sessions-can-be-opened).
 - **Preview.** Rest the pointer on a card's message (the lines under its title), or focus the card and press Space,
   to see more: state, tool, peer name, branch and folder, model and effort, a token breakdown with the current
   context size, the task list when known, a longer part of the last message, and the buttons **Go to session**,
@@ -143,6 +150,10 @@ rather than `cd … && codex`, so the terminal reports the right folder. A sessi
 Codex side bar (the action reads **Open Codex**); the side bar shows the conversation you had there, since the
 extension offers no way to pick one. Switching to a Codex session's terminal marks it seen.
 
+**GitHub Copilot.** A session in the Chat view opens as a chat tab when its folder is open in this window. A session
+of `copilot` in a terminal opens its terminal under the same rules as Codex: shell integration must have seen
+`copilot` start there, and exactly one terminal must fit.
+
 The reason is safety. Asking the official extension to open a session that is live in another process can lead it
 to start a second Claude Code process on that session. Agent Rollcall never does that, and never starts any process
 itself. If two VS Code windows have the same folder open, the folder check cannot tell them apart; the official
@@ -157,6 +168,8 @@ extension then asks you before it opens a session that is held elsewhere.
 | `agentRollcall.claudeCode.enabled` | `true` | Show Claude Code sessions. When it is off, Claude Code's files are not read. |
 | `agentRollcall.codexHome` | empty | Folder that holds Codex's data. Empty means `CODEX_HOME` when it is set, else `~/.codex`. User settings only. |
 | `agentRollcall.codex.enabled` | `true` | Show Codex sessions. When it is off, Codex's files are not read. |
+| `agentRollcall.copilotHome` | empty | Folder that holds GitHub Copilot's data. Empty means `COPILOT_HOME` when it is set, else `~/.copilot`. User settings only. |
+| `agentRollcall.copilot.enabled` | `true` | Show GitHub Copilot sessions. When it is off, Copilot's files are not read. |
 | `agentRollcall.previewDelayMs` | `350` | Milliseconds the pointer rests on a card's message before the preview opens. |
 
 ### Commands
@@ -193,6 +206,9 @@ Agent Rollcall reads local files and shows them. Nothing else.
 - **Read only, Codex.** From the Codex folder (`~/.codex` by default) it lists `thread-writer-locks/`, reads the
   session files under `sessions/` of the live sessions and the titles in `session_index.jsonl`. It never writes
   anything in that folder, and never opens `auth.json`, `config.toml` or Codex's databases.
+- **Read only, GitHub Copilot.** From the Copilot folder (`~/.copilot` by default) it lists `session-state/` and the
+  session folders in it, and reads `events.jsonl` and `workspace.yaml` of the live sessions. It never writes anything
+  in that folder, and never opens Copilot's databases, logs or configuration.
 - **A changed file format is said, not hidden.** The files these tools write are undocumented and move under
   their updates. When a reader meets a shape it does not know where a state depends on it, the view shows one line
   above the cards naming the tool and its version, and the **Agent Rollcall** output channel (View → Output) gets

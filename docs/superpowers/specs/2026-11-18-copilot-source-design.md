@@ -1,7 +1,7 @@
 # GitHub Copilot as a third source — design
 
 Date: 2026-11-18
-Status: approved by the owner (2026-11-18); not built yet
+Status: built on macOS (2026-11-18); waiting for the owner's acceptance
 Builds on: `2026-11-11-agent-rollcall-design.md` and `2026-11-12-codex-source-design.md`
 Facts from: `docs/design/copilot-internals.md`
 
@@ -91,8 +91,7 @@ Lines carrying `agentId` or `parentToolCallId` do not open or close the main tur
 and do not set the last text. Their permission requests do count as waiting.
 
 `stateDetail` and `activity` name the tool and its short description, as the other
-tools' cards do. *Unverified:* the exact argument field for `ask_user`; without one
-the card just says it has a question.
+tools' cards do. For `ask_user` the detail is its `message` argument.
 
 A question in plain text, which is what the terminal did, is not *Waiting for you*.
 It reads *Your turn*, then *Unanswered question*, as in the other tools.
@@ -104,7 +103,7 @@ It reads *Your turn*, then *Unanswered question*, as in the other tools.
 | title | `workspace.yaml` `name`, else the first user message, else the short id |
 | cwd, branch | `session.start.context`, with `workspace.yaml` as fallback (the terminal's `context` held only `cwd`) |
 | model, effort | the latest `session.model_change`, else `session.start` |
-| tokens | sum of `session.usage_record.usage`. *Unverified:* whether `inputTokens` already includes cache reads; check against the totals in `session.shutdown` while building |
+| tokens | sum of `session.usage_record.usage`; `inputTokens` includes the cache reads and writes, so the card's input is the rest |
 | last output | the last main-agent `assistant.message.content` |
 | entrypoint | `client_name` |
 
@@ -116,11 +115,8 @@ Context size and plan progress stay empty in this version.
 already has. The rule stays: never the wrong terminal, so no match means no jump.
 The matcher becomes shared, with a `copilot` command test beside the Codex one.
 
-**Chat-view session — Unverified.** VS Code registers session commands, and the
-extension builds session resources with the scheme `copilotcli`, but nothing has
-shown which call focuses an *existing* session. The first build step tests this in
-a real window. If none works, the card opens the Chat view without choosing the
-session and its action says so, as Codex's does for its side bar.
+**Chat-view session.** `vscode.open` on `copilotcli:/<sessionId>` opens it as a chat
+tab; tried in a real window (`copilot-internals.md`, "Opening a session").
 
 A session outside this window's folders cannot be opened, with the existing reason.
 
@@ -163,7 +159,7 @@ values only, never a copied line.
 
 ## 10. Build order
 
-1. Test in a real window which call focuses an existing Chat-view session (§7).
+1. Test in a real window which call focuses an existing Chat-view session (§7). Done.
 2. Fixtures and the accumulator, test first (§5).
 3. The source: scan, locks, pid check, staleness (§3, §4).
 4. The tool, settings, logo and text.

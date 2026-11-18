@@ -10,6 +10,14 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+### Added
+
+- GitHub Copilot sessions appear as cards: `copilot` in a terminal and "Copilot CLI" sessions in VS Code's Chat view,
+  read from `~/.copilot` with no hook. A card reads *Waiting for you* while a permission request or a question from
+  the agent is unanswered. Clicking opens the session's chat tab or its terminal. Settings:
+  `agentRollcall.copilot.enabled` and `agentRollcall.copilotHome`.
+- `npm run check:formats` also checks GitHub Copilot's files.
+
 ## [0.4.0] - 2026-11-18
 
 Not published.

@@ -167,16 +167,28 @@ isTrusted }`. Together with `session.start.context.cwd` (or
 `workspace.yaml`'s `cwd`) it could say which window a session belongs to; the
 registry of Claude Code gives nothing like it.
 
-## Opening a session (not verified)
+## Opening a session
 
-The built-in extension contributes chat session types `copilotcli` ("Copilot
-CLI") and `copilot-cloud-agent`, and commands such as
-`github.copilot.cli.sessions.resumeInTerminal`, `github.copilot.cli.newSession`
-and `github.copilot.cli.openInCopilotCLI`; it opens a session with
-`workbench.action.chat.openSessionWithPrompt.copilotcli` and a `resource`
-URI of scheme `copilotcli`. Which of these focuses an existing Chat-view
-session, and whether the resource can be built from a session id alone, needs
-a runtime check.
+Tried in a real window (VS Code 1.146.0, macOS): `vscode.open` on
+`copilotcli:/<sessionId>` opens a Chat-view session as a chat tab, loaded with its
+history. The same call on `agent-host-copilotcli:/<sessionId>` fails with an error
+tab (the agent host does not advertise the session). Nothing else was needed, so
+the other commands were not tried.
+
+`workbench.action.chat.openSessionWithPrompt.copilotcli` is **not** a way to open
+one: it sends its prompt to the session.
+
+## What the reader reports
+
+As shapes it does not know (`src/sources/formatNotes.ts`): a file with known lines
+but no `session.start` (`session-start`), three or more lines none of which is a
+known type (`no-known-lines`), a `permission.completed` with a result word not
+listed above (`permission-result`), and a `client_name` other than
+`vscode-agent-host` and `github/cli` (`client-name`).
+
+`usage.inputTokens` includes `cacheReadTokens` and `cacheWriteTokens`. The sum of
+the `session.usage_record` lines matched the totals in `session.shutdown` exactly.
+A `user.message` with a `source` (`memory` seen) was added by Copilot, not typed.
 
 ## Next step of the spike
 

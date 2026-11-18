@@ -24,7 +24,7 @@ npm run build
 | `npm run typecheck` | TypeScript, no output. |
 | `npm test` | The Vitest suite. |
 | `npm run package` | Builds `agent-rollcall-<version>.vsix` with `vsce`. |
-| `npm run check:formats` | Reads every Claude Code and Codex file on this machine and reports the shapes this build does not know (see below). |
+| `npm run check:formats` | Reads every Claude Code, Codex and GitHub Copilot file on this machine and reports the shapes this build does not know (see below). |
 
 CI runs `lint`, `typecheck`, `test`, `build` and `package` on Windows and Ubuntu for every push and pull request.
 Please run them locally before you open a pull request.
@@ -56,7 +56,7 @@ Sessions view at about 820 × 480 against this demo.
 
 ## After a tool update
 
-The files Claude Code and Codex write are undocumented, and each update can move them. The panel reports a shape a
+The files Claude Code, Codex and GitHub Copilot write are undocumented, and each update can move them. The panel reports a shape a
 reader did not know only for its live sessions; `npm run check:formats` reads every file under `~/.claude` and
 `~/.codex` (or `--claude <dir> --codex <dir>`) through the same readers and prints, per tool, the versions seen, the
 entry types the readers skip, the values of the enum-like fields and the kinds of shape not known. It exits with 1
