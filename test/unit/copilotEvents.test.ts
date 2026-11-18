@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CopilotAccumulator, type CopilotSummary } from '../../src/sources/copilot/events';
 import { lockPids, parseWorkspace, resolveCopilotHome } from '../../src/sources/copilot/paths';
@@ -101,7 +102,7 @@ describe('Copilot paths', () => {
   it('prefers the setting, then the environment, then the home folder', () => {
     expect(resolveCopilotHome(' /a ', { COPILOT_HOME: '/b' }, '/h')).toBe('/a');
     expect(resolveCopilotHome('', { COPILOT_HOME: '/b' }, '/h')).toBe('/b');
-    expect(resolveCopilotHome(undefined, {}, '/h')).toBe('/h/.copilot');
+    expect(resolveCopilotHome(undefined, {}, '/h')).toBe(join('/h', '.copilot'));
   });
 
   it('finds the pids of the in-use locks only', () => {
