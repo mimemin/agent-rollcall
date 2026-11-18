@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionRecord } from '../../src/model/sessionRecord';
 import { CHAT_CLIENT, TERMINAL_CLIENT } from '../../src/sources/copilot/paths';
-import { checkCanOpen, describeCheck, openRecord, type OpenEffects } from '../../src/tools/copilot/openSession';
+import { checkCanOpen, describeCheck, openChatSession, openRecord, type ChatPlaces, type OpenEffects } from '../../src/tools/copilot/openSession';
 import { isCopilotCommand } from '../../src/tools/copilot/terminals';
 import { TerminalMatcher } from '../../src/tools/terminalMatcher';
 import { getStrings } from '../../src/view/strings';
@@ -56,6 +56,81 @@ describe('checkCanOpen', () => {
       canOpen: false, reason: 'The GitHub Copilot extension is not installed in this window.',
     });
     expect(describeCheck({ canOpen: true }, strings, 'GitHub Copilot')).toEqual({ canOpen: true });
+  });
+});
+
+/** A window with `tabs` open: opening adds the session's tab unless `sessionTab` is one of them, and moving closes it. */
+function chatWindow(tabs: string[], sessionTab: string, over: Partial<ChatPlaces<string>> = {}) {
+  const open = [...tabs];
+  let active: string | undefined;
+  const places = {
+    chatTabs: () => open,
+    activeChatTab: () => active,
+    openTab: vi.fn(() => {
+      if (!open.includes(sessionTab)) open.push(sessionTab);
+      active = sessionTab;
+      return Promise.resolve();
+    }),
+    moveToChatView: vi.fn(() => {
+      open.splice(open.indexOf(sessionTab), 1);
+      return Promise.resolve();
+    }),
+    closeTab: vi.fn((tab: string) => {
+      open.splice(open.indexOf(tab), 1);
+      return Promise.resolve();
+    }),
+    ...over,
+  };
+  return { places, open };
+}
+
+describe('openChatSession', () => {
+  it('shows a session that has a chat tab in that tab', async () => {
+    const { places, open } = chatWindow(['other', 'mine'], 'mine');
+    await openChatSession('s1', places);
+    expect(places.openTab).toHaveBeenCalledWith('s1');
+    expect(places.moveToChatView).not.toHaveBeenCalled();
+    expect(open).toEqual(['other', 'mine']);
+  });
+
+  it('brings a session with no chat tab to the Chat view and leaves no tab behind', async () => {
+    const { places, open } = chatWindow(['other'], 'mine');
+    await openChatSession('s1', places);
+    expect(places.moveToChatView).toHaveBeenCalledOnce();
+    expect(places.closeTab).not.toHaveBeenCalled();
+    expect(open).toEqual(['other']);
+  });
+
+  it('closes the extra tab when the Chat view already showed the session and the move left it', async () => {
+    const { places, open } = chatWindow([], 'mine', { moveToChatView: vi.fn(() => Promise.resolve()) });
+    await openChatSession('s1', places);
+    expect(places.closeTab).toHaveBeenCalledWith('mine');
+    expect(open).toEqual([]);
+  });
+
+  it('keeps the tab when the move fails, since it shows the right session', async () => {
+    const { places, open } = chatWindow([], 'mine', { moveToChatView: vi.fn(() => Promise.reject(new Error('gone'))) });
+    await expect(openChatSession('s1', places)).resolves.toBeUndefined();
+    expect(places.closeTab).not.toHaveBeenCalled();
+    expect(open).toEqual(['mine']);
+  });
+
+  it('survives a tab that closed by itself just before it was closed here', async () => {
+    const { places } = chatWindow([], 'mine', {
+      moveToChatView: vi.fn(() => Promise.resolve()), closeTab: vi.fn(() => Promise.reject(new Error('Invalid tab'))),
+    });
+    await expect(openChatSession('s1', places)).resolves.toBeUndefined();
+  });
+
+  it('moves nothing when no chat tab is in front afterwards', async () => {
+    const { places } = chatWindow([], 'mine', { activeChatTab: () => undefined });
+    await openChatSession('s1', places);
+    expect(places.moveToChatView).not.toHaveBeenCalled();
+  });
+
+  it('lets a failure to open reach the caller, which warns', async () => {
+    const { places } = chatWindow([], 'mine', { openTab: vi.fn(() => Promise.reject(new Error('no'))) });
+    await expect(openChatSession('s1', places)).rejects.toThrow('no');
   });
 });
 

@@ -115,8 +115,12 @@ Context size and plan progress stay empty in this version.
 already has. The rule stays: never the wrong terminal, so no match means no jump.
 The matcher becomes shared, with a `copilot` command test beside the Codex one.
 
-**Chat-view session.** `vscode.open` on `copilotcli:/<sessionId>` opens it as a chat
-tab; tried in a real window (`copilot-internals.md`, "Opening a session").
+**Chat-view session — Owner decision (2026-11-18).** A card goes where the user has
+the session, as for the other tools. `vscode.open` on `copilotcli:/<sessionId>`, not
+as a preview, brings back the chat tab it has. When that tab is new, the session
+lives in the Chat view and `workbench.action.chat.openInSidebar` takes it there; a
+tab that remains after that is closed. A failed move leaves the tab, which shows the
+right session (`copilot-internals.md`, "Opening a session").
 
 A session outside this window's folders cannot be opened, with the existing reason.
 

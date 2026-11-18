@@ -17,7 +17,7 @@ reorders them.
 from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
 will replace it.*
 
-> **Status: pre-release.** No version has been published yet. The current build is 0.5.1
+> **Status: pre-release.** No version has been published yet. The current build is 0.5.2
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
 > VS Code on Windows. Codex and GitHub Copilot support were built and tried on macOS; nobody else has tried them,
 > and they have not run on Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic,
@@ -150,8 +150,9 @@ rather than `cd … && codex`, so the terminal reports the right folder. A sessi
 Codex side bar (the action reads **Open Codex**); the side bar shows the conversation you had there, since the
 extension offers no way to pick one. Switching to a Codex session's terminal marks it seen.
 
-**GitHub Copilot.** A session in the Chat view opens as a chat tab when its folder is open in this window. A session
-of `copilot` in a terminal opens its terminal under the same rules as Codex: shell integration must have seen
+**GitHub Copilot.** A session goes back to where you have it, when its folder is open in this window: its chat tab if
+it has one, otherwise the Chat view. A tab may show for a moment on the way, because VS Code can address a session
+only as a tab. A session of `copilot` in a terminal opens its terminal under the same rules as Codex: shell integration must have seen
 `copilot` start there, and exactly one terminal must fit.
 
 The reason is safety. Asking the official extension to open a session that is live in another process can lead it

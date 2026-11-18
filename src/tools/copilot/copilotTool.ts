@@ -1,4 +1,4 @@
-// GitHub Copilot as a tool: its sessions read from the Copilot home, opened as a chat tab or in their terminal.
+// GitHub Copilot as a tool: its sessions read from the Copilot home, opened where they live: chat tab, Chat view or terminal.
 // Nothing is ever written under the Copilot home, no message is sent and no Copilot process is started.
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -11,7 +11,10 @@ import { fill, getStrings, type Strings } from '../../view/strings';
 import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
 import { TerminalMatcher } from '../terminalMatcher';
 import { COPILOT_INFO } from './info';
-import { checkCanOpen, COPILOT_EXTENSION_ID, describeCheck, isTerminalSession, openRecord, SESSION_SCHEME } from './openSession';
+import {
+  checkCanOpen, COPILOT_EXTENSION_ID, describeCheck, isTerminalSession, MOVE_TO_CHAT_VIEW_COMMAND, openChatSession, openRecord,
+  SESSION_SCHEME, type ChatPlaces,
+} from './openSession';
 import { isCopilotCommand } from './terminals';
 
 /** The setting that names the Copilot home; a change starts the tool again. */
@@ -21,6 +24,26 @@ const workspaceFolderPaths = (): string[] =>
   (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath);
 
 const extensionInstalled = (): boolean => vscode.extensions.getExtension(COPILOT_EXTENSION_ID) !== undefined;
+
+/** Whether `tab` is a chat tab. The oldest supported VS Code's typings lack the class; without it a session just stays a tab. */
+function isChatTab(tab: vscode.Tab | undefined): tab is vscode.Tab {
+  const input = (vscode as unknown as { TabInputChat?: new () => object }).TabInputChat;
+  return tab !== undefined && input !== undefined && tab.input instanceof input;
+}
+
+const CHAT_PLACES: ChatPlaces<vscode.Tab> = {
+  chatTabs: () => vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter(isChatTab),
+  activeChatTab: () => {
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    return isChatTab(tab) ? tab : undefined;
+  },
+  // Not a preview: that would take the place of a file being previewed in the group.
+  openTab: (sessionId) => vscode.commands.executeCommand(
+    'vscode.open', vscode.Uri.from({ scheme: SESSION_SCHEME, path: `/${sessionId}` }), { preview: false },
+  ),
+  moveToChatView: () => vscode.commands.executeCommand(MOVE_TO_CHAT_VIEW_COMMAND),
+  closeTab: (tab) => vscode.window.tabGroups.close(tab),
+};
 
 class CopilotTool implements Tool {
   readonly info = COPILOT_INFO;
@@ -129,7 +152,7 @@ class CopilotTool implements Tool {
     return openRecord(record, {
       markSeen: (id) => this.host.markSeen(id),
       check: (r) => this.checkCanOpen(r, strings),
-      openChat: (sessionId) => vscode.commands.executeCommand('vscode.open', vscode.Uri.from({ scheme: SESSION_SCHEME, path: `/${sessionId}` })),
+      openChat: (sessionId) => openChatSession(sessionId, CHAT_PLACES),
       showTerminal: (r) => {
         const terminal = this.terminalOf(r);
         terminal?.show(false);

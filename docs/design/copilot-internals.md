@@ -178,6 +178,15 @@ the other commands were not tried.
 `workbench.action.chat.openSessionWithPrompt.copilotcli` is **not** a way to open
 one: it sends its prompt to the session.
 
+To reach the Chat view (read in VS Code 1.147.0's workbench code; the result is
+to be confirmed in a window). No command takes a session and shows it there.
+`vscode.open` uses an editor registered with `singlePerResource`, so a session
+that has a tab gets that tab back, in any group. `workbench.action.chat.openInSidebar`
+("Move Chat into Side Bar") moves the chat tab in front to the Chat view and closes
+it, unless the Chat view already showed that session, when the tab stays. To an
+extension a chat tab is an empty `TabInputChat`: it does not say which session it
+holds, so the card compares the tabs before and after opening.
+
 ## What the reader reports
 
 As shapes it does not know (`src/sources/formatNotes.ts`): a file with known lines

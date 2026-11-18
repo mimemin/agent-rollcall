@@ -22,6 +22,12 @@ export const mock = {
   officialInstalled: false,
   /** The active tab of the active editor group. */
   activeTab: undefined as unknown,
+  /** The tabs of the window, in one editor group. */
+  tabs: [] as unknown[],
+  /** The tabs the extension closed. */
+  closedTabs: [] as unknown[],
+  /** Runs when a command is executed, to play the editor's part. */
+  onExecute: undefined as ((command: string) => void) | undefined,
   /** Listeners of the tab and tab-group events. */
   tabListeners: new Set<Listener>(),
   /** Listeners of `workspace.onDidChangeConfiguration`. */
@@ -43,6 +49,9 @@ export function resetMock(settings: Record<string, unknown> = {}): void {
   mock.folders = [];
   mock.officialInstalled = false;
   mock.activeTab = undefined;
+  mock.tabs = [];
+  mock.closedTabs = [];
+  mock.onExecute = undefined;
   mock.tabListeners.clear();
   mock.configListeners.clear();
   mock.statusItem = undefined;
@@ -72,6 +81,7 @@ class Uri {
   private constructor(readonly scheme: string, readonly fsPath: string) {}
   static file(path: string): Uri { return new Uri('file', path); }
   static parse(value: string): Uri { return new Uri(value.split(':')[0] ?? '', value); }
+  static from(parts: { scheme: string; path: string }): Uri { return new Uri(parts.scheme, parts.path); }
   static joinPath(base: Uri, ...parts: string[]): Uri { return new Uri(base.scheme, [base.fsPath, ...parts].join('/')); }
   toString(): string { return `${this.scheme}:${this.fsPath}`; }
 }
@@ -110,6 +120,7 @@ export const vscode = {
   MarkdownString,
   ThemeColor: class { constructor(readonly id: string) {} },
   TabInputWebview: class { constructor(readonly viewType: string) {} },
+  TabInputChat: class {},
   StatusBarAlignment: { Left: 1, Right: 2 },
   ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
   env: {
@@ -153,6 +164,8 @@ export const vscode = {
     showQuickPick: () => Promise.resolve(undefined),
     tabGroups: {
       get activeTabGroup(): { activeTab: unknown } { return { activeTab: mock.activeTab }; },
+      get all(): { tabs: unknown[] }[] { return [{ tabs: mock.tabs }]; },
+      close: (tab: unknown) => { mock.closedTabs.push(tab); return Promise.resolve(true); },
       onDidChangeTabs: tabEvent,
       onDidChangeTabGroups: tabEvent,
     },
@@ -164,6 +177,7 @@ export const vscode = {
     },
     executeCommand: (command: string, ...args: unknown[]) => {
       mock.executed.push({ command, args });
+      mock.onExecute?.(command);
       return Promise.resolve(undefined);
     },
   },
