@@ -24,6 +24,7 @@ npm run build
 | `npm run typecheck` | TypeScript, no output. |
 | `npm test` | The Vitest suite. |
 | `npm run package` | Builds `agent-rollcall-<version>.vsix` with `vsce`. |
+| `npm run check:formats` | Reads every Claude Code and Codex file on this machine and reports the shapes this build does not know (see below). |
 
 CI runs `lint`, `typecheck`, `test`, `build` and `package` on Windows and Ubuntu for every push and pull request.
 Please run them locally before you open a pull request.
@@ -52,6 +53,17 @@ real Claude Code folder. Press Enter in the script's terminal to give the "Your 
 
 Use the demo folder, never your own sessions, for screenshots: `docs/images/hero.png` should be a capture of the
 Sessions view at about 820 × 480 against this demo.
+
+## After a tool update
+
+The files Claude Code and Codex write are undocumented, and each update can move them. The panel reports a shape a
+reader did not know only for its live sessions; `npm run check:formats` reads every file under `~/.claude` and
+`~/.codex` (or `--claude <dir> --codex <dir>`) through the same readers and prints, per tool, the versions seen, the
+entry types the readers skip, the values of the enum-like fields and the kinds of shape not known. It exits with 1
+when a shape a state depends on was not found as expected, and 0 otherwise; a new entry type by itself is listed,
+not failed. It prints counts and names only, never a message, a title, a command or a path below the home. Run it
+after an update of either tool, and when it fails, read the kind up in `docs/design/<tool>-internals.md`, look at
+what the tool writes now, and update the reader, the note and the tests together.
 
 ## How the code is laid out
 

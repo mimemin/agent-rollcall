@@ -235,9 +235,11 @@ not reliably in that file, which is why its commands are not read from there.
 
 The reader reports, as a shape it does not know (`formatNotes.ts`): a note that
 is none of the three sentences above (`agent-note`), a `run_in_background`
-call whose single, non-error answer carries no `backgroundTaskId`
-(`background-start`; all 205 such calls in the owner's transcripts carried
-one), a registry `status` outside `busy` / `idle` / `waiting`
+call whose single, non-error answer has a `toolUseResult` without
+`backgroundTaskId` (`background-start`; all 205 such calls in the owner's
+main transcripts carried one, and a subagent's own transcript carries no
+`toolUseResult` at all, so it says nothing), a registry `status` outside
+`busy` / `idle` / `waiting`
 (`registry-status`) and a `worktree-state` whose `worktreeSession` is neither
 null nor an object with a string `originalCwd` (`worktree-state`).
 

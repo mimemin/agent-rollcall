@@ -17,7 +17,7 @@ reorders them.
 from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
 will replace it.*
 
-> **Status: pre-release.** No version has been published yet. The current build is 0.3.1
+> **Status: pre-release.** No version has been published yet. The current build is 0.4.0
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
 > VS Code on Windows. Codex support was built and tried on macOS; nobody else has tried it, and it has not run on
 > Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic or
@@ -198,7 +198,8 @@ Agent Rollcall reads local files and shows them. Nothing else.
   above the cards naming the tool and its version, and the **Agent Rollcall** output channel (View → Output) gets
   one line per kind of shape. The line names the kind, never what the file held. The cards keep working from what
   the reader could read; the state in question may be off until the reader is updated. Please report the version
-  in an issue.
+  in an issue. In a clone, `npm run check:formats` reads every local file, not only the live sessions
+  ([CONTRIBUTING.md](CONTRIBUTING.md#after-a-tool-update)).
 - **No network.** It makes no network request: no telemetry, no update check, no remote fonts or scripts. The
   panel's webview runs under a strict Content Security Policy and loads only the extension's own files.
 - **No processes.** It starts no shell and no other process, and reads no process list.

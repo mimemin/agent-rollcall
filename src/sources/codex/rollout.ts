@@ -47,6 +47,10 @@ export interface RolloutSummary {
   formatNotes?: string[];
 }
 
+/** The line types `RolloutAccumulator.add` reads, and the event and item types within them; the rest is skipped. */
+export const KNOWN_LINE_TYPES: readonly string[] = ['session_meta', 'turn_context', 'event_msg', 'response_item'];
+export const KNOWN_EVENT_TYPES: readonly string[] = ['task_started', 'task_complete', 'turn_aborted', 'token_count'];
+export const KNOWN_ITEM_TYPES: readonly string[] = ['message', 'custom_tool_call', 'function_call', 'custom_tool_call_output', 'function_call_output'];
 /** A file of this many lines and none of a known type is reported: Codex may have renamed them all. */
 const UNKNOWN_LINES_REPORTED = 3;
 

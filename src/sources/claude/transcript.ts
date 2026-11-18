@@ -19,6 +19,8 @@ const TASK_TOOLS: ReadonlySet<string> = new Set(TASK_TOOL_NAMES);
 export const AGENT_TOOL_NAMES: readonly string[] = ['Agent', 'Task'];
 
 const ENDED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'stop_sequence']);
+/** The entry types `TranscriptAccumulator.add` reads; every other type is skipped (`scripts/check-formats.mjs` lists them). */
+export const KNOWN_ENTRY_TYPES: readonly string[] = ['ai-title', 'assistant', 'user', 'queue-operation', 'worktree-state'];
 
 /** At most this many background commands are held per session; ended ones are dropped first. */
 export const MAX_JOBS = 30;
@@ -116,8 +118,11 @@ function tagText(text: string, name: string): string | undefined {
   return end === -1 ? undefined : text.slice(start + open.length, end).trim();
 }
 
-/** Whether a call's answer names a background task. */
-const hasTaskId = (result: unknown): boolean => isObject(result) && typeof result.backgroundTaskId === 'string';
+/**
+ * Whether an answer that describes its result (`toolUseResult`, which a subagent's own transcript never carries)
+ * leaves out the background task id. Nothing can be told from an answer without that description.
+ */
+const lacksTaskId = (result: unknown): boolean => isObject(result) && typeof result.backgroundTaskId !== 'string';
 
 /** Whether `text` is a notification Claude Code wrote, not a prompt that merely quotes one. */
 const isNotification = (text: string): boolean => text.trimStart().startsWith(NOTIFICATION_OPEN);
@@ -322,7 +327,7 @@ export class TranscriptAccumulator {
         if (tool === STOP_TOOL) this.stopJob(entry.toolUseResult, at);
         if (tool === MESSAGE_TOOL) this.agentWoken(entry.toolUseResult, at);
         // Answered without the id that reports the command's end (every call seen so far had one).
-        if (this.backgroundAsked.has(id) && !hasTaskId(entry.toolUseResult)) this.unknownShapes.add('background-start');
+        if (this.backgroundAsked.has(id) && lacksTaskId(entry.toolUseResult)) this.unknownShapes.add('background-start');
       }
       this.backgroundAsked.delete(id);
       this.descriptions.delete(id);

@@ -7,7 +7,7 @@
     "color": "#1e2a3a",
     "theme": "dark"
   },
-  "version": "0.3.1",
+  "version": "0.4.0",
   "publisher": "mimemin",
   "license": "MIT",
   "private": true,
@@ -187,7 +187,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "package": "vsce package --no-dependencies"
+    "package": "vsce package --no-dependencies",
+    "check:formats": "node scripts/check-formats.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

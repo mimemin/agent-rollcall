@@ -306,9 +306,13 @@ kinds are collected per tool for the window's run (`formatNotes.ts`), shown as
 one sentence above the cards naming the tool and the newest version seen, and
 written once per tool, version and kind to the *Agent Rollcall* output
 channel. The states fall back to what the reader could read, as before.
-Copilot uses the same module. The third part, a `check:formats` script that
-compares the local files' field names and fixed sentences with the known
-format, and the fourth, an opt-in hook, are not built yet.
+Copilot uses the same module. The third part is `scripts/check-formats.mjs`
+(`npm run check:formats`): every local file of both tools through the same
+readers, with the versions seen, the entry types not read and the kinds not
+known, exit 1 on a kind; for after a tool update. The fourth, an opt-in hook
+that would give "waiting for approval" and the end of background work from
+the tool itself, is not built: the owner's "no hooks" decision stands until
+they choose otherwise.
 
 ### 5.5 Last output
 

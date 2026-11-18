@@ -10,6 +10,10 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-18
+
+Not published.
+
 ### Added
 
 - A card that waits on background work names the oldest thing it waits on (the command's description, or *A
@@ -22,6 +26,9 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
   the view says so in one line above the cards, naming the tool and its version, and the **Agent Rollcall** output
   channel gets one line per kind. Before, such a change showed as a wrong state and nothing else. What the file
   held is never written anywhere.
+- `npm run check:formats` (in a clone): reads every Claude Code and Codex file on the machine through the same
+  readers and reports the versions seen, the entry types not read and the shapes not known; for after an update of
+  either tool.
 
 ## [0.3.1] - 2026-11-18
 
@@ -137,6 +144,7 @@ Not published. The first build.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.4.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#040---2026-11-18
 [0.3.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#031---2026-11-18
 [0.3.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#030---2026-11-17
 [0.2.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#021---2026-11-17

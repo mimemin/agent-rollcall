@@ -135,11 +135,13 @@ describe('TranscriptReader', () => {
 
     it('notes a background command answered without a task id', async () => {
       const call = assistantToolUse('m1', 't1', 'Bash', { command: 'npm run build', run_in_background: true }, at(2));
-      expect(await notesOf([call, toolResult('t1', at(3))])).toEqual([['background-start'], '2.1.322']);
-      // Refused, or answered among other results: nothing can be told.
+      const described = { ...toolResult('t1', at(3)), toolUseResult: { stdout: 'ok', stderr: '', interrupted: false } };
+      expect(await notesOf([call, described])).toEqual([['background-start'], '2.1.322']);
+      // Refused, answered among other results, or not described at all (a subagent's file): nothing can be told.
       const refused = { ...(toolResult('t1', at(3)) as { message: { content: Record<string, unknown>[] } }) };
       refused.message = { ...refused.message, content: [{ ...refused.message.content[0], is_error: true }] };
       expect((await notesOf([call, refused]))[0]).toBeUndefined();
+      expect((await notesOf([call, toolResult('t1', at(3))]))[0]).toBeUndefined();
     });
 
     it('notes a worktree entry it cannot read', async () => {
