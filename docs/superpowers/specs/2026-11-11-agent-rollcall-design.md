@@ -266,6 +266,32 @@ answering.
   detected. Sessions that were already idle with a closing question when this
   shipped become cards once; the **×** clears them.
 
+### 5.4c Work that never ends — Owner question, 2026-11-18
+
+After the subagent fix of 0.3.1 the owner asked how the panel copes with two
+limits: a session that leaves a command running for good (a dev server, a
+watcher) reads *Waiting on background work* until that process dies, and the
+signals the states rest on are undocumented and can change under a tool
+update. The answer was agreed in four parts; this section is the first.
+
+- No time-based rule: a 29-minute build and a day-long server cannot be told
+  apart by duration. The user tells them apart.
+- A card in *Waiting on subagents* or *Waiting on background work* leads with
+  the oldest thing it waits on, named by the command's own description (or *A
+  subagent*), with how long it has run and "+N" for the rest. The command
+  line is still never shown (§5.6a).
+- When nothing but such work holds the session (not busy, no subagent still
+  writing, every wait with a known start), the card carries the **×**, *Don't
+  wait for this*. It records a "waits aside" mark at the moment of the
+  click, stored and shared like the seen and set-aside marks (§5.4b). Work
+  that started at or before the mark is no longer waited on; work started
+  after it is. The command still shows as running on the Background line and
+  in the preview.
+- A seen message then reads *Idle*; an unseen one *Your turn*; a question
+  *Unanswered question*, by the usual table.
+- Not touched: *Waiting for you*, a busy session, a subagent still writing
+  (it ends by itself).
+
 ### 5.5 Last output
 
 The last assistant **text** block of the main transcript (not thinking, not tool

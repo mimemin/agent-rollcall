@@ -100,6 +100,7 @@ class ClaudeTool implements Tool {
       home: this.home,
       seenAt: (id) => this.host.seenAt(id),
       dismissedAt: (id) => this.host.dismissedAt(id),
+      waitsAsideAt: (id) => this.host.waitsAsideAt(id),
       cacheFile: join(this.host.storage, 'token-cache.json'),
       closed: () => this.closedSessions.closed(),
     });

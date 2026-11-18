@@ -416,6 +416,19 @@ describe('a question the user set aside', () => {
     expect(await readJson(file)).toEqual({ version: 1, baselineAt: 1_000, seen: { 'claude-code:a': 5_000 }, order: [] });
   });
 
+  it('keeps the marks of waits set aside apart from those of questions, across instances', async () => {
+    const file = await stateFile();
+    const first = await openStore(file, () => 1_000);
+    await first.markWaitsAside('claude-code:a', 6_000);
+    await first.markWaitsAside('claude-code:a', 5_000);
+
+    const second = await openStore(file, () => 9_999);
+
+    expect(second.waitsAsideAt('claude-code:a')).toBe(6_000);
+    expect(second.dismissedAt('claude-code:a')).toBeUndefined();
+    expect(await readJson(file)).toEqual({ version: 1, baselineAt: 1_000, seen: {}, waitsAside: { 'claude-code:a': 6_000 }, order: [] });
+  });
+
   it('is remembered across instances, beside the seen marks', async () => {
     const file = await stateFile();
     const first = await openStore(file, () => 1_000);

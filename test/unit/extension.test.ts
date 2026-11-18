@@ -12,7 +12,7 @@ import type { Tool } from '../../src/tools/tool';
 import { buildStatus } from '../../src/view/statusBar';
 import { getStrings } from '../../src/view/strings';
 import type { HostMessage } from '../../src/webview/protocol';
-import { assistantText, makeClaudeHome, userPrompt, type FakeSession } from '../helpers/claudeHome';
+import { assistantText, assistantToolUse, backgroundStarted, makeClaudeHome, userPrompt, type FakeSession } from '../helpers/claudeHome';
 import { changeSetting, fakeWebviewView, mock, resetMock, vscode } from '../helpers/vscodeMock';
 
 vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode);
@@ -299,6 +299,23 @@ describe('the dismiss message', () => {
 
     await vi.waitFor(() => expect(models(posted).at(-1)?.records).toHaveLength(1), WAIT);
     expect(workspace.get('closedSessions')).toHaveLength(1);
+  });
+
+  it('stops waiting on a background command: the session goes idle', async () => {
+    const { posted, send } = await activated(null, { more: [{
+      pid: process.pid, sessionId: SESSION, name: 'webshop-01', status: 'idle', startedAt: at(0), transcript: [
+        userPrompt('Serve the shop.', at(1)),
+        assistantToolUse('m1', 't1', 'Bash', { command: 'npm start', description: 'Serve the shop', run_in_background: true }, at(2)),
+        backgroundStarted('t1', at(3)),
+        assistantText('m2', 'It runs.', at(4)),
+      ],
+    }] });
+    const state = (): string | undefined => models(posted).at(-1)?.records[0]?.state;
+    await vi.waitFor(() => expect(state()).toBe('waitingOnBackground'), WAIT);
+
+    send({ type: 'dismiss', id: `claude-code:${SESSION}` });
+
+    await vi.waitFor(() => expect(state()).toBe('idle'), WAIT);
   });
 
   it('sets a seen, unanswered question aside: the session goes idle', async () => {

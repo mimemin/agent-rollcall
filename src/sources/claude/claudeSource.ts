@@ -30,6 +30,8 @@ export interface ClaudeSourceOptions {
   seenAt(recordId: string): number | undefined;
   /** When the user set the session's question aside without answering; undefined or omitted = never. */
   dismissedAt?(recordId: string): number | undefined;
+  /** When the user stopped waiting on the session's background work; undefined or omitted = never. */
+  waitsAsideAt?(recordId: string): number | undefined;
   isAlive?(pid: number): boolean;
   now?(): number;
   pollMs?: number;                // 0 disables the timer (tests call refresh())
@@ -75,6 +77,8 @@ interface Session {
   seenAt?: number;
   /** The set-aside mark, asked once per pass. */
   dismissedAt?: number;
+  /** The mark of waits set aside, asked once per pass. */
+  waitsAsideAt?: number;
   /** Registry reads in a row that did not list the session. */
   missed: number;
   /** The session's entry in the last registry read that listed it. */
@@ -153,12 +157,29 @@ function shownJobs(jobs: BackgroundJob[] | undefined, entry: Entry): BackgroundJ
  * The subagents the session's own transcript says are at work. As with commands, one known from
  * before the session's process started belongs to an earlier process: nothing will report its end.
  */
-function agentsAtWork(summary: TranscriptSummary | undefined, entry: Entry): string[] {
+function agentsAtWork(summary: TranscriptSummary | undefined, entry: Entry): { id: string; since?: number }[] {
   if (summary?.agentsAtWork === undefined || entry.closed === true) return [];
   const processStart = entry.startedAt;
-  return summary.agentsAtWork
-    .filter(({ since }) => processStart === undefined || since === undefined || since >= processStart)
-    .map(({ id }) => id);
+  return summary.agentsAtWork.filter(({ since }) => processStart === undefined || since === undefined || since >= processStart);
+}
+
+const WAITING_STATES: ReadonlySet<SessionRecord['state']> = new Set(['waitingOnSubagents', 'waitingOnBackground']);
+
+/**
+ * What a waiting card says about its wait. A subagent still writing ends by itself, and a busy session is
+ * not only waiting: then there is nothing for the user to stop (`stoppable` false). Work without a start
+ * time could not be told from what starts later.
+ */
+function waitFields(
+  state: SessionRecord['state'], jobs: BackgroundJob[], agents: { since?: number }[], stoppable: boolean,
+): Pick<SessionRecord, 'waits' | 'canStopWaiting'> {
+  if (!WAITING_STATES.has(state)) return {};
+  const waits: NonNullable<SessionRecord['waits']> = [
+    ...jobs.map((job) => ({ label: job.label, since: job.startedAt })),
+    ...agents.map(({ since }) => ({ since })),
+  ].sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity));
+  if (waits.length === 0) return {};
+  return { waits, canStopWaiting: stoppable && waits.every(({ since }) => since !== undefined) ? true : undefined };
 }
 
 /**
@@ -168,17 +189,23 @@ function agentsAtWork(summary: TranscriptSummary | undefined, entry: Entry): str
  */
 function assemble(
   entry: Entry, summary?: TranscriptSummary, subagents?: SubagentInfo,
-  marks: { seenAt?: number; dismissedAt?: number } = {}, loading = false,
+  marks: { seenAt?: number; dismissedAt?: number; waitsAsideAt?: number } = {}, loading = false,
 ): SessionRecord {
+  // The user stopped waiting on what ran at the mark; what starts later is waited on again.
+  const aside = marks.waitsAsideAt;
+  const waitedOn = (since: number | undefined): boolean => aside === undefined || since === undefined || since > aside;
   // A subagent can be known both ways: its file says it runs and the transcript says it is at work.
-  const atWork = agentsAtWork(summary, entry);
-  const activeBackground = new Set([...(subagents?.activeBackgroundIds ?? []), ...atWork]).size;
-  const activeAll = new Set([...(subagents?.activeIds ?? []), ...atWork]).size;
+  const atWork = agentsAtWork(summary, entry).filter(({ since }) => waitedOn(since));
+  const atWorkIds = atWork.map(({ id }) => id);
+  const writingInBackground = subagents?.activeBackgroundIds ?? [];
+  const activeBackground = new Set([...writingInBackground, ...atWorkIds]).size;
+  const activeAll = new Set([...(subagents?.activeIds ?? []), ...atWorkIds]).size;
   const closed = entry.closed === true;
   // The number on the card is the count behind the state shown: background only while not busy, none when closed.
   const activeSubagents = closed ? 0 : isNotBusyBranch(entry.status) ? activeBackground : activeAll;
   const pendingTool = summary?.pendingTool;
   const jobs = shownJobs(summary?.jobs, entry);
+  const jobsWaitedOn = jobs.filter((job) => job.status === 'running' && waitedOn(job.startedAt));
   const asksUser = endsWithQuestion(summary?.lastText);
   const state = deriveState({
     closed,
@@ -188,7 +215,7 @@ function assemble(
     activeBackground,
     // A foreground subagent blocks only while the main session waits on the call that started it.
     subagentsBlocking: (subagents?.blocking ?? false) && pendingTool !== undefined && AGENT_TOOLS.has(pendingTool.name),
-    runningJobs: jobs.filter((job) => job.status === 'running').length,
+    runningJobs: jobsWaitedOn.length,
     lastAssistantAt: summary?.lastAssistantAt,
     seenAt: marks.seenAt,
     endsWithQuestion: asksUser,
@@ -235,6 +262,7 @@ function assemble(
     progress: summary && readTaskProgress(summary.taskCalls),
     jobs: jobs.length > 0 ? jobs : undefined,
     activeSubagents,
+    ...waitFields(state, jobsWaitedOn, atWork, isNotBusyBranch(entry.status) && writingInBackground.length === 0),
     entrypoint: bounded(entry.entrypoint),
   };
   // Unknown fields are left out, so equal records serialise equally.
@@ -251,6 +279,7 @@ export class ClaudeCodeSource implements SessionSource {
   private readonly home: string;
   private readonly seenAt: (recordId: string) => number | undefined;
   private readonly dismissedAt?: (recordId: string) => number | undefined;
+  private readonly waitsAsideAt?: (recordId: string) => number | undefined;
   private readonly isAlive: (pid: number) => boolean;
   private readonly now: () => number;
   private readonly pollMs: number;
@@ -280,6 +309,7 @@ export class ClaudeCodeSource implements SessionSource {
     this.home = options.home;
     this.seenAt = options.seenAt.bind(options);
     this.dismissedAt = options.dismissedAt?.bind(options);
+    this.waitsAsideAt = options.waitsAsideAt?.bind(options);
     this.isAlive = options.isAlive?.bind(options) ?? isPidAlive;
     this.now = options.now?.bind(options) ?? Date.now;
     this.pollMs = options.pollMs ?? POLL_MS;
@@ -504,6 +534,7 @@ export class ClaudeCodeSource implements SessionSource {
     const recordId = `${SOURCE_ID}:${sessionId}`;
     session.seenAt = safeMark(() => this.seenAt(recordId));
     session.dismissedAt = safeMark(() => this.dismissedAt?.(recordId));
+    session.waitsAsideAt = safeMark(() => this.waitsAsideAt?.(recordId));
   }
 
   /**
@@ -541,7 +572,7 @@ export class ClaudeCodeSource implements SessionSource {
       const s = this.sessions.get(entry.sessionId);
       try {
         const loading = s?.reader !== undefined && s.summary === undefined;
-        return assemble(entry, s?.summary, s?.subagents?.info(), { seenAt: s?.seenAt, dismissedAt: s?.dismissedAt }, loading);
+        return assemble(entry, s?.summary, s?.subagents?.info(), { seenAt: s?.seenAt, dismissedAt: s?.dismissedAt, waitsAsideAt: s?.waitsAsideAt }, loading);
       } catch {
         return assemble(entry);
       }

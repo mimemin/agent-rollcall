@@ -168,6 +168,68 @@ describe('ClaudeCodeSource', () => {
     expect(s.getRecords()[0]?.state).toBe(expected);
   });
 
+  describe('stopping the wait for background work', () => {
+    const command = (toolId: string, label: string, s: number): object[] => [
+      assistantToolUse(`m${toolId}`, toolId, 'Bash', { command: 'npm start', description: label, run_in_background: true }, at(s)),
+      backgroundStarted(toolId, at(s + 1), `b${toolId}`),
+    ];
+    const server = session(1, { status: 'idle', startedAt: at(0) }, [...command('t1', 'Serve the shop', 10), endTurn(20)]);
+    const stoppedAgent = { ...subagent(true), finished: true };
+    const recordOf = async (fake: FakeSession, aside?: number, seen: number | undefined = at(900)): Promise<SessionRecord | undefined> => {
+      const s = source(await home([fake]), { seenAt: () => seen, waitsAsideAt: () => aside });
+      await s.refresh();
+      return s.getRecords()[0];
+    };
+
+    it('says what the session waits on, and that the wait can be stopped', async () => {
+      expect(await recordOf(server)).toMatchObject({
+        state: 'waitingOnBackground', canStopWaiting: true, waits: [{ label: 'Serve the shop', since: at(11) }],
+      });
+    });
+
+    it('no longer waits on a command set aside, which still shows as running', async () => {
+      const record = await recordOf(server, at(30));
+      expect(record).toMatchObject({ state: 'idle', jobs: [{ status: 'running', label: 'Serve the shop' }] });
+      expect(record?.canStopWaiting).toBeUndefined();
+      expect(record?.waits).toBeUndefined();
+    });
+
+    it('gives the turn back when the last message was not seen yet', async () => {
+      expect((await recordOf(server, at(30), at(5)))?.state).toBe('yourTurn');
+    });
+
+    it('stays set aside across later turns, and waits again for a command started after it', async () => {
+      const later = session(1, { status: 'idle', startedAt: at(0) }, [...command('t1', 'Serve the shop', 10), endTurn(20), endTurn(40)]);
+      expect((await recordOf(later, at(30)))?.state).toBe('idle');
+      const another = session(1, { status: 'idle', startedAt: at(0) }, [...command('t1', 'Serve the shop', 10), ...command('t2', 'Watch the tests', 40), endTurn(50)]);
+      expect(await recordOf(another, at(30))).toMatchObject({ state: 'waitingOnBackground', waits: [{ label: 'Watch the tests', since: at(41) }] });
+    });
+
+    it('stops waiting on a subagent that holds work of its own, until it reports again', async () => {
+      const entries = [endTurn(20), agentStopped(id(1), 'a1', AGENT_STILL_WORKING_NOTE, at(21))];
+      const fake = session(1, { status: 'idle', startedAt: at(0), subagents: [stoppedAgent] }, entries);
+      expect(await recordOf(fake)).toMatchObject({ state: 'waitingOnSubagents', canStopWaiting: true, waits: [{ since: at(21) }] });
+      expect(await recordOf(fake, at(30))).toMatchObject({ state: 'idle', activeSubagents: 0 });
+      expect((await recordOf(session(1, { status: 'idle', startedAt: at(0), subagents: [stoppedAgent] },
+        [...entries, agentStopped(id(1), 'a1', AGENT_STILL_WORKING_NOTE, at(40))]), at(30)))?.state).toBe('waitingOnSubagents');
+    });
+
+    it('offers nothing for a subagent that is writing, or a session that is busy', async () => {
+      const writing = await recordOf(session(1, { status: 'idle', startedAt: at(0), subagents: [{ ...subagent(true), finished: false }] }, [endTurn(20)]));
+      expect(writing).toMatchObject({ state: 'waitingOnSubagents' });
+      expect(writing?.canStopWaiting).toBeUndefined();
+      const busy = await recordOf(session(1, { status: 'busy', startedAt: at(0) }, [...command('t1', 'Serve the shop', 10), endTurn(20)]));
+      expect(busy?.state).toBe('waitingOnBackground');
+      expect(busy?.canStopWaiting).toBeUndefined();
+    });
+
+    it('is not touched by a question set aside', async () => {
+      const s = source(await home([server]), { seenAt: () => at(900), dismissedAt: () => at(30) });
+      await s.refresh();
+      expect(s.getRecords()[0]?.state).toBe('waitingOnBackground');
+    });
+  });
+
   describe('a subagent that has stopped but is not done', () => {
     const stoppedAgent = { ...subagent(true), finished: true };
     const running = { ...subagent(true), finished: false };

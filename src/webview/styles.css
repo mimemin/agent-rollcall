@@ -337,6 +337,10 @@ body.vscode-high-contrast-light .tool-logo path {
   font-size: var(--meta-size);
 }
 
+.lead-age::before {
+  content: " · ";
+}
+
 /*
  * The message is anchored at its end: the window shows its last lines, because the end is what tells
  * "finished" from "asked whether to continue". Overflow at the top of a flex-end column is cut off.

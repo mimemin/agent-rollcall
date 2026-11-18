@@ -10,6 +10,14 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+### Added
+
+- A card that waits on background work names the oldest thing it waits on (the command's description, or *A
+  subagent*) and how long that has run. When nothing but such work holds the session, the card carries a **×**,
+  *Don't wait for this*: a dev server or a watcher that never ends no longer keeps the card as *Waiting on
+  background work* for good. The session stops waiting on what runs now; work it starts later is waited on again.
+  The mark is stored beside the seen marks and shared by all windows.
+
 ## [0.3.1] - 2026-11-18
 
 Not published.

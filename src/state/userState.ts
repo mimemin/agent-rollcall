@@ -1,6 +1,6 @@
 // The extension's only persisted user state: which sessions the user has looked at ("seen"
-// marks), which questions they set aside without answering ("dismissed" marks) and the order the
-// cards were dragged into. Every VS Code window shares it through one
+// marks), which questions they set aside without answering ("dismissed" marks), when they stopped
+// waiting on a session's background work ("waits aside" marks) and the order the cards were dragged into. Every VS Code window shares it through one
 // small file in the extension's own storage. The file holds ids, timestamps and an id list
 // only; record ids are opaque strings and never become part of a path.
 //
@@ -21,6 +21,8 @@ export interface UserState {
   seen: Record<string, number>;
   /** When the user set a session's question aside. Left out of the file while there is none. */
   dismissed: Record<string, number>;
+  /** When the user stopped waiting on a session's background work. Left out of the file while there is none. */
+  waitsAside: Record<string, number>;
   order: string[];
 }
 
@@ -64,7 +66,10 @@ function parseState(text: string): UserState | undefined {
   const r = raw as Record<string, unknown>;
   if (r.version !== 1 || !isTime(r.baselineAt)) return undefined;
   const order = Array.isArray(r.order) ? uniqueIds(r.order) : [];
-  return { version: 1, baselineAt: r.baselineAt, seen: parseMarks(r.seen), dismissed: parseMarks(r.dismissed), order };
+  return {
+    version: 1, baselineAt: r.baselineAt, seen: parseMarks(r.seen), dismissed: parseMarks(r.dismissed),
+    waitsAside: parseMarks(r.waitsAside), order,
+  };
 }
 
 /** The id → time entries of `raw`; anything else it holds is dropped. */
@@ -85,8 +90,11 @@ const sorted = (marks: Record<string, number>): Record<string, number> =>
 
 /** One text per state, whatever order the marks were added in: used to compare and to write. */
 function canonical(s: UserState): string {
-  const dismissed = Object.keys(s.dismissed).length > 0 ? sorted(s.dismissed) : undefined;
-  return JSON.stringify({ version: 1, baselineAt: s.baselineAt, seen: sorted(s.seen), dismissed, order: s.order });
+  const unlessEmpty = (marks: Record<string, number>) => (Object.keys(marks).length > 0 ? sorted(marks) : undefined);
+  return JSON.stringify({
+    version: 1, baselineAt: s.baselineAt, seen: sorted(s.seen), dismissed: unlessEmpty(s.dismissed),
+    waitsAside: unlessEmpty(s.waitsAside), order: s.order,
+  });
 }
 
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
@@ -94,7 +102,7 @@ const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.l
 export class UserStateStore {
   /** Before `load()`, everything counts as seen: no card claims "Your turn" from a state not read yet. */
   private state: UserState = {
-    version: 1, baselineAt: Number.POSITIVE_INFINITY, seen: emptyMarks(), dismissed: emptyMarks(), order: [],
+    version: 1, baselineAt: Number.POSITIVE_INFINITY, seen: emptyMarks(), dismissed: emptyMarks(), waitsAside: emptyMarks(), order: [],
   };
   private readonly listeners = new Set<() => void>();
   /** Reads and writes of the file run one after another. */
@@ -156,10 +164,24 @@ export class UserStateStore {
 
   /** Records that the user set `recordId`'s question aside at `at`. A time not later than the stored one changes nothing. */
   async markDismissed(recordId: string, at: number): Promise<void> {
+    await this.addMark(() => this.state.dismissed, recordId, at);
+  }
+
+  /** When the user last stopped waiting on `recordId`'s background work; undefined when they never did. */
+  waitsAsideAt(recordId: string): number | undefined {
+    return this.state.waitsAside[recordId];
+  }
+
+  /** Records that the user stopped waiting on the work `recordId` had running at `at`. A time not later than the stored one changes nothing. */
+  async markWaitsAside(recordId: string, at: number): Promise<void> {
+    await this.addMark(() => this.state.waitsAside, recordId, at);
+  }
+
+  private async addMark(marks: () => Record<string, number>, recordId: string, at: number): Promise<void> {
     await this.load();
-    const stored = this.dismissedAt(recordId);
+    const stored = marks()[recordId];
     if (this.disposed || !isTime(at) || (stored !== undefined && at <= stored)) return;
-    this.state.dismissed[recordId] = at;
+    marks()[recordId] = at;
     this.tombstones.delete(recordId);
     this.fire();
     await this.enqueue(() => this.sync('write'));
@@ -188,7 +210,9 @@ export class UserStateStore {
     await this.load();
     if (this.disposed) return;
     const named = new Set(sources);
-    const stored = new Set([...Object.keys(this.state.seen), ...Object.keys(this.state.dismissed), ...this.state.order]);
+    const stored = new Set([
+      ...Object.keys(this.state.seen), ...Object.keys(this.state.dismissed), ...Object.keys(this.state.waitsAside), ...this.state.order,
+    ]);
     const candidates = [...stored].filter((id) => named.has(sourceOf(id)));
     if (candidates.length <= PRUNE_ABOVE) return;
     const live = new Set(liveIds);
@@ -297,7 +321,7 @@ export class UserStateStore {
   private merge(disk: UserState): void {
     const s = this.state;
     s.baselineAt = Math.min(s.baselineAt, disk.baselineAt);
-    for (const [mine, theirs] of [[s.seen, disk.seen], [s.dismissed, disk.dismissed]] as const) {
+    for (const [mine, theirs] of [[s.seen, disk.seen], [s.dismissed, disk.dismissed], [s.waitsAside, disk.waitsAside]] as const) {
       for (const [id, at] of Object.entries(theirs)) {
         const own: number | undefined = mine[id];
         if (own === undefined || own < at) mine[id] = at;
@@ -311,7 +335,7 @@ export class UserStateStore {
     if (this.tombstones.size === 0) return false;
     let removed = false;
     for (const id of this.tombstones) {
-      for (const marks of [this.state.seen, this.state.dismissed]) {
+      for (const marks of [this.state.seen, this.state.dismissed, this.state.waitsAside]) {
         if (id in marks) {
           delete marks[id];
           removed = true;

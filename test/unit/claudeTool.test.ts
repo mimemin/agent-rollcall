@@ -71,6 +71,7 @@ async function created(
     storage,
     seenAt: () => undefined,
     dismissedAt: () => undefined,
+    waitsAsideAt: () => undefined,
     markSeen: (id) => marked.push(id),
     setting: <T>(key: string) => mock.settings[`agentRollcall.${key}`] as T | undefined,
   });

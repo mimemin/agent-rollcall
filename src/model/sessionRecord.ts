@@ -53,6 +53,10 @@ export interface SessionRecord {
   /** Background commands: the running ones, and those that ended since the user's last prompt. Left out when there are none. */
   jobs?: BackgroundJob[];
   activeSubagents: number;
+  /** While the card reads as waiting: the work it waits on that is known by name or time, oldest first. Left out otherwise. */
+  waits?: { label?: string; since?: number }[];
+  /** True when the user can stop waiting on that work: it may never end, and nothing else holds the session. */
+  canStopWaiting?: boolean;
   entrypoint?: string;        // the tool's own word for how the session was started
 }
 

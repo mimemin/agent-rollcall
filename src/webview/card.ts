@@ -61,11 +61,27 @@ export function titleText(record: SessionRecord, strings: Strings): string {
   return line(record.title) ?? strings['field.unknown'];
 }
 
+type Wait = NonNullable<SessionRecord['waits']>[number];
+
+/** The well-formed entries of what the record waits on; the list crossed a message boundary. */
+function waitsOf(record: SessionRecord): Wait[] {
+  const waits: unknown = record.waits;
+  return Array.isArray(waits) ? waits.filter((wait: unknown): wait is Wait => typeof wait === 'object' && wait !== null) : [];
+}
+
+/** The oldest work the card waits on, by name, and how many more there are. */
+function waitText(record: SessionRecord, waits: Wait[], strings: Strings): string {
+  const first = waits[0];
+  const name = line(first?.label) ?? strings[record.state === 'waitingOnSubagents' ? 'wait.subagent' : 'wait.command'];
+  return waits.length > 1 ? `${name} +${waits.length - 1}` : name;
+}
+
 /** What leads the output: what a waiting session waits for, what a working session is doing. */
-function leadText(record: SessionRecord): string | undefined {
+function leadText(record: SessionRecord, strings: Strings): string | undefined {
   if (record.state === 'waitingForYou') return line(record.stateDetail);
   if (record.state === 'working') return line(record.activity);
-  return undefined;
+  const waits = waitsOf(record);
+  return waits.length > 0 ? waitText(record, waits, strings) : undefined;
 }
 
 const sum = (t: TokenTotals): number => t.input + t.output + t.cacheRead + t.cacheWrite;
@@ -109,6 +125,12 @@ export function setAge(element: HTMLElement, since: number | undefined, now: num
   showText(element, formatAge(now - since, locale));
 }
 
+/** What the card's × does, in words. */
+function dismissKey(record: SessionRecord): 'card.setAside' | 'card.stopWaiting' | 'card.dismiss' {
+  if (record.state === 'unanswered') return 'card.setAside';
+  return record.canStopWaiting === true ? 'card.stopWaiting' : 'card.dismiss';
+}
+
 export interface CardHandlers {
   open(id: string): void;
   /** Forget a closed session, or set a seen, unanswered question aside. */
@@ -121,7 +143,7 @@ export class CardView {
   /** The tool's logo, made on the first update of a known tool and kept. */
   private logo?: SVGSVGElement;
   private readonly age = el('span', 'age');
-  /** Shown on a closed card (removes it for good) and on an unanswered question (moves the session to the idle ones). */
+  /** Shown on a closed card (removes it), on an unanswered question (moves the session to the idle ones) and on a wait that can be stopped. */
   private readonly dismiss = el('button', 'dismiss');
   private readonly title = el('div', 'title');
   private readonly progress = el('div', 'progress');
@@ -133,6 +155,9 @@ export class CardView {
   private readonly jobs = el('div', 'jobs');
   private jobsSignature = '';
   private readonly lead = el('div', 'lead');
+  private readonly leadText = el('span', 'lead-text');
+  /** How long the work named in the lead has run; only on a waiting card. */
+  private readonly leadAge = el('span', 'lead-age');
   /** Holds the message text; the stylesheet anchors it at its end so the last lines stay in view. */
   private readonly output = el('div', 'output tail');
   private readonly outputText = el('span', 'output-text');
@@ -164,6 +189,7 @@ export class CardView {
     this.progressBar.setAttribute('aria-hidden', 'true');
     this.progress.append(this.progressCount, this.progressBar, this.progressCurrent);
     this.output.append(this.outputText);
+    this.lead.append(this.leadText, this.leadAge);
     this.jobs.hidden = true;
     this.body.append(this.jobs, this.lead, this.output);
 
@@ -200,15 +226,15 @@ export class CardView {
     setAge(this.age, record.stateSince, now, locale);
     showText(this.title, title);
     this.title.classList.toggle('unknown', line(record.title) === undefined);
-    const dismissable = record.state === 'closed' || record.state === 'unanswered';
+    const dismissable = record.state === 'closed' || record.state === 'unanswered' || record.canStopWaiting === true;
     // A control that goes away while it has the focus hands the focus to its card.
     if (!dismissable && document.activeElement === this.dismiss) card.focus();
     this.dismiss.hidden = !dismissable;
-    const dismissLabel = strings[record.state === 'unanswered' ? 'card.setAside' : 'card.dismiss'];
+    const dismissLabel = strings[dismissKey(record)];
     setAttr(this.dismiss, 'aria-label', dismissLabel);
     setAttr(this.dismiss, 'title', dismissLabel);
     this.updateProgress(record);
-    this.updateBody(record, strings);
+    this.updateBody(record, model);
     this.updateFooter(record, model);
   }
 
@@ -248,9 +274,11 @@ export class CardView {
     this.jobs.replaceChildren(...nodes);
   }
 
-  private updateBody(record: SessionRecord, strings: Strings): void {
+  private updateBody(record: SessionRecord, { strings, now, locale }: ViewModel): void {
     this.updateJobs(record, strings);
-    showText(this.lead, leadText(record));
+    showText(this.leadText, leadText(record, strings));
+    this.lead.hidden = this.leadText.hidden;
+    setAge(this.leadAge, waitsOf(record)[0]?.since, now, locale);
     const loading = record.loading === true;
     this.output.classList.toggle('quiet', loading);
     const output = loading

@@ -62,6 +62,8 @@ export interface ToolHost {
   storage: string;
   seenAt(recordId: string): number | undefined;
   dismissedAt(recordId: string): number | undefined;
+  /** When the user stopped waiting on the record's background work; undefined = never. */
+  waitsAsideAt(recordId: string): number | undefined;
   markSeen(recordId: string): void;
   /** `agentRollcall.<key>`. */
   setting<T>(key: string): T | undefined;

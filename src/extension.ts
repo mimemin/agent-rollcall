@@ -47,6 +47,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     storage,
     seenAt: (id) => store.seenAt(id),
     dismissedAt: (id) => store.dismissedAt(id),
+    waitsAsideAt: (id) => store.waitsAsideAt(id),
     markSeen: (id) => void store.markSeen(id, Date.now()),
     setting: <T>(key: string) => settings().get<T>(key),
   };
@@ -259,6 +260,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         if (found === undefined || safely(() => found.tool.dismiss(found.record), false)) return;
         // A question seen and left unanswered: the session joins the idle ones until it asks again.
         if (found.record.state === 'unanswered') void store.markDismissed(found.record.id, Date.now());
+        // Work that may never end: the session stops waiting on what runs now, and on nothing started later.
+        else if (found.record.canStopWaiting === true) void store.markWaitsAside(found.record.id, Date.now());
         return;
       }
       case 'reorder':

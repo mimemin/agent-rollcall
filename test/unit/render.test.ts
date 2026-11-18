@@ -133,6 +133,24 @@ describe('renderApp', () => {
     expect(empty?.hidden).toBe(true);
   });
 
+  it('names what a card waits on and for how long, and offers to stop waiting', () => {
+    renderApp(root, model([
+      rec('w', { state: 'waitingOnBackground', canStopWaiting: true, waits: [{ label: 'Serve the shop', since: NOW - 2 * 3_600_000 }, { label: 'Watch', since: NOW - 60_000 }] }),
+      rec('a', { state: 'waitingOnSubagents', activeSubagents: 1, waits: [{ since: NOW - 60_000 }] }),
+    ]), post);
+    const dismiss = card('w').querySelector<HTMLButtonElement>('button.dismiss');
+
+    expect(text(card('w').querySelector('.lead-text'))).toBe('Serve the shop +1');
+    expect(text(card('w').querySelector('.lead-age'))).toBe('2h');
+    expect(dismiss?.hidden).toBe(false);
+    expect(dismiss?.getAttribute('aria-label')).toBe("Don't wait for this");
+    expect(text(card('a').querySelector('.lead-text'))).toBe('A subagent');
+    expect(card('a').querySelector<HTMLButtonElement>('button.dismiss')?.hidden).toBe(true);
+
+    dismiss?.click();
+    expect(posted).toEqual([{ type: 'dismiss', id: 'claude-code:w' }]);
+  });
+
   it('draws a closed session as a card that can be removed, and still opens on a click', () => {
     const records = [rec('c', { state: 'closed', stateSince: NOW - 2 * 3_600_000, lastOutput: 'The cart total is fixed.' }), rec('w')];
     renderApp(root, model(records), post);
