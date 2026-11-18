@@ -233,6 +233,14 @@ sentence changes, the session falls back to what the meta files say. A
 subagent's own transcript has no `toolUseResult`, and the end of its commands is
 not reliably in that file, which is why its commands are not read from there.
 
+The reader reports, as a shape it does not know (`formatNotes.ts`): a note that
+is none of the three sentences above (`agent-note`), a `run_in_background`
+call whose single, non-error answer carries no `backgroundTaskId`
+(`background-start`; all 205 such calls in the owner's transcripts carried
+one), a registry `status` outside `busy` / `idle` / `waiting`
+(`registry-status`) and a `worktree-state` whose `worktreeSession` is neither
+null nor an object with a string `originalCwd` (`worktree-state`).
+
 A foreground subagent runs inside its parent's turn, so it cannot be running
 while the parent's registry status is not `busy`: one whose meta still lacks
 `finished` then was interrupted. Agent Rollcall therefore counts only

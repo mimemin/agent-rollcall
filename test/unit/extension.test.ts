@@ -10,9 +10,9 @@ import { UserStateStore } from '../../src/state/userState';
 import { CLAUDE_FACTORY } from '../../src/tools/claude/claudeTool';
 import type { Tool } from '../../src/tools/tool';
 import { buildStatus } from '../../src/view/statusBar';
-import { getStrings } from '../../src/view/strings';
+import { fill, getStrings } from '../../src/view/strings';
 import type { HostMessage } from '../../src/webview/protocol';
-import { assistantText, assistantToolUse, backgroundStarted, makeClaudeHome, userPrompt, type FakeSession } from '../helpers/claudeHome';
+import { agentStopped, assistantText, assistantToolUse, backgroundStarted, makeClaudeHome, userPrompt, type FakeSession } from '../helpers/claudeHome';
 import { changeSetting, fakeWebviewView, mock, resetMock, vscode } from '../helpers/vscodeMock';
 
 vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode);
@@ -286,6 +286,27 @@ describe('sessions of the last run', () => {
 
     await vi.waitFor(() => expect(models(posted).at(-1)?.records).toHaveLength(1), WAIT);
     expect(workspace.get('closedSessions') ?? []).toEqual([]);
+  });
+});
+
+describe('a file shape the build does not know', () => {
+  it('is said once in the view and once in the output channel, naming the tool and its version, never the text', async () => {
+    const odd = 'A note this build has never seen, quoting a secret: hunter2.';
+    const { posted, send } = await activated(null, { more: [{
+      pid: process.pid, sessionId: SESSION, name: 'webshop-01', status: 'idle',
+      transcript: [userPrompt('Review it.', at(1)), agentStopped(SESSION, 'a1d8d6344d02156d1', odd, at(2)), assistantText('m1', 'Reviewed.', at(3))],
+    }] });
+    await vi.waitFor(() => expect(models(posted).at(-1)?.notices).toHaveLength(1), WAIT);
+
+    expect(models(posted).at(-1)?.notices).toEqual([fill(getStrings('en')['notice.format'], 'Claude Code 2.1.322')]);
+    expect(mock.logLines).toHaveLength(1);
+    expect(mock.logLines[0]).toContain('Claude Code 2.1.322');
+    expect(mock.logLines[0]).toContain('agent-note');
+    expect(mock.logLines.join()).not.toContain('hunter2');
+
+    send({ type: 'ready' });
+    await mock.commands.get('agentRollcall.refresh')?.();
+    expect(mock.logLines).toHaveLength(1);
   });
 });
 

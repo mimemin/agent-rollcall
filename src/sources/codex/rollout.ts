@@ -41,7 +41,14 @@ export interface RolloutSummary {
   /** The command running now, the last one Codex started; undefined when none runs. */
   pending?: PendingCall;
   progress?: Progress;
+  /** The Codex version that wrote the file (`cli_version`). */
+  version?: string;
+  /** The kinds of shape the file was expected to have and did not (`formatNotes.ts`). Left out when none. */
+  formatNotes?: string[];
 }
+
+/** A file of this many lines and none of a known type is reported: Codex may have renamed them all. */
+const UNKNOWN_LINES_REPORTED = 3;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
@@ -138,30 +145,46 @@ export class RolloutAccumulator implements LineAccumulator<RolloutSummary> {
   private readonly s: RolloutSummary = { turnRunning: false };
   /** Calls started and not ended, by call id, in start order. */
   private readonly calls = new Map<string, PendingCall>();
+  private lines = 0;
+  private known = 0;
+  private metaSeen = false;
 
   add(entry: unknown): void {
     if (!isRecord(entry)) return;
+    this.lines++;
     const payload = entry.payload;
     if (!isRecord(payload)) return;
     const at = timeOf(entry);
     switch (entry.type) {
-      case 'session_meta': return this.meta(payload);
+      case 'session_meta':
+        this.known++;
+        return this.meta(payload);
       case 'turn_context': {
+        this.known++;
         this.s.model = clean(str(payload.model), MAX_FIELD) ?? this.s.model;
         // Null when the user never chose one: the model's default, which the file does not name.
         this.s.effort = clean(str(payload.effort), MAX_FIELD);
         return;
       }
-      case 'event_msg': return this.event(payload, at);
-      case 'response_item': return this.item(payload, at);
+      case 'event_msg':
+        this.known++;
+        return this.event(payload, at);
+      case 'response_item':
+        this.known++;
+        return this.item(payload, at);
       default: return;
     }
   }
 
   summary(): RolloutSummary {
     const pending = [...this.calls.values()];
+    const notes: string[] = [];
+    // Known lines without the one that names the session: it would be hidden for good.
+    if (this.known > 0 && !this.metaSeen) notes.push('session-meta');
+    if (this.known === 0 && this.lines >= UNKNOWN_LINES_REPORTED) notes.push('no-known-lines');
     const summary: RolloutSummary = {
       ...this.s,
+      formatNotes: notes.length === 0 ? undefined : notes,
       tokens: this.s.tokens && { ...this.s.tokens },
       // A call left without an end when its turn ended (stopped) is not running.
       pending: this.s.turnRunning ? pending[pending.length - 1] : undefined,
@@ -173,6 +196,8 @@ export class RolloutAccumulator implements LineAccumulator<RolloutSummary> {
   }
 
   private meta(p: Record<string, unknown>): void {
+    this.metaSeen = true;
+    this.s.version = clean(str(p.cli_version), MAX_FIELD);
     this.s.threadId = clean(str(p.id) ?? str(p.session_id), MAX_FIELD);
     this.s.originator = clean(str(p.originator), MAX_FIELD);
     const cwd = str(p.cwd);

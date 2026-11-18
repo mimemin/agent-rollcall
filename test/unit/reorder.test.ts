@@ -28,6 +28,7 @@ const model = (records: ViewRecord[]): ViewModel => ({
   homeFound: true,
   lookedFor: ['Claude Code'],
   loaded: true,
+  notices: [],
 });
 
 let root: HTMLElement;

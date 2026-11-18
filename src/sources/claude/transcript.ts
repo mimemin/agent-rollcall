@@ -28,6 +28,8 @@ const STOP_TOOL = 'TaskStop';
 const MESSAGE_TOOL = 'SendMessage';
 /** What the note of a stopped subagent says when work it started runs on (see the internals note). */
 const STILL_WORKING_NOTE = 'background work of its own still running';
+/** The other notes seen (2.1.325): done, and not finished by an earlier process. A note that is none of the three is reported. */
+const KNOWN_AGENT_NOTES: readonly string[] = [STILL_WORKING_NOTE, 'no live background children', 'No completion record was found'];
 /** A subagent id as its file name carries it. */
 const AGENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** How the text that reports the end of background work begins (see the internals note). */
@@ -71,6 +73,10 @@ export interface TranscriptSummary {
    * while work it started runs on, and one a message woke. `since` is when that became known. Left out when none.
    */
   agentsAtWork?: { id: string; since?: number }[];
+  /** The newest Claude Code version that wrote an entry. */
+  version?: string;
+  /** The kinds of shape the entries were expected to have and did not (`formatNotes.ts`), each once. Left out when none. */
+  formatNotes?: string[];
 }
 
 type Json = Record<string, unknown>;
@@ -109,6 +115,9 @@ function tagText(text: string, name: string): string | undefined {
   const end = start === -1 ? -1 : text.indexOf(`</${name}>`, start + open.length);
   return end === -1 ? undefined : text.slice(start + open.length, end).trim();
 }
+
+/** Whether a call's answer names a background task. */
+const hasTaskId = (result: unknown): boolean => isObject(result) && typeof result.backgroundTaskId === 'string';
 
 /** Whether `text` is a notification Claude Code wrote, not a prompt that merely quotes one. */
 const isNotification = (text: string): boolean => text.trimStart().startsWith(NOTIFICATION_OPEN);
@@ -168,6 +177,11 @@ export class TranscriptAccumulator {
   private readonly descriptions = new Map<string, string>();
   /** Background commands by the `tool_use` id that started them, in start order; `taskId` is Claude Code's own id for the command. */
   private readonly jobs = new Map<string, { taskId: string; job: BackgroundJob }>();
+  private version?: string;
+  /** The kinds of shape not met, in the order first seen. */
+  private readonly unknownShapes = new Set<string>();
+  /** Calls made with `run_in_background`, whose answer must carry a task id. */
+  private readonly backgroundAsked = new Set<string>();
   /** Subagents at work (`TranscriptSummary.agentsAtWork`) by id, oldest first, with when that became known. */
   private readonly agentsAtWork = new Map<string, number | undefined>();
 
@@ -176,6 +190,7 @@ export class TranscriptAccumulator {
     if (!isObject(entry)) return;
     const at = timestampOf(entry);
     if (at !== undefined) this.lastEntryAt = at;
+    this.version = bounded(str(entry, 'version')) ?? this.version;
 
     switch (entry.type) {
       case 'ai-title': {
@@ -201,6 +216,7 @@ export class TranscriptAccumulator {
         // came from) or left it (null). An entry that names no such folder leaves it unknown.
         const worktree = entry.worktreeSession;
         const origin = isObject(worktree) ? str(worktree, 'originalCwd') : undefined;
+        if (origin === undefined && worktree !== null && worktree !== undefined) this.unknownShapes.add('worktree-state');
         this.originCwd = origin === undefined ? undefined : clampStart(stripControl(origin), MAX_PATH);
         return;
       }
@@ -266,6 +282,7 @@ export class TranscriptAccumulator {
     if (id === undefined) return;
     this.unanswered.delete(id); // a repeated id moves to the end
     this.unanswered.set(id, { id, name, label });
+    if (isObject(block.input) && block.input.run_in_background === true) this.backgroundAsked.add(id);
     const description = isObject(block.input) ? bounded(str(block.input, 'description')) : undefined;
     if (description === undefined || description.trim() === '') this.descriptions.delete(id);
     else this.descriptions.set(id, description);
@@ -304,7 +321,10 @@ export class TranscriptAccumulator {
         this.startJob(id, tool, this.descriptions.get(id), entry.toolUseResult, at);
         if (tool === STOP_TOOL) this.stopJob(entry.toolUseResult, at);
         if (tool === MESSAGE_TOOL) this.agentWoken(entry.toolUseResult, at);
+        // Answered without the id that reports the command's end (every call seen so far had one).
+        if (this.backgroundAsked.has(id) && !hasTaskId(entry.toolUseResult)) this.unknownShapes.add('background-start');
       }
+      this.backgroundAsked.delete(id);
       this.descriptions.delete(id);
       this.unanswered.delete(id);
       const call = this.taskCallsAwaitingResult.get(id);
@@ -378,8 +398,14 @@ export class TranscriptAccumulator {
       const close = part.indexOf(SUMMARY_CLOSE);
       const rest = close === -1 ? '' : part.slice(close + SUMMARY_CLOSE.length).trimStart();
       const note = rest.startsWith('<note>') ? tagText(rest, 'note') : undefined;
-      if (note?.includes(STILL_WORKING_NOTE) === true) this.setAgentAtWork(id, at);
-      else this.agentsAtWork.delete(id);
+      if (note?.includes(STILL_WORKING_NOTE) === true) {
+        this.setAgentAtWork(id, at);
+        continue;
+      }
+      // A command's notification has no note. A subagent's that reads as none of the known sentences counts as
+      // done, as before, and is reported: the session may then read Idle while the subagent is not done.
+      if (note !== undefined && !KNOWN_AGENT_NOTES.some((known) => note.includes(known))) this.unknownShapes.add('agent-note');
+      this.agentsAtWork.delete(id);
     }
   }
 
@@ -424,6 +450,8 @@ export class TranscriptAccumulator {
       jobs: this.jobs.size === 0 ? undefined : [...this.jobs.values()].map((held) => ({ ...held.job })),
       agentsAtWork: this.agentsAtWork.size === 0 ? undefined
         : [...this.agentsAtWork].map(([id, since]) => (since === undefined ? { id } : { id, since })),
+      version: this.version,
+      formatNotes: this.unknownShapes.size === 0 ? undefined : [...this.unknownShapes],
     };
     for (const key of Object.keys(summary) as (keyof TranscriptSummary)[]) {
       if (summary[key] === undefined) delete summary[key];

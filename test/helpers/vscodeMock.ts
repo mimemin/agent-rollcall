@@ -28,6 +28,8 @@ export const mock = {
   configListeners: new Set<Listener>(),
   /** The last status bar item created, with what the extension set on it. */
   statusItem: undefined as { text?: string } | undefined,
+  /** The lines the extension wrote to its output channel. */
+  logLines: [] as string[],
 };
 
 export function resetMock(settings: Record<string, unknown> = {}): void {
@@ -44,6 +46,7 @@ export function resetMock(settings: Record<string, unknown> = {}): void {
   mock.tabListeners.clear();
   mock.configListeners.clear();
   mock.statusItem = undefined;
+  mock.logLines = [];
 }
 
 /** Sets the full `key` ('agentRollcall.claudeHome') to `value` and reports the change as VS Code does. */
@@ -138,6 +141,9 @@ export const vscode = {
       mock.statusItem = item;
       return item;
     },
+    createOutputChannel: () => ({
+      info: (line: string) => { mock.logLines.push(line); }, warn: (line: string) => { mock.logLines.push(line); }, dispose: () => undefined,
+    }),
     registerWebviewViewProvider: (id: string, provider: { resolveWebviewView(view: unknown): void }) => {
       mock.providers.set(id, provider);
       return disposable();

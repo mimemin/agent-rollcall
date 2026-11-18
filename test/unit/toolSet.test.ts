@@ -72,6 +72,16 @@ describe('the set of enabled tools', () => {
     expect(set.checkCanOpen(rec('b:1'), strings)).toEqual({ canOpen: true });
   });
 
+  it('lists the tools whose files had shapes they did not know', () => {
+    const set = new ToolSet([
+      fakeTool('a', [], { homeFound: true, loaded: true, format: { version: '2.1.400', unknown: ['agent-note'] } }),
+      fakeTool('b', [], { homeFound: true, loaded: true, format: { unknown: [] } }),
+      fakeTool('c', [], { homeFound: true, loaded: true }),
+      throwingTool('d'),
+    ]);
+    expect(set.formatIssues()).toEqual([{ id: 'a', name: 'Tool a', version: '2.1.400', unknown: ['agent-note'] }]);
+  });
+
   it('is loaded with no tools at all', () => {
     expect(new ToolSet([]).loaded()).toBe(true);
   });

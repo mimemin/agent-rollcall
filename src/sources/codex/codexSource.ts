@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { deriveState, endsWithQuestion } from '../../model/deriveState';
 import { clampText, stripControl } from '../../model/format';
 import type { SessionRecord } from '../../model/sessionRecord';
+import { FormatNotes, type FormatStatus } from '../formatNotes';
 import { JsonlReader, type LineAccumulator } from '../jsonlReader';
 import type { Disposable, SessionSource } from '../sessionSource';
 import { dayFolder, threadTime, THREAD_ID } from './paths';
@@ -88,6 +89,8 @@ export class CodexSource implements SessionSource {
   private order: string[] = [];
   private records: SessionRecord[] = [];
   private serialised = '[]';
+  /** Shapes the files were expected to have and did not; kept for the run, since the format has moved. */
+  private readonly format = new FormatNotes();
   private readonly listeners = new Set<() => void>();
   private running?: Promise<void>;
   private again = false;
@@ -119,6 +122,11 @@ export class CodexSource implements SessionSource {
     }
     this.running = this.runPasses();
     return this.running;
+  }
+
+  /** The kinds of shape the files held that the reader did not know, with the newest version seen; undefined while every shape fitted. */
+  formatNotes(): FormatStatus | undefined {
+    return this.format.status();
   }
 
   getRecords(): SessionRecord[] {
@@ -251,9 +259,12 @@ export class CodexSource implements SessionSource {
   private publish(now: number): void {
     const records = this.order.flatMap((id) => {
       const summary = this.threads.get(id)?.summary;
+      this.format.sawVersion(summary?.version);
+      for (const kind of summary?.formatNotes ?? []) this.format.add(kind);
       return summary === undefined ? [] : this.assemble(id, summary, now) ?? [];
     });
-    const serialised = JSON.stringify(records);
+    // A new note fires the listeners too, with the records unchanged.
+    const serialised = JSON.stringify(records) + this.format.key();
     if (serialised === this.serialised) return;
     this.serialised = serialised;
     this.records = records;

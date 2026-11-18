@@ -108,6 +108,52 @@ describe('TranscriptReader', () => {
     }
   });
 
+  describe('shapes it does not know', () => {
+    const AGENT = 'a1d8d6344d02156d1';
+    const notesOf = async (entries: object[]): Promise<[string[] | undefined, string | undefined]> => {
+      const s = await (await readerFor(entries)).reader.refresh();
+      return [s.formatNotes, s.version];
+    };
+
+    it('reports the version of the tool that wrote the entries, and no note for known shapes', async () => {
+      expect(await notesOf([
+        userPrompt('Build it.', at(1)),
+        assistantToolUse('m1', 't1', 'Bash', { command: 'npm run build', description: 'Build the shop', run_in_background: true }, at(2)),
+        backgroundStarted('t1', at(3)), backgroundEnded(SESSION, 't1', 'completed', at(9)),
+        agentStopped(SESSION, AGENT, AGENT_STILL_WORKING_NOTE, at(10)), agentStopped(SESSION, AGENT, AGENT_DONE_NOTE, at(11)),
+        agentStopped(SESSION, AGENT, 'No completion record was found for it in the previous session.', at(12)),
+        worktreeState(SESSION, String.raw`C:\work\webshop-fix-cart`), worktreeState(SESSION, null),
+      ])).toEqual([undefined, '2.1.322']);
+    });
+
+    it('notes an agent note that is neither sentence, and counts the agent as done', async () => {
+      const { reader } = await readerFor([agentStopped(SESSION, AGENT, 'This agent paused for a reason this build has never seen.', at(5))]);
+      const s = await reader.refresh();
+      expect(s.formatNotes).toEqual(['agent-note']);
+      expect(s.agentsAtWork).toBeUndefined();
+    });
+
+    it('notes a background command answered without a task id', async () => {
+      const call = assistantToolUse('m1', 't1', 'Bash', { command: 'npm run build', run_in_background: true }, at(2));
+      expect(await notesOf([call, toolResult('t1', at(3))])).toEqual([['background-start'], '2.1.322']);
+      // Refused, or answered among other results: nothing can be told.
+      const refused = { ...(toolResult('t1', at(3)) as { message: { content: Record<string, unknown>[] } }) };
+      refused.message = { ...refused.message, content: [{ ...refused.message.content[0], is_error: true }] };
+      expect((await notesOf([call, refused]))[0]).toBeUndefined();
+    });
+
+    it('notes a worktree entry it cannot read', async () => {
+      expect((await notesOf([{ type: 'worktree-state', worktreeSession: 'fix-cart', sessionId: SESSION }]))[0]).toEqual(['worktree-state']);
+      expect((await notesOf([{ type: 'worktree-state', worktreeSession: { worktreePath: 'x' }, sessionId: SESSION }]))[0]).toEqual(['worktree-state']);
+    });
+
+    it('names each kind once', async () => {
+      expect((await notesOf([
+        agentStopped(SESSION, AGENT, 'Unknown.', at(5)), agentStopped(SESSION, AGENT, 'Unknown again.', at(6)),
+      ]))[0]).toEqual(['agent-note']);
+    });
+  });
+
   describe('subagents still at work', () => {
     const AGENT = 'a1d8d6344d02156d1';
     const atWork = async (entries: object[]): Promise<unknown> => (await (await readerFor(entries)).reader.refresh()).agentsAtWork;

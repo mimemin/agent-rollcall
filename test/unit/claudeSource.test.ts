@@ -168,6 +168,46 @@ describe('ClaudeCodeSource', () => {
     expect(s.getRecords()[0]?.state).toBe(expected);
   });
 
+  describe('shapes it does not know', () => {
+    it('reports none for files it knows', async () => {
+      const s = source(await home([session(1, {}, [endTurn(2)])]));
+      await s.refresh();
+      expect(s.formatNotes()).toBeUndefined();
+    });
+
+    it('collects the kinds from every session and the registry, each once, with the newest version seen', async () => {
+      const claudeHome = await home([
+        session(1, {}, [agentStopped(id(1), 'a1', 'A note this build has never seen.', at(2)), endTurn(3)]),
+        session(2, {}, [agentStopped(id(2), 'a1', 'Another unknown note.', at(2)), endTurn(3)]),
+      ]);
+      const registryFile = join(claudeHome, 'sessions', '4102.json');
+      const registry = JSON.parse(await readFile(registryFile, 'utf8')) as Record<string, unknown>;
+      await writeFile(registryFile, JSON.stringify({ ...registry, status: 'pondering', version: '2.1.400' }), 'utf8');
+      const s = source(claudeHome);
+
+      await s.refresh();
+
+      expect(s.formatNotes()?.version).toBe('2.1.400');
+      expect([...(s.formatNotes()?.unknown ?? [])].sort()).toEqual(['agent-note', 'registry-status']);
+    });
+
+    it('tells its listeners when a note appears, though the records did not change', async () => {
+      const claudeHome = await home([session(1, { status: 'idle' }, [endTurn(2)])]);
+      const s = source(claudeHome, { seenAt: () => at(900) });
+      await s.refresh();
+      const listener = vi.fn();
+      s.onDidChange(listener);
+      const registryFile = join(claudeHome, 'sessions', '4101.json');
+      const registry = JSON.parse(await readFile(registryFile, 'utf8')) as Record<string, unknown>;
+      await writeFile(registryFile, JSON.stringify({ ...registry, status: 'pondering' }), 'utf8');
+
+      await s.refresh();
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(s.formatNotes()?.unknown).toEqual(['registry-status']);
+    });
+  });
+
   describe('stopping the wait for background work', () => {
     const command = (toolId: string, label: string, s: number): object[] => [
       assistantToolUse(`m${toolId}`, toolId, 'Bash', { command: 'npm start', description: label, run_in_background: true }, at(s)),

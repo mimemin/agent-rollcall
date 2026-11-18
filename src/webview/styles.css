@@ -61,6 +61,11 @@ body {
   color: var(--vscode-descriptionForeground);
 }
 
+.notice {
+  margin: 4px 0;
+  color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
+}
+
 /* ---- Cards -------------------------------------------------------------------------------- */
 
 .cards {

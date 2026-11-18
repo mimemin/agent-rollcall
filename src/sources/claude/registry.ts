@@ -8,6 +8,10 @@ export interface RegistryEntry {
   pid: number; sessionId: string; cwd?: string; name?: string;
   status?: 'busy' | 'idle' | 'waiting'; waitingFor?: string;
   startedAt?: number; statusUpdatedAt?: number; kind?: string; entrypoint?: string;
+  /** The Claude Code version that wrote the entry. */
+  version?: string;
+  /** A status was there but was none of the known words: the registry's shape has moved. */
+  statusUnknown?: true;
 }
 
 const STATUSES: ReadonlySet<string> = new Set(['busy', 'idle', 'waiting']);
@@ -47,6 +51,7 @@ export function parseRegistryEntry(json: string): RegistryEntry | undefined {
   if (typeof sessionId !== 'string' || !PATH_SAFE_ID.test(sessionId)) return undefined;
 
   const status = str(o, 'status');
+  const statusUnknown = o.status !== undefined && (status === undefined || !STATUSES.has(status));
   const entry: RegistryEntry = {
     pid, sessionId,
     cwd: str(o, 'cwd'), name: str(o, 'name'),
@@ -54,6 +59,7 @@ export function parseRegistryEntry(json: string): RegistryEntry | undefined {
     waitingFor: str(o, 'waitingFor'),
     startedAt: num(o, 'startedAt'), statusUpdatedAt: num(o, 'statusUpdatedAt'),
     kind: str(o, 'kind'), entrypoint: str(o, 'entrypoint'),
+    version: str(o, 'version'), statusUnknown: statusUnknown ? true : undefined,
   };
   for (const key of Object.keys(entry) as (keyof RegistryEntry)[]) {
     if (entry[key] === undefined) delete entry[key];

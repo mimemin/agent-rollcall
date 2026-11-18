@@ -25,11 +25,20 @@ const inputs = (over: Partial<Parameters<typeof buildViewModel>[0]> = {}): Param
   homeFound: true,
   lookedFor: ['Claude Code'],
   loaded: true,
+  formatIssues: [],
   check: () => ({ canOpen: true }),
   ...over,
 });
 
 describe('buildViewModel', () => {
+  it('turns a tool whose files it did not fully know into a notice, in the language of the user', () => {
+    expect(buildViewModel(inputs({ formatIssues: [{ name: 'Claude Code', version: '2.1.400' }, { name: 'Codex' }] })).notices)
+      .toEqual([fill(getStrings('en')['notice.format'], 'Claude Code 2.1.400'), fill(getStrings('en')['notice.format'], 'Codex')]);
+    expect(buildViewModel(inputs({ locale: 'tr', formatIssues: [{ name: 'Codex' }] })).notices)
+      .toEqual([fill(getStrings('tr')['notice.format'], 'Codex')]);
+    expect(buildViewModel(inputs()).notices).toEqual([]);
+  });
+
   it('sorts the records by the remembered order, then by start time', () => {
     const records = [
       record('a', { startedAt: 3 }),

@@ -19,6 +19,10 @@ value here was copied from a real session.
 Observed on 2026-11-17, macOS 26.6 (Apple silicon), free ChatGPT account.
 **Not yet observed on Windows**, the platform the extension is accepted on.
 
+The reader reports, as a shape it does not know (`src/sources/formatNotes.ts`):
+a session file with known lines but no `session_meta` (`session-meta`), and
+one of three or more lines none of which is a known type (`no-known-lines`).
+
 ## Processes: who writes
 
 Codex 0.169 no longer writes from the terminal process itself.

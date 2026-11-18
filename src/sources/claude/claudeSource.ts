@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { deriveState, endsWithQuestion, isNotBusyBranch } from '../../model/deriveState';
 import { clampStart, stripControl } from '../../model/format';
 import type { BackgroundJob, SessionRecord } from '../../model/sessionRecord';
+import { FormatNotes, type FormatStatus } from '../formatNotes';
 import type { Disposable, SessionSource } from '../sessionSource';
 import { isPidAlive, PATH_SAFE_ID, readRegistry, type RegistryEntry } from './registry';
 import { SubagentTotals } from './subagentTotals';
@@ -294,6 +295,8 @@ export class ClaudeCodeSource implements SessionSource {
   private priority: string[] = [];
   private records: SessionRecord[] = [];
   private serialised = '[]';
+  /** Shapes the files were expected to have and did not; kept for the run, since the format has moved. */
+  private readonly format = new FormatNotes();
   private readonly listeners = new Set<() => void>();
   private running?: Promise<void>;
   private again = false;
@@ -356,6 +359,11 @@ export class ClaudeCodeSource implements SessionSource {
 
   getRecords(): SessionRecord[] {
     return this.records;
+  }
+
+  /** The kinds of shape the files held that the readers did not know, with the newest version seen; undefined while every shape fitted. */
+  formatNotes(): FormatStatus | undefined {
+    return this.format.status();
   }
 
   onDidChange(listener: () => void): Disposable {
@@ -568,6 +576,13 @@ export class ClaudeCodeSource implements SessionSource {
     const closedNow = this.entries.some((entry) => entry.closed === true) ? this.rememberedIds() : undefined;
     const listed = this.entries.filter((entry) => entry.closed !== true
       || (closedNow?.has(entry.sessionId) === true && this.sessions.get(entry.sessionId)?.reader !== undefined));
+    for (const entry of listed) {
+      this.format.sawVersion(entry.version);
+      if (entry.statusUnknown === true) this.format.add('registry-status');
+      const summary = this.sessions.get(entry.sessionId)?.summary;
+      this.format.sawVersion(summary?.version);
+      for (const kind of summary?.formatNotes ?? []) this.format.add(kind);
+    }
     const records = listed.map((entry) => {
       const s = this.sessions.get(entry.sessionId);
       try {
@@ -577,7 +592,8 @@ export class ClaudeCodeSource implements SessionSource {
         return assemble(entry);
       }
     });
-    const serialised = JSON.stringify(records);
+    // A new note fires the listeners too, with the records unchanged.
+    const serialised = JSON.stringify(records) + this.format.key();
     if (serialised === this.serialised) return;
     this.records = records;
     this.serialised = serialised;

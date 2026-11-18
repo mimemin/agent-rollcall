@@ -292,6 +292,24 @@ update. The answer was agreed in four parts; this section is the first.
 - Not touched: *Waiting for you*, a busy session, a subagent still writing
   (it ends by itself).
 
+The second part is for the tool updates. A reader that meets a shape it does
+not know *where a state depends on it* reports the kind (never the content):
+for Claude Code a subagent note that is none of the known sentences, a
+`run_in_background` call answered without a task id, a registry status word
+outside the known three, a `worktree-state` without `originalCwd`; for Codex a
+session file without `session_meta`, or one of three or more lines of no known
+type. Unknown entry types as such are not reported: a transcript holds many
+(`frame-link`, `atis-latch`, …) and new ones appear with most updates. Nor is
+a new version by itself: Claude Code went from 2.1.317 to 2.1.327 in a week on
+the owner's machine, and a notice at every update would be permanent. The
+kinds are collected per tool for the window's run (`formatNotes.ts`), shown as
+one sentence above the cards naming the tool and the newest version seen, and
+written once per tool, version and kind to the *Agent Rollcall* output
+channel. The states fall back to what the reader could read, as before.
+Copilot uses the same module. The third part, a `check:formats` script that
+compares the local files' field names and fixed sentences with the known
+format, and the fourth, an opt-in hook, are not built yet.
+
 ### 5.5 Last output
 
 The last assistant **text** block of the main transcript (not thinking, not tool

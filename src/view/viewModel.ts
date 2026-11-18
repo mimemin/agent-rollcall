@@ -3,7 +3,7 @@ import { needsYou, sortRecords } from '../model/order';
 import type { SessionRecord } from '../model/sessionRecord';
 import type { OpenCheck } from '../tools/tool';
 import { isViewMode, type ViewMode, type ViewModel, type ViewRecord } from '../webview/protocol';
-import { getStrings } from './strings';
+import { fill, getStrings } from './strings';
 
 export const DEFAULT_PREVIEW_DELAY_MS = 350;
 
@@ -22,6 +22,8 @@ export interface ViewModelInputs {
   lookedFor: string[];
   /** Whether the sessions have been read once (or there is no data folder to read). */
   loaded: boolean;
+  /** The tools whose files held a shape this build does not know, with the newest version seen. */
+  formatIssues: { name: string; version?: string }[];
   /** Whether this window can open the record, and if not why, in the user's language. */
   check(record: SessionRecord): OpenCheck;
 }
@@ -59,5 +61,7 @@ export function buildViewModel(inputs: ViewModelInputs): ViewModel {
     homeFound: inputs.homeFound,
     lookedFor: [...inputs.lookedFor],
     loaded: inputs.loaded,
+    notices: inputs.formatIssues.map((issue) =>
+      fill(strings['notice.format'], issue.version === undefined ? issue.name : `${issue.name} ${issue.version}`)),
   };
 }

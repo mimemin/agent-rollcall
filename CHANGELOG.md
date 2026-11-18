@@ -17,6 +17,11 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
   *Don't wait for this*: a dev server or a watcher that never ends no longer keeps the card as *Waiting on
   background work* for good. The session stops waiting on what runs now; work it starts later is waited on again.
   The mark is stored beside the seen marks and shared by all windows.
+- When a tool's files hold a shape this build does not know (a note it cannot read, a background command answered
+  without a task id, a registry status word it has never seen, a Codex session file that never names its session),
+  the view says so in one line above the cards, naming the tool and its version, and the **Agent Rollcall** output
+  channel gets one line per kind. Before, such a change showed as a wrong state and nothing else. What the file
+  held is never written anywhere.
 
 ## [0.3.1] - 2026-11-18
 

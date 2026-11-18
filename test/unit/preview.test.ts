@@ -30,6 +30,7 @@ const makeModel = (records: ViewRecord[], over: Partial<ViewModel> = {}): ViewMo
   homeFound: true,
   lookedFor: ['Claude Code'],
   loaded: true,
+  notices: [],
   ...over,
 });
 

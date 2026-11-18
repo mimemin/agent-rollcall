@@ -29,6 +29,7 @@ const model = (records: ViewRecord[], over: Partial<ViewModel> = {}): ViewModel 
   homeFound: true,
   lookedFor: ['Claude Code'],
   loaded: true,
+  notices: [],
   ...over,
 });
 
@@ -131,6 +132,19 @@ describe('renderApp', () => {
     renderApp(root, model([rec('a'), rec('i1', { state: 'idle' })]), post);
 
     expect(empty?.hidden).toBe(true);
+  });
+
+  it('shows the notices above the cards, and nothing when there are none', () => {
+    renderApp(root, model([rec('a')], { notices: ['Claude Code 2.1.400 writes something this build does not know.'] }), post);
+    const notice = root.querySelector<HTMLElement>('.notice');
+    expect(notice?.hidden).toBe(false);
+    expect(text(notice)).toBe('Claude Code 2.1.400 writes something this build does not know.');
+    expect(notice?.getAttribute('role')).toBe('status');
+    const cards = root.querySelector('.cards');
+    expect(notice !== null && cards !== null && (notice.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
+
+    renderApp(root, model([rec('a')]), post);
+    expect(root.querySelector<HTMLElement>('.notice')?.hidden).toBe(true);
   });
 
   it('names what a card waits on and for how long, and offers to stop waiting', () => {

@@ -21,9 +21,17 @@ describe('resolveClaudeHome', () => {
 });
 
 describe('parseRegistryEntry', () => {
-  it('keeps known fields and drops a status it does not know', () => {
+  it('keeps known fields, and marks a status it does not know instead of keeping it', () => {
     expect(parseRegistryEntry('{"pid":7,"sessionId":"s","status":"sleeping","name":"webshop-07"}'))
-      .toEqual({ pid: 7, sessionId: 's', name: 'webshop-07' });
+      .toEqual({ pid: 7, sessionId: 's', name: 'webshop-07', statusUnknown: true });
+  });
+
+  it('keeps the version, and says when the status is a word it does not know', () => {
+    const base = { pid: 10, sessionId: 'a1b2', kind: 'interactive', version: '2.1.327' };
+    expect(parseRegistryEntry(JSON.stringify({ ...base, status: 'idle' }))).toEqual({ ...base, status: 'idle' });
+    expect(parseRegistryEntry(JSON.stringify({ ...base, status: 'thinking' }))).toEqual({ ...base, statusUnknown: true });
+    expect(parseRegistryEntry(JSON.stringify({ ...base, status: 7 }))).toEqual({ ...base, statusUnknown: true });
+    expect(parseRegistryEntry(JSON.stringify(base))).toEqual(base);
   });
 
   it('returns undefined for malformed JSON or missing ids', () => {

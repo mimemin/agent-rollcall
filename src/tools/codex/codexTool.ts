@@ -109,7 +109,8 @@ class CodexTool implements Tool {
   }
 
   status(): ToolStatus {
-    return { homeFound: this.homeFound, loaded: this.homeChecked && (this.firstReadDone || !this.homeFound) };
+    const format = this.source?.formatNotes();
+    return { homeFound: this.homeFound, loaded: this.homeChecked && (this.firstReadDone || !this.homeFound), ...(format === undefined ? {} : { format }) };
   }
 
   onDidChange(listener: () => void): Disposable {

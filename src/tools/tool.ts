@@ -2,6 +2,7 @@
 // Types only; the VS Code import is a type, so code that uses these stays free of the VS Code API.
 import type * as vscode from 'vscode';
 import type { SessionRecord } from '../model/sessionRecord';
+import type { FormatStatus } from '../sources/formatNotes';
 import type { Disposable } from '../sources/sessionSource';
 import type { Strings } from '../view/strings';
 import type { ToolInfo } from './toolInfo';
@@ -17,6 +18,8 @@ export interface ToolStatus {
   homeFound: boolean;
   /** True once the first read finished, or there is no folder to read. */
   loaded: boolean;
+  /** Shapes the tool's files were expected to have and did not, with the newest tool version seen. Left out while every shape fitted. */
+  format?: FormatStatus;
 }
 
 /**

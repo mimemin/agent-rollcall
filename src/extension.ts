@@ -138,6 +138,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         homeFound: set.homeFound(),
         lookedFor: set.names(),
         loaded: set.loaded(),
+        formatIssues: set.formatIssues(),
         check: (record) => set.checkCanOpen(record, strings),
       });
     },
@@ -152,6 +153,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // deactivation) can never update a disposed item.
   let statusDisposed = false;
   const statusDisposable = { dispose: (): void => { statusDisposed = true; statusItem.dispose(); } };
+
+  // Where a shape a reader did not know is written down, once per tool, version and kind: the name of the kind,
+  // never what the file held. The panel says the same in one sentence while it lasts.
+  const log = vscode.window.createOutputChannel('Agent Rollcall', { log: true });
+  const logged = new Set<string>();
+  const logFormatIssues = (): void => {
+    for (const issue of set.formatIssues()) {
+      const tool = issue.version === undefined ? issue.name : `${issue.name} ${issue.version}`;
+      for (const kind of issue.unknown) {
+        const key = `${issue.id}\u0000${issue.version ?? ''}\u0000${kind}`;
+        if (logged.has(key)) continue;
+        logged.add(key);
+        log.warn(`${tool}: its files hold a shape this build does not know ("${kind}"); some states may be off. `
+          + 'Please report the tool version at https://github.com/mimemin/agent-rollcall/issues.');
+      }
+    }
+  };
 
   /** Copies the current status onto the item. Only sets properties: never opens, reveals or focuses anything. */
   const updateStatus = (): void => {
@@ -172,6 +190,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const redraw = (): void => {
     provider.update();
     updateStatus();
+    logFormatIssues();
   };
 
   // Only now: a tool's change listener may run as soon as it is attached, and it touches all of the above.
@@ -274,6 +293,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.window.registerWebviewViewProvider(SessionsViewProvider.viewId, provider),
     provider,
     statusDisposable,
+    log,
     store,
     toolsDisposable,
     store.onDidChange(() => {

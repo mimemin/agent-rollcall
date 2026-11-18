@@ -193,6 +193,12 @@ Agent Rollcall reads local files and shows them. Nothing else.
 - **Read only, Codex.** From the Codex folder (`~/.codex` by default) it lists `thread-writer-locks/`, reads the
   session files under `sessions/` of the live sessions and the titles in `session_index.jsonl`. It never writes
   anything in that folder, and never opens `auth.json`, `config.toml` or Codex's databases.
+- **A changed file format is said, not hidden.** The files these tools write are undocumented and move under
+  their updates. When a reader meets a shape it does not know where a state depends on it, the view shows one line
+  above the cards naming the tool and its version, and the **Agent Rollcall** output channel (View → Output) gets
+  one line per kind of shape. The line names the kind, never what the file held. The cards keep working from what
+  the reader could read; the state in question may be off until the reader is updated. Please report the version
+  in an issue.
 - **No network.** It makes no network request: no telemetry, no update check, no remote fonts or scripts. The
   panel's webview runs under a strict Content Security Policy and loads only the extension's own files.
 - **No processes.** It starts no shell and no other process, and reads no process list.

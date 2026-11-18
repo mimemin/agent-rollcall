@@ -15,6 +15,8 @@ export { readUiState, type UiStateStore, type WebviewUiState } from './idle';
 class AppView {
   readonly element = el('div', 'view');
   post: (m: WebviewMessage) => void;
+  /** A tool whose files held a shape this build does not know: said once, above everything, while it lasts. */
+  private readonly notice = el('p', 'notice');
   private readonly empty = el('p', 'empty');
   private readonly cardList = el('div', 'cards');
   private readonly cards = new Map<string, CardView>();
@@ -23,8 +25,9 @@ class AppView {
   constructor(post: (m: WebviewMessage) => void, ui: UiStateStore | undefined) {
     this.post = post;
     this.empty.setAttribute('role', 'status');
+    this.notice.setAttribute('role', 'status');
     this.idle = new IdleStrip(ui, (id) => this.post({ type: 'open', id }));
-    this.element.append(this.empty, this.cardList, this.idle.element);
+    this.element.append(this.notice, this.empty, this.cardList, this.idle.element);
   }
 
   render(model: ViewModel): void {
@@ -34,6 +37,8 @@ class AppView {
     const active = records.filter((r) => isCard(r.state));
     const idle = records.filter((r) => !isCard(r.state));
 
+    const notices: unknown = model.notices;
+    showText(this.notice, Array.isArray(notices) ? notices.filter((n): n is string => typeof n === 'string').join(' ') : undefined);
     showText(this.empty, emptyText(model, active.length));
     this.empty.classList.toggle('quiet', !model.loaded);
     this.cardList.hidden = active.length === 0;

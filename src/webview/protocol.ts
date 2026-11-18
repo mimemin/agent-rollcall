@@ -28,6 +28,8 @@ export interface ViewModel {
   lookedFor: string[];
   /** False until the sessions have been read once: the view shows a quiet loading line, never a guessed empty state. */
   loaded: boolean;
+  /** Sentences shown above the cards, in the user's language: a tool whose files held a shape this build does not know. */
+  notices: string[];
 }
 
 export type HostMessage = { type: 'model'; model: ViewModel };

@@ -53,6 +53,16 @@ export class ToolSet {
     return this.tools.some((tool) => statusOf(tool).homeFound);
   }
 
+  /** The tools whose files held a shape their reader did not know: name, newest version seen and the kinds. */
+  formatIssues(): { id: string; name: string; version?: string; unknown: string[] }[] {
+    return this.tools.flatMap((tool) => {
+      const format = statusOf(tool).format;
+      if (format === undefined || !Array.isArray(format.unknown) || format.unknown.length === 0) return [];
+      const version = typeof format.version === 'string' ? { version: format.version } : {};
+      return [{ id: tool.info.id, name: tool.info.name, ...version, unknown: [...format.unknown] }];
+    });
+  }
+
   /** Each tool's name, in the tools' order. */
   names(): string[] {
     return this.tools.map((tool) => tool.info.name);

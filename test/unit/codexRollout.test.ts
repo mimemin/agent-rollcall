@@ -22,8 +22,25 @@ describe('RolloutAccumulator', () => {
       model: 'gpt-6-luna', effort: 'medium', firstUserText: 'Fix the cart total',
       turnRunning: false, turnChangedAt: ms(5),
       lastText: 'The cart total now includes tax. Shall I add a test?', lastTextAt: ms(5),
-      tokens: { input: 500, cacheRead: 1600, cacheWrite: 0, output: 90 }, contextSize: 1100,
+      tokens: { input: 500, cacheRead: 1600, cacheWrite: 0, output: 90 }, contextSize: 1100, version: '0.169.0',
     });
+  });
+
+  it('reports the version that wrote the file, and no note for lines it knows', () => {
+    const s = summarise(finishedTurn());
+    expect(s.version).toBe('0.169.0');
+    expect(s.formatNotes).toBeUndefined();
+  });
+
+  it('notes a file of known lines that never names its session', () => {
+    expect(summarise([taskStarted(1), userText(1, 'Run the tests')]).formatNotes).toEqual(['session-meta']);
+  });
+
+  it('notes a file of lines it does not know at all, once three are read', () => {
+    const odd = (n: number) => ({ timestamp: new Date(ms(n)).toISOString(), type: 'thread_event', payload: { n } });
+    expect(summarise([odd(1), odd(2)]).formatNotes).toBeUndefined();
+    expect(summarise([odd(1), odd(2), odd(3)]).formatNotes).toEqual(['no-known-lines']);
+    expect(summarise([meta(), odd(1), odd(2), odd(3)]).formatNotes).toBeUndefined();
   });
 
   it('says a turn runs, and which command runs in it', () => {
