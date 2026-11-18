@@ -187,6 +187,13 @@ it, unless the Chat view already showed that session, when the tab stays. To an
 extension a chat tab is an empty `TabInputChat`: it does not say which session it
 holds, so the card compares the tabs before and after opening.
 
+**Never on a live session.** Seen on Windows (VS Code 1.147.0, 2026-11-18): with a
+permission pending, this route left the session in progress with no confirmation
+in the Chat view, and `permission.requested` unanswered. Switching sessions in the
+Chat view's own list keeps the confirmation. The extension's content for an existing
+session has no `activeResponseCallback`, which would explain it (read, not proven).
+`workbench.panel.chat.view.copilot.focus` brings the view forward untouched.
+
 ## What the reader reports
 
 As shapes it does not know (`src/sources/formatNotes.ts`): a file with known lines

@@ -56,6 +56,7 @@ describe('checkCanOpen', () => {
       canOpen: false, reason: 'The GitHub Copilot extension is not installed in this window.',
     });
     expect(describeCheck({ canOpen: true }, strings, 'GitHub Copilot')).toEqual({ canOpen: true });
+    expect(describeCheck({ canOpen: true }, strings, 'GitHub Copilot', true)).toEqual({ canOpen: true, label: 'Open GitHub Copilot' });
   });
 });
 
@@ -66,6 +67,8 @@ function chatWindow(tabs: string[], sessionTab: string, over: Partial<ChatPlaces
   const places = {
     chatTabs: () => open,
     activeChatTab: () => active,
+    hasChatTabTitled: (title: string) => open.includes(title),
+    showChatView: vi.fn(() => Promise.resolve()),
     openTab: vi.fn(() => {
       if (!open.includes(sessionTab)) open.push(sessionTab);
       active = sessionTab;
@@ -84,10 +87,30 @@ function chatWindow(tabs: string[], sessionTab: string, over: Partial<ChatPlaces
   return { places, open };
 }
 
+const finished = { sessionId: 's1', state: 'yourTurn', title: 'mine' } as const;
+
 describe('openChatSession', () => {
+  it.each(['waitingForYou', 'working'] as const)('only brings the Chat view forward for a session that is %s', async (state) => {
+    const { places, open } = chatWindow(['other'], 'mine');
+    await openChatSession({ ...finished, state }, places);
+    expect(places.showChatView).toHaveBeenCalledOnce();
+    expect(places.openTab).not.toHaveBeenCalled();
+    expect(places.moveToChatView).not.toHaveBeenCalled();
+    expect(open).toEqual(['other']);
+  });
+
+  it('brings back the tab of a waiting session that has one, and moves nothing', async () => {
+    const { places, open } = chatWindow(['mine'], 'mine');
+    await openChatSession({ ...finished, state: 'waitingForYou' }, places);
+    expect(places.openTab).toHaveBeenCalledWith('s1');
+    expect(places.showChatView).not.toHaveBeenCalled();
+    expect(places.moveToChatView).not.toHaveBeenCalled();
+    expect(open).toEqual(['mine']);
+  });
+
   it('shows a session that has a chat tab in that tab', async () => {
     const { places, open } = chatWindow(['other', 'mine'], 'mine');
-    await openChatSession('s1', places);
+    await openChatSession(finished, places);
     expect(places.openTab).toHaveBeenCalledWith('s1');
     expect(places.moveToChatView).not.toHaveBeenCalled();
     expect(open).toEqual(['other', 'mine']);
@@ -95,7 +118,7 @@ describe('openChatSession', () => {
 
   it('brings a session with no chat tab to the Chat view and leaves no tab behind', async () => {
     const { places, open } = chatWindow(['other'], 'mine');
-    await openChatSession('s1', places);
+    await openChatSession(finished, places);
     expect(places.moveToChatView).toHaveBeenCalledOnce();
     expect(places.closeTab).not.toHaveBeenCalled();
     expect(open).toEqual(['other']);
@@ -103,14 +126,14 @@ describe('openChatSession', () => {
 
   it('closes the extra tab when the Chat view already showed the session and the move left it', async () => {
     const { places, open } = chatWindow([], 'mine', { moveToChatView: vi.fn(() => Promise.resolve()) });
-    await openChatSession('s1', places);
+    await openChatSession(finished, places);
     expect(places.closeTab).toHaveBeenCalledWith('mine');
     expect(open).toEqual([]);
   });
 
   it('keeps the tab when the move fails, since it shows the right session', async () => {
     const { places, open } = chatWindow([], 'mine', { moveToChatView: vi.fn(() => Promise.reject(new Error('gone'))) });
-    await expect(openChatSession('s1', places)).resolves.toBeUndefined();
+    await expect(openChatSession(finished, places)).resolves.toBeUndefined();
     expect(places.closeTab).not.toHaveBeenCalled();
     expect(open).toEqual(['mine']);
   });
@@ -119,18 +142,18 @@ describe('openChatSession', () => {
     const { places } = chatWindow([], 'mine', {
       moveToChatView: vi.fn(() => Promise.resolve()), closeTab: vi.fn(() => Promise.reject(new Error('Invalid tab'))),
     });
-    await expect(openChatSession('s1', places)).resolves.toBeUndefined();
+    await expect(openChatSession(finished, places)).resolves.toBeUndefined();
   });
 
   it('moves nothing when no chat tab is in front afterwards', async () => {
     const { places } = chatWindow([], 'mine', { activeChatTab: () => undefined });
-    await openChatSession('s1', places);
+    await openChatSession(finished, places);
     expect(places.moveToChatView).not.toHaveBeenCalled();
   });
 
   it('lets a failure to open reach the caller, which warns', async () => {
     const { places } = chatWindow([], 'mine', { openTab: vi.fn(() => Promise.reject(new Error('no'))) });
-    await expect(openChatSession('s1', places)).rejects.toThrow('no');
+    await expect(openChatSession(finished, places)).rejects.toThrow('no');
   });
 });
 
@@ -139,7 +162,7 @@ describe('openRecord', () => {
     const e = effects();
     await openRecord(record(CHAT_CLIENT), e);
     expect(e.markSeen).toHaveBeenCalledWith('copilot:s1');
-    expect(e.openChat).toHaveBeenCalledWith('s1');
+    expect(e.openChat).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's1' }));
     expect(e.showTerminal).not.toHaveBeenCalled();
   });
 

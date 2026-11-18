@@ -12,8 +12,8 @@ import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool
 import { TerminalMatcher } from '../terminalMatcher';
 import { COPILOT_INFO } from './info';
 import {
-  checkCanOpen, COPILOT_EXTENSION_ID, describeCheck, isTerminalSession, MOVE_TO_CHAT_VIEW_COMMAND, openChatSession, openRecord,
-  SESSION_SCHEME, type ChatPlaces,
+  CHAT_VIEW_FOCUS_COMMAND, checkCanOpen, COPILOT_EXTENSION_ID, describeCheck, isLive, isTerminalSession, MOVE_TO_CHAT_VIEW_COMMAND,
+  openChatSession, openRecord, SESSION_SCHEME, type ChatPlaces,
 } from './openSession';
 import { isCopilotCommand } from './terminals';
 
@@ -31,8 +31,13 @@ function isChatTab(tab: vscode.Tab | undefined): tab is vscode.Tab {
   return tab !== undefined && input !== undefined && tab.input instanceof input;
 }
 
+const chatTabs = (): vscode.Tab[] => vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter(isChatTab);
+const hasChatTabTitled = (title: string): boolean => chatTabs().some((tab) => tab.label === title);
+
 const CHAT_PLACES: ChatPlaces<vscode.Tab> = {
-  chatTabs: () => vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter(isChatTab),
+  chatTabs,
+  hasChatTabTitled,
+  showChatView: () => vscode.commands.executeCommand(CHAT_VIEW_FOCUS_COMMAND),
   activeChatTab: () => {
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
     return isChatTab(tab) ? tab : undefined;
@@ -144,7 +149,8 @@ class CopilotTool implements Tool {
 
   checkCanOpen(record: SessionRecord, strings: Strings): OpenCheck {
     const check = checkCanOpen(record, workspaceFolderPaths(), extensionInstalled(), process.platform, this.terminalOf(record) !== undefined);
-    return describeCheck(check, strings, COPILOT_INFO.name);
+    const chatViewOnly = !isTerminalSession(record) && isLive(record) && (record.title === undefined || !hasChatTabTitled(record.title));
+    return describeCheck(check, strings, COPILOT_INFO.name, chatViewOnly);
   }
 
   open(record: SessionRecord): Promise<void> {
@@ -152,7 +158,7 @@ class CopilotTool implements Tool {
     return openRecord(record, {
       markSeen: (id) => this.host.markSeen(id),
       check: (r) => this.checkCanOpen(r, strings),
-      openChat: (sessionId) => openChatSession(sessionId, CHAT_PLACES),
+      openChat: (session) => openChatSession(session, CHAT_PLACES),
       showTerminal: (r) => {
         const terminal = this.terminalOf(r);
         terminal?.show(false);

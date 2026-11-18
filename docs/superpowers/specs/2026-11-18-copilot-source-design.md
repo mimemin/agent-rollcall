@@ -122,6 +122,11 @@ lives in the Chat view and `workbench.action.chat.openInSidebar` takes it there;
 tab that remains after that is closed. A failed move leaves the tab, which shows the
 right session (`copilot-internals.md`, "Opening a session").
 
+A session reading *Working* or *Waiting for you* is never reopened or moved, because
+the move loses its pending confirmation. A chat tab with its title is brought back;
+otherwise the Chat view comes forward as it is, and the action reads "Open GitHub
+Copilot".
+
 A session outside this window's folders cannot be opened, with the existing reason.
 
 ## 8. Structure

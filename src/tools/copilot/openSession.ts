@@ -14,10 +14,15 @@ export const COPILOT_EXTENSION_ID = 'GitHub.copilot-chat';
 export const SESSION_SCHEME = 'copilotcli';
 /** VS Code's "Move Chat into Side Bar": the chat tab in front goes to the Chat view, and the tab closes. */
 export const MOVE_TO_CHAT_VIEW_COMMAND = 'workbench.action.chat.openInSidebar';
+/** Brings the Chat view forward and leaves the session it shows as it is. */
+export const CHAT_VIEW_FOCUS_COMMAND = 'workbench.panel.chat.view.copilot.focus';
 
 export type CopilotOpenCheck =
   | { canOpen: true }
   | { canOpen: false; reason: 'terminalNotMatched' | 'notVsCodeSession' | 'otherWindow' | 'extensionMissing' };
+
+/** A session with a turn running or an answer awaited. Moving one loses the confirmation it is waiting on. */
+export const isLive = (record: Pick<SessionRecord, 'state'>): boolean => record.state === 'working' || record.state === 'waitingForYou';
 
 /** True for a session of `copilot` in a terminal. */
 export const isTerminalSession = (record: Pick<SessionRecord, 'entrypoint'>): boolean => record.entrypoint === TERMINAL_CLIENT;
@@ -37,9 +42,9 @@ export function checkCanOpen(
   return { canOpen: true };
 }
 
-/** The check as the panel shows it: the reason a sentence in `strings`. */
-export function describeCheck(check: CopilotOpenCheck, strings: Strings, toolName: string): OpenCheck {
-  if (check.canOpen) return check;
+/** The check as the panel shows it: the reason a sentence in `strings`; `chatViewOnly` when a click just shows the Chat view. */
+export function describeCheck(check: CopilotOpenCheck, strings: Strings, toolName: string, chatViewOnly = false): OpenCheck {
+  if (check.canOpen) return chatViewOnly ? { canOpen: true, label: fill(strings['action.openSidebar'], toolName) } : check;
   const reason = check.reason === 'extensionMissing' ? fill(strings['open.extensionMissing'], toolName) : strings[`open.${check.reason}`];
   return { canOpen: false, reason };
 }
@@ -50,6 +55,9 @@ export interface ChatPlaces<Tab> {
   chatTabs(): readonly Tab[];
   /** The tab in front, when it is a chat tab. */
   activeChatTab(): Tab | undefined;
+  /** Whether a chat tab carries this title: all an extension can learn of what a chat tab holds. */
+  hasChatTabTitled(title: string): boolean;
+  showChatView(): Thenable<unknown>;
   /** Opens the session as a tab, or brings the tab it has to the front. */
   openTab(sessionId: string): Thenable<unknown>;
   moveToChatView(): Thenable<unknown>;
@@ -61,8 +69,20 @@ export interface ChatPlaces<Tab> {
  * session has: a tab that was there before is the place, and a new one means the session lives in the Chat view, so
  * it goes there. A tab left over after that is a second view of a session the Chat view already showed. When the
  * move fails the tab stays, since it shows the right session. Rejects only when the session could not be opened.
+ *
+ * A live session is not reopened or moved: its pending confirmation would not come back. It gets its own tab when
+ * one carries its title, else the Chat view comes forward as it is, and the user picks the session there.
  */
-export async function openChatSession<Tab>(sessionId: string, places: ChatPlaces<Tab>): Promise<void> {
+export async function openChatSession<Tab>(
+  record: Pick<SessionRecord, 'sessionId' | 'state' | 'title'>,
+  places: ChatPlaces<Tab>,
+): Promise<void> {
+  const { sessionId } = record;
+  if (isLive(record)) {
+    if (record.title !== undefined && places.hasChatTabTitled(record.title)) await places.openTab(sessionId);
+    else await places.showChatView();
+    return;
+  }
   const before = new Set(places.chatTabs());
   await places.openTab(sessionId);
   const tab = places.activeChatTab();
@@ -79,7 +99,7 @@ export interface OpenEffects {
   markSeen(recordId: string): void;
   check(record: SessionRecord): OpenCheck;
   /** Shows the session in its chat tab or in the Chat view. */
-  openChat(sessionId: string): Thenable<unknown>;
+  openChat(record: SessionRecord): Thenable<unknown>;
   /** Shows the terminal the session runs in; false when it is not known (any more). */
   showTerminal(record: SessionRecord): boolean;
   inform(message: string): void;
@@ -105,7 +125,7 @@ export async function openRecord(record: SessionRecord, effects: OpenEffects): P
       if (!effects.showTerminal(record)) failed();
       return;
     }
-    await effects.openChat(record.sessionId);
+    await effects.openChat(record);
   } catch {
     failed();
   }

@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { SessionRecord } from '../../src/model/sessionRecord';
 import { CHAT_CLIENT } from '../../src/sources/copilot/paths';
 import { COPILOT_FACTORY } from '../../src/tools/copilot/copilotTool';
-import { MOVE_TO_CHAT_VIEW_COMMAND } from '../../src/tools/copilot/openSession';
+import { CHAT_VIEW_FOCUS_COMMAND, MOVE_TO_CHAT_VIEW_COMMAND } from '../../src/tools/copilot/openSession';
 import type { Tool } from '../../src/tools/tool';
+import { getStrings } from '../../src/view/strings';
 import { mock, resetMock, vscode } from '../helpers/vscodeMock';
 
 vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode);
@@ -14,7 +15,7 @@ const record: SessionRecord = {
   id: 'copilot:s1', source: 'copilot', sessionId: 's1', state: 'yourTurn', endsWithQuestion: false, activeSubagents: 0,
   title: 'Fix the cart', cwd: WEBSHOP, entrypoint: CHAT_CLIENT,
 };
-const chatTab = (): { input: unknown } => ({ input: new vscode.TabInputChat() });
+const chatTab = (label = 'Another chat'): { input: unknown; label: string } => ({ input: new vscode.TabInputChat(), label });
 
 function tool(): Tool {
   const created = COPILOT_FACTORY.create({
@@ -81,6 +82,24 @@ describe('opening a Chat view session of Copilot', () => {
     };
     await tool().open(record);
     expect(mock.closedTabs).toEqual([opened]);
+  });
+
+  it('only brings the Chat view forward for a session waiting for an answer', async () => {
+    await tool().open({ ...record, state: 'waitingForYou' });
+    expect(commands()).toEqual([CHAT_VIEW_FOCUS_COMMAND]);
+    expect(CHAT_VIEW_FOCUS_COMMAND).toBe('workbench.panel.chat.view.copilot.focus');
+  });
+
+  it('brings back the tab of a running session that has one', async () => {
+    mock.tabs = [chatTab(record.title)];
+    await tool().open({ ...record, state: 'working' });
+    expect(commands()).toEqual(['vscode.open']);
+  });
+
+  it('names the Chat view on the action when that is all a click will show', () => {
+    const strings = getStrings('en');
+    expect(tool().checkCanOpen({ ...record, state: 'working' }, strings)).toEqual({ canOpen: true, label: 'Open GitHub Copilot' });
+    expect(tool().checkCanOpen(record, strings)).toEqual({ canOpen: true });
   });
 
   it('takes a tab of another kind in front for no chat tab', async () => {
