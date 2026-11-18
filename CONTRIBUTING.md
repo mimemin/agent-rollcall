@@ -23,7 +23,7 @@ npm run build
 | `npm run lint` | ESLint. |
 | `npm run typecheck` | TypeScript, no output. |
 | `npm test` | The Vitest suite. |
-| `npm run package` | Builds `agent-rollcall-<version>.vsix` with `vsce`. |
+| `npm run package` | Bundles again and builds `agent-rollcall-<version>.vsix` with `vsce`. |
 | `npm run check:formats` | Reads every Claude Code, Codex and GitHub Copilot file on this machine and reports the shapes this build does not know (see below). |
 
 CI runs `lint`, `typecheck`, `test`, `build` and `package` on Windows and Ubuntu for every push and pull request.

@@ -10,6 +10,14 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-11-18
+
+Not published.
+
+### Fixed
+
+- The 0.5.0 package held the 0.4.0 bundle, so it showed no GitHub Copilot card. `npm run package` now bundles first.
+
 ## [0.5.0] - 2026-11-18
 
 Not published.
@@ -156,6 +164,7 @@ Not published. The first build.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.5.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#051---2026-11-18
 [0.5.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#050---2026-11-18
 [0.4.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#040---2026-11-18
 [0.3.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#031---2026-11-18

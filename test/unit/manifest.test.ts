@@ -20,6 +20,9 @@ describe('extension manifest', () => {
     expect(pkg.activationEvents).toEqual(['onStartupFinished']);
     expect((pkg as { dependencies?: object }).dependencies ?? {}).toEqual({});
   });
+  it('rebuilds the bundle whenever a package is made, so a package never holds an older build', () => {
+    expect((pkg.scripts as Record<string, string>)['vscode:prepublish']).toBe('npm run build');
+  });
   it('lets only the user, never a workspace, point the panel at a Claude home', () => {
     const properties = pkg.contributes.configuration.properties as Record<string, { scope?: string }>;
 
