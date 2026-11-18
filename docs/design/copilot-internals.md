@@ -1,11 +1,11 @@
 # GitHub Copilot internals — spike notes (draft)
 
-**Draft, not yet live-verified.** Everything below was read on 2026-11-18 from the
-files two finished Copilot sessions left on a Windows 11 machine, and from the
-built-in Copilot extension's code; no session was watched while it ran. The
-next step of the spike (a real Copilot CLI session under a file watcher) is
-listed at the end. As with the other tools: undocumented internals, parse
-defensively, an unreadable field is "unknown".
+**Draft.** The file layout and field lists below were first read on 2026-11-18
+from two finished Copilot sessions on a Windows 11 machine and from the built-in
+Copilot extension's code. The same day, one session in VS Code's Chat view and
+one in a terminal were watched live on macOS; what that showed is under
+*Live observation*. As with the other tools:
+undocumented internals, parse defensively, an unreadable field is "unknown".
 
 All examples use the invented project `webshop`. No value here was copied from
 a real session.
@@ -16,7 +16,10 @@ a real session.
 | --- | --- | --- |
 | VS Code with Copilot built in | 1.146.0; `resources/app/extensions/copilot` is GitHub Copilot Chat 0.74.0, which bundles `node_modules/@github/copilot` (the agent SDK, with a native module per platform) | read `package.json`, grepped the bundles and the native module for strings |
 | The agent that wrote the sessions | `copilotVersion` `1.0.108-0`, `producer` `copilot-agent`, `client_name` `vscode-agent-host` | read keys, types and enum-like values of two sessions written by VS Code's Chat view on 2026-11-12 |
-| Copilot CLI as a separate install | not installed (`copilot` on PATH is VS Code's shim, which says so) | — |
+| Copilot CLI as a separate install (Windows) | not installed (`copilot` on PATH is VS Code's shim, which says so) | — |
+| Live, VS Code Chat view (macOS) | VS Code 1.146.0, Copilot Chat 0.74.0, session `copilotVersion` `1.0.108-0` | watched under a read-only file watcher |
+| Live, terminal (macOS) | Copilot CLI 1.0.114 | watched under the same watcher |
+| Old CLI (macOS, 2025) | 0.0.362 left a flat `session-state/<sessionId>.jsonl` | seen by name and size only; a shape to ignore |
 
 ## Home folder: `~/.copilot`
 
@@ -86,9 +89,9 @@ What the states would rest on (`data` fields):
   (`fullCommandText`, `workingDirectory`, …), `permissionMode`, `agentMode`,
   `ownerSessionId`, `assistedApprovalAssessment` (`status` `not-run`);
   **`permission.completed`**: `requestId`, `toolCallId`, `result.kind`
-  (`approved` seen; other words expected), `decisionSource`. **This is on
-  disk**: unlike Codex, *Waiting for you* looks possible without a hook, if a
-  live session writes the request before the answer (to verify).
+  (`approved`, `denied-interactively-by-user`, `cancelled` seen),
+  `decisionSource` (`human_response`; absent on `cancelled`). The request is
+  written before the answer, so unlike Codex, *Waiting for you* needs no hook.
 - **`session.task_complete`**: `success`, `summary`.
 - **`session.shutdown`**: `shutdownType` (`routine`), an accounting snapshot
   (tokens per model, files modified).
@@ -100,14 +103,63 @@ What the states would rest on (`data` fields):
   `durationMs`, `totalTokens`, `totalToolCalls`. A subagent's own lines carry
   `agentId` and `parentToolCallId`; there is no separate file.
 
-## Live signal (to verify)
+## Live observation (macOS, 2026-11-18)
+
+One Chat-view session and one terminal session, each with shell commands
+approved and refused and a question put to the user. One run each: treat
+timings as indicative. A file watcher polled every 100 ms and recorded names,
+sizes, event types, times and enum-like fields only.
+
+**Writing.** `events.jsonl` is appended as things happen, in small groups: lines
+reached the disk about 10–300 ms after their own `timestamp`. A short command's
+`tool.execution_start` and `tool.execution_complete` can land in one append.
+The file does not exist until the first message. In the terminal the session
+folder appeared about 9 minutes before it, and `session.start` was then written
+with its old timestamp, so a line's age says nothing about the file's.
+
+**Waiting on a permission.** `permission.requested` was on disk 54–87 s before
+the answer in all four cases, with `permissionMode` `manual`. `ls` ran with no
+request at all; `touch` and `rm` asked. A refusal differs by client:
+
+| Client | Lines after the refusal |
+| --- | --- |
+| Chat view | `permission.completed` `denied-interactively-by-user`, then `tool.execution_complete` with `success: false`; the agent goes on |
+| Terminal | `permission.completed` `cancelled`, `assistant.turn_end`, `abort`; the tool **never gets** a `tool.execution_complete` |
+
+**Waiting on a question.** In the Chat view the agent called the tool `ask_user`:
+`tool.execution_start` stayed open for 2 min 20 s with no permission lines, until
+the answer. An `ask_user` just before it had failed at once. In the
+terminal the agent asked in plain text: an `assistant.message` with no tool
+requests, then `assistant.turn_end`.
+
+**End of a turn.** `assistant.turn_end` also falls between the agent's own steps,
+followed at once by `assistant.turn_start`. It means the user's turn only when
+the last `assistant.message` had no `toolRequests` and no `turn_start` follows.
+`session.task_complete` did not appear in either session.
+
+**`turnId` is not unique.** It counts from `0` again after every `user.message`,
+so it cannot pair lines across a session. `toolCallId` and `requestId` can.
+
+## Live signal
 
 The SDK registers an **in-use lock** when a session starts or resumes
 (`registerSessionLock` → native `inUseLocksRegister(dir, pid)`,
 `inUseLocksRelease`, `inUseLocksSweep`; `session.start.alreadyInUse` is its
-result) and releases it at shutdown. The file name was not seen; the native
-module holds the string `inuse.`, so a name such as `inuse.<pid>.lock` in the
-session's folder is the guess. A `sweep` removes locks of dead pids.
+result). In the session's folder: `inuse.<pid>.lock`, whose content is the pid,
+and an empty `inuse.<pid>.hold`. A `sweep` removes locks of dead pids (not seen).
+
+- **Terminal:** the pid is the CLI's. `session.shutdown` (`routine`) is written
+  and both files go at the same moment.
+- **Chat view:** the pid is a long-lived `copilot-runtime` shared by the
+  window's sessions. After the session was closed in the UI there was no
+  `session.shutdown`, and the lock and the process were still there. **A lock
+  here does not mean the session is open.**
+- **Empty sessions:** the Chat view also made folders holding a lock and no
+  `events.jsonl`. One was deleted about 5 minutes later, another stayed. A
+  session without `events.jsonl` is not a session to show.
+
+`session-state/.session-operation-locks/<sessionId>.lock` is created per session
+and was not removed when the session ended: still **not** a live signal.
 
 `~/.copilot/ide/<id>.lock` is one JSON file per running VS Code window:
 `{ socketPath, scheme, headers, pid, ideName, timestamp, workspaceFolders,
@@ -128,19 +180,13 @@ a runtime check.
 
 ## Next step of the spike
 
-One real Copilot CLI session in VS Code's Chat view (type "Copilot CLI"; the
-setting `github.copilot.chat.backgroundAgent.enabled` gates it), under a
-read-only watcher that records file names, sizes, event types and times only:
+Still open:
 
-1. the in-use lock's name, when it appears and when it goes;
-2. whether `events.jsonl` is written line by line as things happen, or flushed;
-3. whether `permission.requested` is written before the user answers, and what
-   `permission.completed.result.kind` reads on a refusal;
-4. the gap between `assistant.turn_end` and the next `user.message`
-   (*Your turn* / *Idle*), and what a question at the end of a message looks
-   like;
-5. the same for a session started from a terminal with `copilot`, once the
-   CLI is installed.
+1. what ends a Chat-view session on disk, if anything (window closed, VS Code
+   quit, runtime restarted), since closing it in the UI wrote nothing;
+2. whether `ask_user` also appears in the terminal, and what a long-running
+   command looks like between its start and its completion;
+3. how the same session behaves on Windows, where the first notes came from.
 
 Then the design (owner approval), the fixtures (invented values only, no
 copy of a real line) and the reader. The reader joins the format notes
