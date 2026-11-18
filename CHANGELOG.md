@@ -10,6 +10,10 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-18
+
+Not published.
+
 ### Added
 
 - GitHub Copilot sessions appear as cards: `copilot` in a terminal and "Copilot CLI" sessions in VS Code's Chat view,
@@ -152,6 +156,7 @@ Not published. The first build.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.5.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#050---2026-11-18
 [0.4.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#040---2026-11-18
 [0.3.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#031---2026-11-18
 [0.3.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#030---2026-11-17
