@@ -150,6 +150,18 @@ function shownJobs(jobs: BackgroundJob[] | undefined, entry: Entry): BackgroundJ
 }
 
 /**
+ * The subagents the session's own transcript says are at work. As with commands, one known from
+ * before the session's process started belongs to an earlier process: nothing will report its end.
+ */
+function agentsAtWork(summary: TranscriptSummary | undefined, entry: Entry): string[] {
+  if (summary?.agentsAtWork === undefined || entry.closed === true) return [];
+  const processStart = entry.startedAt;
+  return summary.agentsAtWork
+    .filter(({ since }) => processStart === undefined || since === undefined || since >= processStart)
+    .map(({ id }) => id);
+}
+
+/**
  * The record for one session. Without a transcript summary it holds only what the registry
  * (and the subagent scan) says: the record of a session still loading, of one without a
  * transcript, and of one whose files could not be read.
@@ -158,10 +170,13 @@ function assemble(
   entry: Entry, summary?: TranscriptSummary, subagents?: SubagentInfo,
   marks: { seenAt?: number; dismissedAt?: number } = {}, loading = false,
 ): SessionRecord {
-  const activeBackground = subagents?.activeBackground ?? 0;
+  // A subagent can be known both ways: its file says it runs and the transcript says it is at work.
+  const atWork = agentsAtWork(summary, entry);
+  const activeBackground = new Set([...(subagents?.activeBackgroundIds ?? []), ...atWork]).size;
+  const activeAll = new Set([...(subagents?.activeIds ?? []), ...atWork]).size;
   const closed = entry.closed === true;
   // The number on the card is the count behind the state shown: background only while not busy, none when closed.
-  const activeSubagents = closed ? 0 : isNotBusyBranch(entry.status) ? activeBackground : subagents?.active ?? 0;
+  const activeSubagents = closed ? 0 : isNotBusyBranch(entry.status) ? activeBackground : activeAll;
   const pendingTool = summary?.pendingTool;
   const jobs = shownJobs(summary?.jobs, entry);
   const asksUser = endsWithQuestion(summary?.lastText);
@@ -169,7 +184,7 @@ function assemble(
     closed,
     registryStatus: entry.status,
     turnEnded: summary?.turnEnded ?? false,
-    activeSubagents: subagents?.active ?? 0,
+    activeSubagents: activeAll,
     activeBackground,
     // A foreground subagent blocks only while the main session waits on the call that started it.
     subagentsBlocking: (subagents?.blocking ?? false) && pendingTool !== undefined && AGENT_TOOLS.has(pendingTool.name),

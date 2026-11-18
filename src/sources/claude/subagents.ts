@@ -20,11 +20,12 @@ export const SUBAGENT_RECOUNT_MS = 10_000;
 
 /**
  * `active` counts every unfinished, recently written subagent; `activeBackground` only those whose meta
- * says `requestShape: "background"`. `tokens` is defined only when every subagent transcript of the
- * session has been counted.
+ * says `requestShape: "background"`; `activeIds` and `activeBackgroundIds` name them. `tokens` is defined
+ * only when every subagent transcript of the session has been counted.
  */
 export interface SubagentInfo {
   active: number; activeBackground: number; total: number; blocking: boolean; tokens?: TokenTotals; newestWriteAt?: number;
+  activeIds: string[]; activeBackgroundIds: string[];
 }
 
 /** One transcript to count. `tokens`, when set, is a count already made of exactly this size and mtime. */
@@ -120,10 +121,10 @@ export class SubagentTracker {
   info(): SubagentInfo | undefined {
     const now = this.scannedAt;
     if (now === undefined) return undefined;
-    const info: SubagentInfo = { active: 0, activeBackground: 0, total: 0, blocking: false };
+    const info: SubagentInfo = { active: 0, activeBackground: 0, total: 0, blocking: false, activeIds: [], activeBackgroundIds: [] };
     const tokens = zeroTokens();
     let allCounted = true;
-    for (const k of this.known.values()) {
+    for (const [name, k] of this.known) {
       info.total++;
       if (k.unstated) {
         allCounted = false;
@@ -131,9 +132,13 @@ export class SubagentTracker {
       }
       if (info.newestWriteAt === undefined || k.mtimeMs > info.newestWriteAt) info.newestWriteAt = k.mtimeMs;
       if (!k.finished && now - k.mtimeMs <= SUBAGENT_STALE_MS) {
+        const id = TRANSCRIPT.exec(name)?.[1] ?? name;
         info.active++;
-        if (k.background) info.activeBackground++;
-        else info.blocking = true;
+        info.activeIds.push(id);
+        if (k.background) {
+          info.activeBackground++;
+          info.activeBackgroundIds.push(id);
+        } else info.blocking = true;
       }
       if (k.count === undefined) allCounted = false;
       else addTokens(tokens, k.count.tokens);

@@ -98,11 +98,24 @@ describe('SubagentTracker', () => {
     expect(info.newestWriteAt).toBeCloseTo(now - SUBAGENT_STALE_MS + 1000, -1);
   });
 
+  it('names the subagents it counts as active', async () => {
+    const dir = await subagentsDir([
+      { id: 'a1', finished: false, background: true, entries: [] },
+      { id: 'a2', finished: false, background: false, entries: [] },
+      { id: 'a3', finished: true, background: true, entries: [] },
+    ]);
+
+    const info = await new SubagentTracker(dir).refresh(Date.now());
+
+    expect([...info.activeIds].sort()).toEqual(['a1', 'a2']);
+    expect(info.activeBackgroundIds).toEqual(['a1']);
+  });
+
   it('tolerates a missing folder', async () => {
     const dir = await subagentsDir([{ id: 'a1', finished: true, background: false, entries: [] }]);
     const missing = new SubagentTracker(join(dir, '..', 'no-such-folder'));
 
-    expect(await missing.refresh(Date.now())).toEqual({ active: 0, activeBackground: 0, total: 0, blocking: false, tokens: zeroTokens() });
+    expect(await missing.refresh(Date.now())).toEqual({ active: 0, activeBackground: 0, total: 0, blocking: false, tokens: zeroTokens(), activeIds: [], activeBackgroundIds: [] });
   });
 
   it('reports tokens only when every subagent has been counted', async () => {
@@ -328,6 +341,6 @@ describe('SubagentTracker', () => {
 
     const info = await new SubagentTracker(dir).refresh(Date.now());
 
-    expect(info).toEqual({ active: 0, activeBackground: 0, total: 0, blocking: false, tokens: zeroTokens() });
+    expect(info).toEqual({ active: 0, activeBackground: 0, total: 0, blocking: false, tokens: zeroTokens(), activeIds: [], activeBackgroundIds: [] });
   });
 });

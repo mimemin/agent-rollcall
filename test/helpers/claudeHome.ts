@@ -163,6 +163,41 @@ export function taskNotification(toolUseId: string, status: string | undefined, 
   ].join('\n');
 }
 
+/** The note of a subagent that stopped while work it started runs on (2.1.325). */
+export const AGENT_STILL_WORKING_NOTE = 'This agent stopped with background work of its own still running. It may resume on '
+  + 'its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.';
+/** The note of a subagent that stopped with nothing of its own left (2.1.325). */
+export const AGENT_DONE_NOTE = 'A task-notification fires each time this agent stops with no live background children of its '
+  + 'own. The user can send it another message and resume it, so the same task-id may notify more than once.';
+
+/** The text queued when a subagent stops (2.1.325): ids, status and summary, then the note, then its free-text report. */
+export function agentNotification(agentId: string, note: string, report = 'The cart is reviewed.', summary = 'Agent "Review the cart" completed'): string {
+  return [
+    '<task-notification>',
+    `<task-id>${agentId}</task-id>`,
+    `<output-file>/tmp/webshop/tasks/${agentId}.output</output-file>`,
+    '<status>completed</status>',
+    `<summary>${summary}</summary>`,
+    `<note>${note}</note>`,
+    `<result>${report}</result>`,
+    '<usage><total_tokens>10</total_tokens></usage>',
+    '</task-notification>',
+  ].join('\n');
+}
+
+/** The `queue-operation` entry written when a subagent stops. */
+export function agentStopped(sessionId: string, agentId: string, note: string, at: number, report?: string, summary?: string): object {
+  return { type: 'queue-operation', operation: 'enqueue', timestamp: iso(at), sessionId, content: agentNotification(agentId, note, report, summary) };
+}
+
+/** The answer to a `SendMessage` call that woke the subagent `agentId` (2.1.325). */
+export function agentResumed(toolUseId: string, agentId: string, at: number): object {
+  return {
+    ...(toolResult(toolUseId, at) as Record<string, unknown>),
+    toolUseResult: { success: true, message: 'Agent resumed', resumedAgentId: agentId, revivedAgentId: agentId },
+  };
+}
+
 /** The answer to a command that went to the background: the call returns at once and the command runs on. */
 export function backgroundStarted(toolUseId: string, at: number, taskId = 'b1'): object {
   return {

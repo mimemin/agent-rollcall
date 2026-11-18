@@ -6,6 +6,7 @@ import type { SessionRecord } from '../../src/model/sessionRecord';
 import { ClaudeCodeSource, type ClaudeSourceOptions } from '../../src/sources/claude/claudeSource';
 import { TranscriptReader, type TranscriptSummary } from '../../src/sources/claude/transcript';
 import {
+  AGENT_DONE_NOTE, AGENT_STILL_WORKING_NOTE, agentResumed, agentStopped,
   aiTitle, assistantText, assistantToolUse, backgroundEnded, backgroundStarted, makeClaudeHome, toolResult, userPrompt, worktreeState,
   type FakeSession,
 } from '../helpers/claudeHome';
@@ -165,6 +166,54 @@ describe('ClaudeCodeSource', () => {
     await s.refresh();
 
     expect(s.getRecords()[0]?.state).toBe(expected);
+  });
+
+  describe('a subagent that has stopped but is not done', () => {
+    const stoppedAgent = { ...subagent(true), finished: true };
+    const running = { ...subagent(true), finished: false };
+    const recordOf = async (fake: FakeSession): Promise<SessionRecord | undefined> => {
+      const s = source(await home([fake]), { seenAt: () => at(900) });
+      await s.refresh();
+      return s.getRecords()[0];
+    };
+
+    it('keeps an idle session waiting while work the subagent started runs on', async () => {
+      const record = await recordOf(session(1, { status: 'idle', startedAt: at(0), subagents: [stoppedAgent] },
+        [endTurn(500), agentStopped(id(1), 'a1', AGENT_STILL_WORKING_NOTE, at(501))]));
+      expect(record).toMatchObject({ state: 'waitingOnSubagents', activeSubagents: 1 });
+    });
+
+    it('keeps an idle session waiting while a subagent it sent a message works', async () => {
+      const record = await recordOf(session(1, { status: 'idle', startedAt: at(0), subagents: [stoppedAgent] }, [
+        assistantToolUse('m0', 's1', 'SendMessage', { to: 'a1', message: 'Go on.' }, at(490)), agentResumed('s1', 'a1', at(491)), endTurn(500),
+      ]));
+      expect(record).toMatchObject({ state: 'waitingOnSubagents', activeSubagents: 1 });
+    });
+
+    it('lets the session go idle once the subagent has nothing left', async () => {
+      const record = await recordOf(session(1, { status: 'idle', startedAt: at(0), subagents: [stoppedAgent] }, [
+        endTurn(500), agentStopped(id(1), 'a1', AGENT_STILL_WORKING_NOTE, at(501)), agentStopped(id(1), 'a1', AGENT_DONE_NOTE, at(600)),
+      ]));
+      expect(record).toMatchObject({ state: 'idle', activeSubagents: 0 });
+    });
+
+    it('counts a subagent once when its file also says it runs', async () => {
+      const record = await recordOf(session(1, { status: 'idle', startedAt: at(0), subagents: [running] },
+        [endTurn(500), agentStopped(id(1), 'a1', AGENT_STILL_WORKING_NOTE, at(501))]));
+      expect(record?.activeSubagents).toBe(1);
+    });
+
+    it('counts it while the session is busy with an ended turn too', async () => {
+      const record = await recordOf(session(1, { status: 'busy', startedAt: at(0), subagents: [stoppedAgent] },
+        [endTurn(500), agentStopped(id(1), 'a1', AGENT_STILL_WORKING_NOTE, at(501))]));
+      expect(record).toMatchObject({ state: 'waitingOnSubagents', activeSubagents: 1 });
+    });
+
+    it('drops one from before the session process started: nothing will report its end', async () => {
+      const record = await recordOf(session(1, { status: 'idle', startedAt: at(550), subagents: [stoppedAgent] },
+        [endTurn(500), agentStopped(id(1), 'a1', AGENT_STILL_WORKING_NOTE, at(501))]));
+      expect(record).toMatchObject({ state: 'idle', activeSubagents: 0 });
+    });
   });
 
   it('does not let an unfinished foreground subagent of an idle session hide its turn', async () => {

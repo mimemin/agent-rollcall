@@ -208,6 +208,31 @@ key at all**, not `finished: false`. A missing key therefore means "not
 finished". The test helper (`test/helpers/claudeHome.ts`) writes running
 subagents the same way.
 
+**`finished` is not the end of the work** (observed on 2026-11-18 in 2.1.325, over
+about 1,130 subagent notifications and 211 `SendMessage` answers). A subagent
+that ends its turn gets `finished: true`, also when a background command it
+started runs on; that command wakes it again later. The parent's transcript
+says which case it is. Each stop queues a `<task-notification>` whose `task-id`
+is the subagent id, with the fields in this order: `task-id`, `tool-use-id`
+(not always), `output-file`, `status`, `summary`, `note`, `result`, `usage`.
+The `note` is a fixed sentence:
+
+- *"This agent stopped with background work of its own still running. It may
+  resume on its own when that work completes or reports, and the same task-id
+  notifies again if it does; the result below may be interim."*
+- *"A task-notification fires each time this agent stops with no live background
+  children of its own. …"*
+
+A `SendMessage` that wakes a subagent is answered with `toolUseResult:
+{ success, message, resumedAgentId, revivedAgentId, … }`, and the woken subagent
+notifies again when it stops. So Agent Rollcall holds a subagent as at work from
+the first note or that answer until a queued notification without the first
+note, or a `TaskStop` naming it. It reads the `queue-operation` copy only: the
+delivered `user` copy can come after a newer notification was queued. If the
+sentence changes, the session falls back to what the meta files say. A
+subagent's own transcript has no `toolUseResult`, and the end of its commands is
+not reliably in that file, which is why its commands are not read from there.
+
 A foreground subagent runs inside its parent's turn, so it cannot be running
 while the parent's registry status is not `busy`: one whose meta still lacks
 `finished` then was interrupted. Agent Rollcall therefore counts only

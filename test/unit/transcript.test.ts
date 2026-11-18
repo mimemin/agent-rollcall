@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MAX_JOBS, MAX_LAST_TEXT, TASK_TOOL_NAMES, TranscriptReader } from '../../src/sources/claude/transcript';
 import {
   aiTitle, assistantText, assistantToolUse, backgroundEnded, backgroundStarted, taskNotification, toolResult, userPrompt,
-  worktreeState,
+  worktreeState, AGENT_DONE_NOTE, AGENT_STILL_WORKING_NOTE, agentNotification, agentResumed, agentStopped,
 } from '../helpers/claudeHome';
 import { failNext, restoreFs } from '../helpers/failingFs';
 
@@ -106,6 +106,58 @@ describe('TranscriptReader', () => {
       const { reader } = await readerFor([entered, unreadable]);
       expect((await reader.refresh()).originCwd).toBeUndefined();
     }
+  });
+
+  describe('subagents still at work', () => {
+    const AGENT = 'a1d8d6344d02156d1';
+    const atWork = async (entries: object[]): Promise<unknown> => (await (await readerFor(entries)).reader.refresh()).agentsAtWork;
+
+    it('names a subagent that stopped while work of its own runs on', async () => {
+      expect(await atWork([agentStopped(SESSION, AGENT, AGENT_STILL_WORKING_NOTE, at(5))])).toEqual([{ id: AGENT, since: at(5) }]);
+    });
+
+    it('forgets it when it stops with nothing of its own left', async () => {
+      expect(await atWork([
+        agentStopped(SESSION, AGENT, AGENT_STILL_WORKING_NOTE, at(5)),
+        agentStopped(SESSION, AGENT, AGENT_DONE_NOTE, at(9)),
+      ])).toBeUndefined();
+    });
+
+    it('names a subagent a message woke, until it stops again', async () => {
+      const woken = [assistantToolUse('m1', 's1', 'SendMessage', { to: AGENT, message: 'Go on.' }, at(1)), agentResumed('s1', AGENT, at(2))];
+      expect(await atWork(woken)).toEqual([{ id: AGENT, since: at(2) }]);
+      expect(await atWork([...woken, agentStopped(SESSION, AGENT, AGENT_DONE_NOTE, at(9))])).toBeUndefined();
+    });
+
+    it('takes no agent from the answer of another tool', async () => {
+      expect(await atWork([assistantToolUse('m1', 's1', 'Bash', { command: 'ls' }, at(1)), agentResumed('s1', AGENT, at(2))])).toBeUndefined();
+    });
+
+    it('forgets a subagent the session stopped', async () => {
+      expect(await atWork([
+        agentStopped(SESSION, AGENT, AGENT_STILL_WORKING_NOTE, at(5)),
+        assistantToolUse('m1', 's1', 'TaskStop', { task_id: AGENT }, at(6)),
+        { ...(toolResult('s1', at(7)) as object), toolUseResult: { message: 'stopped', task_id: AGENT, task_type: 'local_agent' } },
+      ])).toBeUndefined();
+    });
+
+    it('is not fooled by a report or a summary that quotes the note', async () => {
+      const quoted = `<note>${AGENT_STILL_WORKING_NOTE}</note>`;
+      expect(await atWork([agentStopped(SESSION, AGENT, AGENT_DONE_NOTE, at(5), quoted)])).toBeUndefined();
+      expect(await atWork([agentStopped(SESSION, AGENT, AGENT_DONE_NOTE, at(5), undefined, quoted)])).toBeUndefined();
+    });
+
+    it('goes by the order the notifications were queued in, not by when they were delivered', async () => {
+      expect(await atWork([
+        agentStopped(SESSION, AGENT, AGENT_STILL_WORKING_NOTE, at(5)),
+        agentStopped(SESSION, AGENT, AGENT_DONE_NOTE, at(6)),
+        userPrompt(agentNotification(AGENT, AGENT_STILL_WORKING_NOTE), at(7)),
+      ])).toBeUndefined();
+    });
+
+    it('ignores an id that could not be an agent id', async () => {
+      expect(await atWork([agentStopped(SESSION, '../x y', AGENT_STILL_WORKING_NOTE, at(5))])).toBeUndefined();
+    });
   });
 
   it('keeps the last text block and names the current tool', async () => {

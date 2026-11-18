@@ -138,6 +138,10 @@ The reference size is about 820 × 480 px.
 
 Details:
 
+- A subagent that stopped with a background command of its own still running, or
+  that the session woke with a message, still counts as delegated work, although
+  its meta file may say finished. (Owner finding, 2026-11-18: such a session fell
+  to *Idle* while its message said it was waiting on the agent's work.)
 - *Waiting on subagents* covers both shapes of delegation: the main turn ended
   and background subagents are still running, and the main turn is blocked
   inside a subagent call. In the owner's words: "it gave the work to a subagent

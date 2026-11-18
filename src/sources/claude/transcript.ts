@@ -24,8 +24,15 @@ const ENDED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'stop_seque
 export const MAX_JOBS = 30;
 /** The tool a session stops its background work with; its answer names the task in `toolUseResult.task_id`. */
 const STOP_TOOL = 'TaskStop';
+/** The tool that sends a subagent a message; its answer names a subagent it woke in `toolUseResult.resumedAgentId`. */
+const MESSAGE_TOOL = 'SendMessage';
+/** What the note of a stopped subagent says when work it started runs on (see the internals note). */
+const STILL_WORKING_NOTE = 'background work of its own still running';
+/** A subagent id as its file name carries it. */
+const AGENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** How the text that reports the end of background work begins (see the internals note). */
 const NOTIFICATION_OPEN = '<task-notification>';
+const SUMMARY_CLOSE = '</summary>';
 /** The status words that end a background command. Any other word ends it as stopped. */
 const ENDED_STATUS: ReadonlyMap<string, JobStatus> = new Map([
   ['completed', 'done'], ['failed', 'failed'], ['stopped', 'stopped'], ['killed', 'stopped'],
@@ -59,6 +66,11 @@ export interface TranscriptSummary {
    * prompt. Left out when there are none.
    */
   jobs?: BackgroundJob[];
+  /**
+   * Subagents the session will hear from again though their own files may say finished: one that stopped
+   * while work it started runs on, and one a message woke. `since` is when that became known. Left out when none.
+   */
+  agentsAtWork?: { id: string; since?: number }[];
 }
 
 type Json = Record<string, unknown>;
@@ -156,6 +168,8 @@ export class TranscriptAccumulator {
   private readonly descriptions = new Map<string, string>();
   /** Background commands by the `tool_use` id that started them, in start order; `taskId` is Claude Code's own id for the command. */
   private readonly jobs = new Map<string, { taskId: string; job: BackgroundJob }>();
+  /** Subagents at work (`TranscriptSummary.agentsAtWork`) by id, oldest first, with when that became known. */
+  private readonly agentsAtWork = new Map<string, number | undefined>();
 
   /** Takes one parsed line. Anything that is not a known, well-formed entry is ignored. */
   add(entry: unknown): void {
@@ -178,6 +192,8 @@ export class TranscriptAccumulator {
         // Written when background work ends; the same text is delivered to the session later.
         if (entry.operation === 'enqueue' && typeof entry.content === 'string' && isNotification(entry.content)) {
           this.endJobs(entry.content, at);
+          // Only here: the delivered copy can arrive after a newer notification was queued.
+          this.readAgentNotes(entry.content, at);
         }
         return;
       case 'worktree-state': {
@@ -287,6 +303,7 @@ export class TranscriptAccumulator {
         const tool = this.unanswered.get(id)?.name;
         this.startJob(id, tool, this.descriptions.get(id), entry.toolUseResult, at);
         if (tool === STOP_TOOL) this.stopJob(entry.toolUseResult, at);
+        if (tool === MESSAGE_TOOL) this.agentWoken(entry.toolUseResult, at);
       }
       this.descriptions.delete(id);
       this.unanswered.delete(id);
@@ -338,10 +355,45 @@ export class TranscriptAccumulator {
     }
   }
 
+  private setAgentAtWork(id: string, at: number | undefined): void {
+    if (!AGENT_ID.test(id)) return;
+    this.agentsAtWork.delete(id);
+    this.agentsAtWork.set(id, at);
+    for (const oldest of this.agentsAtWork.keys()) {
+      if (this.agentsAtWork.size <= MAX_JOBS) break;
+      this.agentsAtWork.delete(oldest);
+    }
+  }
+
+  /**
+   * A stopped subagent's notification says whether work of its own runs on. The fields come in a fixed order:
+   * ids and status, the summary, the note, then the report. Summary and report are free text and may quote
+   * anything, so the note counts only right after the summary's end.
+   */
+  private readAgentNotes(text: string, at: number | undefined): void {
+    for (const part of text.split(NOTIFICATION_OPEN).slice(1)) {
+      const head = part.split('<summary>')[0] ?? '';
+      const id = tagText(head, 'task-id');
+      if (id === undefined || !tagText(head, 'status')) continue;
+      const close = part.indexOf(SUMMARY_CLOSE);
+      const rest = close === -1 ? '' : part.slice(close + SUMMARY_CLOSE.length).trimStart();
+      const note = rest.startsWith('<note>') ? tagText(rest, 'note') : undefined;
+      if (note?.includes(STILL_WORKING_NOTE) === true) this.setAgentAtWork(id, at);
+      else this.agentsAtWork.delete(id);
+    }
+  }
+
+  /** A subagent woken by a message works until its next notification, whatever its meta file said last. */
+  private agentWoken(result: unknown, at: number | undefined): void {
+    const id = isObject(result) ? result.resumedAgentId : undefined;
+    if (typeof id === 'string') this.setAgentAtWork(id, at);
+  }
+
   /** A command the session stops itself sends no notification (seen in 2.1.322): the answer to the stop call ends it. */
   private stopJob(result: unknown, at: number | undefined): void {
     const taskId = isObject(result) ? result.task_id : undefined;
     if (typeof taskId !== 'string') return;
+    this.agentsAtWork.delete(taskId);
     for (const held of this.jobs.values()) {
       if (held.taskId !== taskId || held.job.status !== 'running') continue;
       held.job.status = 'stopped';
@@ -370,6 +422,8 @@ export class TranscriptAccumulator {
       // Copies: a call's result is filled in later and must not change a summary already handed out.
       taskCalls: this.taskCalls.map((call) => ({ ...call })),
       jobs: this.jobs.size === 0 ? undefined : [...this.jobs.values()].map((held) => ({ ...held.job })),
+      agentsAtWork: this.agentsAtWork.size === 0 ? undefined
+        : [...this.agentsAtWork].map(([id, since]) => (since === undefined ? { id } : { id, since })),
     };
     for (const key of Object.keys(summary) as (keyof TranscriptSummary)[]) {
       if (summary[key] === undefined) delete summary[key];

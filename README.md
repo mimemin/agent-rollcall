@@ -17,7 +17,7 @@ reorders them.
 from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
 will replace it.*
 
-> **Status: pre-release.** No version has been published yet. The current build is 0.3.0
+> **Status: pre-release.** No version has been published yet. The current build is 0.3.1
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
 > VS Code on Windows. Codex support was built and tried on macOS; nobody else has tried it, and it has not run on
 > Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic or

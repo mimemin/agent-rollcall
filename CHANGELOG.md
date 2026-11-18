@@ -10,6 +10,16 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-18
+
+Not published.
+
+### Fixed
+
+- A Claude Code session could read *Idle* while a subagent it started was not done: the subagent had stopped with a
+  background command of its own still running, or the session had woken it with a message. Such a session now reads
+  *Waiting on subagents* until the subagent reports that it has nothing left.
+
 ## [0.3.0] - 2026-11-17
 
 Not published.
@@ -114,6 +124,7 @@ Not published. The first build.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.3.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#031---2026-11-18
 [0.3.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#030---2026-11-17
 [0.2.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#021---2026-11-17
 [0.2.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#020---2026-11-17
