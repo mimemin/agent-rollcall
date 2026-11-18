@@ -1,7 +1,7 @@
 {
   "name": "agent-rollcall",
   "displayName": "Agent Rollcall",
-  "description": "Shows every live Claude Code and Codex session as a card in the bottom panel: what each one is doing, and which ones are waiting for you.",
+  "description": "Shows every live Claude Code, Codex and GitHub Copilot session as a card in the bottom panel: what each one is doing, and which ones are waiting for you.",
   "icon": "media/icon.png",
   "galleryBanner": {
     "color": "#1e2a3a",
@@ -29,6 +29,7 @@
     "claude",
     "claude code",
     "codex",
+    "copilot",
     "openai",
     "agents",
     "sessions",
@@ -172,6 +173,17 @@
           "type": "boolean",
           "default": true,
           "description": "%config.codex.enabled.description%"
+        },
+        "agentRollcall.copilotHome": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "%config.copilotHome.description%"
+        },
+        "agentRollcall.copilot.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.copilot.enabled.description%"
         },
         "agentRollcall.previewDelayMs": {
           "type": "number",

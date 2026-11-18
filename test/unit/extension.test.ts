@@ -51,8 +51,9 @@ async function activated(
     await writeFile(join(storage, 'state.json'), JSON.stringify({ version: 1, baselineAt: at(0), seen: {}, order: options.order }), 'utf8');
   }
   resetMock({
-    // These tests are about one tool: Codex is off unless a test turns it on.
+    // These tests are about one tool: the others are off unless a test turns them on.
     'agentRollcall.claudeHome': made.home, 'agentRollcall.codexHome': join(made.home, 'no-codex-here'), 'agentRollcall.codex.enabled': false,
+    'agentRollcall.copilotHome': join(made.home, 'no-copilot-here'), 'agentRollcall.copilot.enabled': false,
     'agentRollcall.previewDelayMs': 350, ...options.settings,
   });
 

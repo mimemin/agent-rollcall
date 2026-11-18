@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Checks the Claude Code and Codex files on this machine against the shapes this build reads. Run it
+// Checks the Claude Code, Codex and GitHub Copilot files on this machine against the shapes this build reads. Run it
 // after one of those tools has been updated: the files are undocumented and move under updates, and
 // the panel reports only what its live sessions show. This reads every file.
 //
-//   node scripts/check-formats.mjs                        ~/.claude ($CLAUDE_CONFIG_DIR) and ~/.codex ($CODEX_HOME)
-//   node scripts/check-formats.mjs --claude <dir> --codex <dir>
+//   node scripts/check-formats.mjs                        ~/.claude ($CLAUDE_CONFIG_DIR), ~/.codex ($CODEX_HOME), ~/.copilot ($COPILOT_HOME)
+//   node scripts/check-formats.mjs --claude <dir> --codex <dir> --copilot <dir>
 //
 // Read-only. It prints counts, versions, type names and the kinds of shape the readers did not know;
 // never a message, a title, a command, a session id or a path below the home folder.
@@ -40,6 +40,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--claude' && argv[i + 1] !== undefined) out.claude = resolve(argv[++i]);
     else if (argv[i] === '--codex' && argv[i + 1] !== undefined) out.codex = resolve(argv[++i]);
+    else if (argv[i] === '--copilot' && argv[i + 1] !== undefined) out.copilot = resolve(argv[++i]);
     else {
       console.error(`Unknown argument: ${argv[i]}`);
       process.exit(2);
@@ -203,6 +204,47 @@ async function checkCodex(home) {
   return report;
 }
 
+async function checkCopilot(home) {
+  const { CopilotAccumulator, KNOWN_EVENT_TYPES } = await load('src/sources/copilot/events.ts');
+  const { parseWorkspace, CHAT_CLIENT, TERMINAL_CLIENT } = await load('src/sources/copilot/paths.ts');
+  const report = { tool: 'GitHub Copilot', home, unknown: new Map(), versions: new Set(), lines: [] };
+  if (!existsSync(home)) {
+    report.lines.push('folder not found');
+    return report;
+  }
+  const files = filesUnder(join(home, 'session-state'), (name) => name === 'events.jsonl');
+  const types = new Map();
+  const clients = new Map();
+  let read = 0;
+  let skipped = 0;
+  for (const file of files) {
+    if (statSync(file).size > MAX_FILE_BYTES) {
+      skipped++;
+      continue;
+    }
+    const acc = new CopilotAccumulator();
+    for await (const entry of jsonLines(file)) {
+      if (typeof entry !== 'object' || entry === null) continue;
+      if (typeof entry.type === 'string') count(types, entry.type);
+      acc.add(entry);
+    }
+    read++;
+    const summary = acc.summary();
+    if (summary.version !== undefined) report.versions.add(summary.version);
+    for (const kind of summary.formatNotes ?? []) count(report.unknown, kind);
+    const workspace = join(dirname(file), 'workspace.yaml');
+    const client = existsSync(workspace) ? parseWorkspace(readFileSync(workspace, 'utf8')).client : undefined;
+    if (client !== undefined) {
+      count(clients, client);
+      if (client !== CHAT_CLIENT && client !== TERMINAL_CLIENT) count(report.unknown, 'client-name');
+    }
+  }
+  report.lines.push(`session files: ${read} read, ${skipped} skipped as larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`);
+  report.lines.push(`event types not read: ${only(types, KNOWN_EVENT_TYPES).join(', ') || 'none'}`);
+  report.lines.push(`client values: ${listed(clients)}`);
+  return report;
+}
+
 function print(report) {
   console.log(`${report.tool} (${report.home})`);
   for (const line of report.lines) console.log(`  ${line}`);
@@ -215,7 +257,8 @@ const options = parseArgs(process.argv.slice(2));
 const env = process.env;
 const claudeHome = options.claude ?? (env.CLAUDE_CONFIG_DIR?.trim() || join(homedir(), '.claude'));
 const codexHome = options.codex ?? (env.CODEX_HOME?.trim() || join(homedir(), '.codex'));
-const reports = [await checkClaude(claudeHome), await checkCodex(codexHome)];
+const copilotHome = options.copilot ?? (env.COPILOT_HOME?.trim() || join(homedir(), '.copilot'));
+const reports = [await checkClaude(claudeHome), await checkCodex(codexHome), await checkCopilot(copilotHome)];
 for (const report of reports) print(report);
 const failed = reports.filter((report) => report.unknown.size > 0);
 if (failed.length === 0) {

@@ -1,10 +1,11 @@
 // The tools the extension knows, looked up by the `source` of a record. Pure; no VS Code API.
 import { CLAUDE_INFO } from './claude/info';
 import { CODEX_INFO } from './codex/info';
+import { COPILOT_INFO } from './copilot/info';
 import type { ToolInfo } from './toolInfo';
 
 /** Every known tool, in the order they are listed. */
-export const TOOLS: readonly ToolInfo[] = [CLAUDE_INFO, CODEX_INFO];
+export const TOOLS: readonly ToolInfo[] = [CLAUDE_INFO, CODEX_INFO, COPILOT_INFO];
 
 /** The tool whose id is `source`; undefined for a source no tool claims. */
 export function toolInfo(source: string): ToolInfo | undefined {

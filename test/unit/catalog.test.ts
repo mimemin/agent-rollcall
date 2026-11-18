@@ -5,14 +5,16 @@ import { describe, expect, it } from 'vitest';
 import { cardModel, toolInfo, TOOLS } from '../../src/tools/catalog';
 import { CLAUDE_INFO } from '../../src/tools/claude/info';
 import { CODEX_INFO } from '../../src/tools/codex/info';
+import { COPILOT_INFO } from '../../src/tools/copilot/info';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 describe('the tool catalog', () => {
-  it('lists Claude Code and Codex with the colours of the accepted mockup', () => {
+  it('lists every tool with its colour', () => {
     expect(TOOLS.map((t) => [t.id, t.name, t.logo.colour])).toEqual([
       ['claude-code', 'Claude Code', '#D97757'],
       ['codex', 'Codex', '#19C39C'],
+      ['copilot', 'GitHub Copilot', '#A371F7'],
     ]);
   });
 
@@ -20,11 +22,13 @@ describe('the tool catalog', () => {
     const d = (file: string) => /<path d="([^"]+)"/.exec(readFileSync(join(ROOT, 'docs/design/logos', file), 'utf8'))?.[1];
     expect(CLAUDE_INFO.logo.path).toBe(d('claude.svg'));
     expect(CODEX_INFO.logo.path).toBe(d('openai.svg'));
+    expect(COPILOT_INFO.logo.path).toBe(d('githubcopilot.svg'));
   });
 
   it('says what each tool\'s sessions have', () => {
     expect([CLAUDE_INFO.peerNames, CLAUDE_INFO.subagents]).toEqual([true, true]);
     expect([CODEX_INFO.peerNames, CODEX_INFO.subagents]).toEqual([false, false]);
+    expect([COPILOT_INFO.peerNames, COPILOT_INFO.subagents]).toEqual([false, false]);
   });
 
   it('finds a tool by its record source, and nothing for an unknown one', () => {

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it, onTestFinished } from 'vitest';
+import { permissionDone, sessionStart, toJsonl, userMessage } from '../helpers/copilotLines';
 import { AGENT_STILL_WORKING_NOTE, agentStopped, assistantText, makeClaudeHome, userPrompt } from '../helpers/claudeHome';
 
 const SCRIPT = join(__dirname, '..', '..', 'scripts', 'check-formats.mjs');
@@ -25,9 +26,10 @@ async function claudeHome(transcript: object[]): Promise<string> {
 }
 
 /** Runs the script; the exit code is 0 unless it set another. */
-async function check(claude: string, codex: string): Promise<{ code: number; out: string }> {
+async function check(claude: string, codex: string, copilot?: string): Promise<{ code: number; out: string }> {
+  const copilotHome = copilot ?? await tempDir();
   try {
-    const { stdout } = await run(process.execPath, [SCRIPT, '--claude', claude, '--codex', codex], { timeout: 60_000 });
+    const { stdout } = await run(process.execPath, [SCRIPT, '--claude', claude, '--codex', codex, '--copilot', copilotHome], { timeout: 60_000 });
     return { code: 0, out: stdout };
   } catch (error) {
     const failed = error as { code?: number; stdout?: string };
@@ -80,4 +82,24 @@ describe('scripts/check-formats.mjs', () => {
     expect(code).toBe(0);
     expect(out).toContain('folder not found');
   }, 60_000);
+
+  it('reports a Copilot shape the states rest on, and no message or path', async () => {
+    const claude = await claudeHome([userPrompt('Review it.', at(1)), assistantText('m1', 'Reviewed.', at(3))]);
+    const codex = await tempDir();
+    const copilot = await tempDir();
+    const folder = join(copilot, 'session-state', SESSION);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, 'workspace.yaml'), 'client_name: some-other-client\nname: Secret title\n');
+    await writeFile(join(folder, 'events.jsonl'), toJsonl([sessionStart(), userMessage(1, 'Secret message'), permissionDone(2, 'r1', 'new-kind'), { type: 'brand.new', data: {} }]));
+
+    const { code, out } = await check(claude, codex, copilot);
+
+    expect(code).toBe(1);
+    expect(out).toContain('permission-result 1');
+    expect(out).toContain('client-name 1');
+    expect(out).toContain('event types not read: brand.new');
+    expect(out).toContain('versions seen: 1.0.114');
+    expect(out).not.toContain('Secret');
+    expect(out).not.toContain(SESSION);
+  });
 });

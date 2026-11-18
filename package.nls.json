@@ -12,5 +12,7 @@
   "config.claudeCode.enabled.description": "Show Claude Code sessions.",
   "config.codexHome.description": "Folder that holds Codex's data. Leave empty to use CODEX_HOME, or .codex in your home folder.",
   "config.codex.enabled.description": "Show Codex sessions.",
+  "config.copilotHome.description": "Folder that holds GitHub Copilot's data. Leave empty to use COPILOT_HOME, or .copilot in your home folder.",
+  "config.copilot.enabled.description": "Show GitHub Copilot sessions.",
   "config.previewDelayMs.description": "Milliseconds a pointer rests on a card's message before the preview opens."
 }

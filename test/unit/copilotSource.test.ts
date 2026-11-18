@@ -1,0 +1,152 @@
+import { appendFile, mkdir, mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { CopilotSource, QUIET_MS, STALE_MS } from '../../src/sources/copilot/copilotSource';
+import { CHAT_CLIENT, TERMINAL_CLIENT } from '../../src/sources/copilot/paths';
+import {
+  CWD, finishedTurn, message, ms, permissionAsked, permissionDone, SESSION, sessionStart, shutdown, toJsonl, toolStart, turnStart, userMessage,
+} from '../helpers/copilotLines';
+
+const PID = 4242;
+const RECORD_ID = `copilot:${SESSION}`;
+let home: string | undefined;
+afterEach(async () => {
+  if (home !== undefined) await rm(home, { recursive: true, force: true });
+  home = undefined;
+});
+
+interface Options { id?: string; client?: string | null; pid?: number | null; name?: string }
+
+async function session(lines: object[] | null, { id = SESSION, client = TERMINAL_CLIENT, pid = PID, name = 'Fix the cart' }: Options = {}): Promise<string> {
+  home ??= await mkdtemp(join(tmpdir(), 'copilot-home-'));
+  const folder = join(home, 'session-state', id);
+  await mkdir(folder, { recursive: true });
+  if (lines !== null) await writeFile(join(folder, 'events.jsonl'), toJsonl(lines), 'utf8');
+  if (client !== null) await writeFile(join(folder, 'workspace.yaml'), `id: ${id}\ncwd: ${CWD}\nclient_name: ${client}\nname: ${name}\n`, 'utf8');
+  if (pid !== null) await writeFile(join(folder, `inuse.${pid}.lock`), String(pid));
+  return folder;
+}
+
+function source(now = ms(60), { alive = [PID], seen = {} as Record<string, number> } = {}): CopilotSource {
+  if (home === undefined) throw new Error('no home');
+  return new CopilotSource({ home, seenAt: (id) => seen[id], now: () => now, isAlive: (pid) => alive.includes(pid), pollMs: 0 });
+}
+
+async function read(src: CopilotSource) {
+  await src.refresh();
+  return src.getRecords();
+}
+
+const open = (): object[] => [sessionStart(), userMessage(1, 'Fix it'), turnStart(1)];
+
+describe('CopilotSource', () => {
+  it('lists a live terminal session whose turn ended as your turn', async () => {
+    await session(finishedTurn());
+    expect(await read(source())).toEqual([{
+      id: RECORD_ID, source: 'copilot', sessionId: SESSION, state: 'yourTurn', endsWithQuestion: true, stateSince: ms(5), startedAt: ms(0),
+      title: 'Fix the cart', cwd: CWD, branch: 'cart-fix', model: 'gpt-6-luna', effort: 'medium',
+      tokens: { main: { input: 100, cacheRead: 800, cacheWrite: 100, output: 50 } },
+      lastOutput: 'The total now includes tax. Shall I add a test?', lastOutputAt: ms(5), activeSubagents: 0, entrypoint: TERMINAL_CLIENT,
+    }]);
+  });
+
+  it('reads the states of a session', async () => {
+    await session([...open(), toolStart(2, 'c1')]);
+    expect((await read(source()))[0]).toMatchObject({ state: 'working', activity: 'bash: Run the tests' });
+    await session([...open(), permissionAsked(2, 'r1')]);
+    expect((await read(source()))[0]).toMatchObject({ state: 'waitingForYou', stateDetail: 'shell: rm cart.tmp' });
+    await session([...open(), toolStart(2, 'q1', 'ask_user', { message: 'Which cart?' })]);
+    expect((await read(source()))[0]).toMatchObject({ state: 'waitingForYou', stateDetail: 'Which cart?' });
+  });
+
+  it('follows the seen mark', async () => {
+    await session(finishedTurn());
+    expect((await read(source(ms(60), { seen: { [RECORD_ID]: ms(6) } })))[0]?.state).toBe('unanswered');
+    await session([...finishedTurn().slice(0, -2), message(5, 'Done.'), ...finishedTurn().slice(-1)]);
+    expect((await read(source(ms(60), { seen: { [RECORD_ID]: ms(6) } })))[0]?.state).toBe('idle');
+  });
+
+  it('picks up what is appended', async () => {
+    const folder = await session([...open(), permissionAsked(2, 'r1')]);
+    const src = source();
+    expect((await read(src))[0]?.state).toBe('waitingForYou');
+    await appendFile(join(folder, 'events.jsonl'), toJsonl([permissionDone(3, 'r1')]));
+    expect((await read(src))[0]?.state).toBe('working');
+  });
+
+  it.each([
+    ['no lock', { pid: null }],
+    ['no workspace file yet', { client: null }],
+    ['another client', { client: 'some-other-client' }],
+  ])('hides a session with %s', async (_name, options) => {
+    await session(finishedTurn(), options);
+    expect(await read(source())).toEqual([]);
+  });
+
+  it('hides a folder with a lock and no events, and shows it once it has them', async () => {
+    await session(null);
+    const src = source();
+    expect(await read(src)).toEqual([]);
+    await session(finishedTurn());
+    expect(await read(src)).toHaveLength(1);
+  });
+
+  it('drops a terminal card with its lock, its process, or its shutdown', async () => {
+    const folder = await session(finishedTurn());
+    const src = source();
+    expect(await read(src)).toHaveLength(1);
+    await unlink(join(folder, `inuse.${PID}.lock`));
+    expect(await read(src)).toEqual([]);
+    await session(finishedTurn());
+    expect(await read(source(ms(60), { alive: [] }))).toEqual([]);
+    await session([...finishedTurn(), shutdown(6)]);
+    expect(await read(source())).toEqual([]);
+  });
+
+  it('keeps a quiet terminal session: its process says it is alive', async () => {
+    await session(open());
+    expect((await read(source(ms(1) + STALE_MS * 2)))[0]?.state).toBe('working');
+  });
+
+  it('settles a quiet Chat view session to idle, and then drops it', async () => {
+    await session(open(), { client: CHAT_CLIENT });
+    expect((await read(source(ms(1) + QUIET_MS - 1)))[0]?.state).toBe('working');
+    expect((await read(source(ms(1) + QUIET_MS)))[0]?.state).toBe('idle');
+    expect(await read(source(ms(1) + STALE_MS))).toHaveLength(1);
+    expect(await read(source(ms(1) + STALE_MS + 1))).toEqual([]);
+  });
+
+  it('keeps a quiet Chat view session that runs a tool or waits', async () => {
+    await session([...open(), toolStart(2, 'c1')], { client: CHAT_CLIENT });
+    expect((await read(source(ms(2) + QUIET_MS)))[0]?.state).toBe('working');
+    await session([...open(), permissionAsked(2, 'r1')], { client: CHAT_CLIENT });
+    expect((await read(source(ms(2) + QUIET_MS)))[0]?.state).toBe('waitingForYou');
+  });
+
+  it('notes what it does not know, and the version', async () => {
+    await session([sessionStart(), permissionDone(1, 'r1', 'new-kind')], { client: 'some-other-client' });
+    const src = source();
+    await src.refresh();
+    expect(src.formatNotes()).toEqual({ version: '1.0.114', unknown: ['permission-result', 'client-name'] });
+  });
+
+  it('tells listeners of a change only', async () => {
+    await session(finishedTurn());
+    const src = source();
+    let calls = 0;
+    src.onDidChange(() => calls++);
+    await src.refresh();
+    await src.refresh();
+    expect(calls).toBe(1);
+  });
+
+  it('has nothing to say about a missing folder, and does nothing once disposed', async () => {
+    home = await mkdtemp(join(tmpdir(), 'copilot-home-'));
+    const src = source();
+    expect(await read(src)).toEqual([]);
+    src.dispose();
+    await session(finishedTurn());
+    expect(await read(src)).toEqual([]);
+  });
+});
