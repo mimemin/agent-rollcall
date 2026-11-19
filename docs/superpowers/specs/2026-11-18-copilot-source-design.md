@@ -1,7 +1,7 @@
 # GitHub Copilot as a third source — design
 
 Date: 2026-11-18
-Status: built on macOS (2026-11-18); waiting for the owner's acceptance
+Status: built on macOS (2026-11-18); Chat view sessions accepted by the owner on Windows (2026-11-19, build 0.5.7; reviewed and hardened as 0.5.8); terminal sessions not yet seen on Windows
 Builds on: `2026-11-11-agent-rollcall-design.md` and `2026-11-12-codex-source-design.md`
 Facts from: `docs/design/copilot-internals.md`
 
@@ -207,6 +207,15 @@ Acceptance in the owner's window:
 
 Windows is checked as well, since the first notes came from there and the live
 observation from macOS.
+
+**Result on Windows (2026-11-19, VS Code 1.147.0, build 0.5.7).** The owner walked
+points 1 to 3 and 5 to 7 with Chat view sessions and found them as stated; point 5
+only after builds 0.5.6 and 0.5.7 (§4 and §7). For point 6 the model and the effort
+matched VS Code's own record, and the token total matched Copilot's accounting in
+`session.shutdown` on four sessions. Point 8 holds by the code: the only files
+written are the extension's own state and token cache in its storage folder. No
+`copilot` ran in a terminal on that machine, so the terminal half of point 1 and
+point 4 rest on the macOS observation.
 
 ## 12. Open questions
 

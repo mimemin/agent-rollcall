@@ -19,15 +19,17 @@ const flag = (on: boolean | undefined): number => (on === true ? 1 : 0);
 
 /**
  * A fresh folder laid out like VS Code's user data, with the database beside the extension's storage folder.
- * Returns that storage folder and the database's path; the folder goes when the test ends.
+ * Returns that storage folder and the database's path; the folder goes when the test ends. `wal`: in write-ahead
+ * mode, as VS Code keeps it; closing the last connection leaves the database file alone.
  */
-export function makeAgentHostDb(rows: readonly ChatRow[]): { storage: string; database: string } {
+export function makeAgentHostDb(rows: readonly ChatRow[], { wal = false } = {}): { storage: string; database: string } {
   const root = mkdtempSync(join(tmpdir(), 'rollcall-host-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const database = join(root, 'agent-host.db');
   const sqlite = process.getBuiltinModule('node:sqlite');
   const db = new sqlite.DatabaseSync(database);
   try {
+    if (wal) db.exec('PRAGMA journal_mode=WAL');
     db.exec('CREATE TABLE chats_v2 (chat_uri TEXT PRIMARY KEY, owner_session_uri TEXT, provider_data TEXT, is_read INTEGER, archived INTEGER, tombstoned INTEGER)');
     const insert = db.prepare('INSERT INTO chats_v2 VALUES (?, ?, ?, ?, ?, ?)');
     rows.forEach((row, index) => insert.run(`chat-${index}`, row.owner, row.providerData, flag(row.unread !== true), flag(row.archived), flag(row.tombstoned)));

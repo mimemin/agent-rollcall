@@ -229,8 +229,8 @@ async function hostRecordLine(report, sessions, database) {
     return `${label}: not checked (this Node has no SQLite)`;
   }
   try {
-    db.rows(CHATS_OF_SESSION, '%');
-    db.rows(UNREAD_CHATS);
+    db.rows(`${CHATS_OF_SESSION} LIMIT 0`, '%');
+    db.rows(`${UNREAD_CHATS} LIMIT 0`);
   } catch {
     count(report.unknown, 'agent-host-record');
     return `${label}: not in the shape this build reads`;

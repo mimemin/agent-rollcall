@@ -1,4 +1,4 @@
-import { appendFile, mkdir, mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rm, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -155,6 +155,28 @@ describe('CopilotSource', () => {
     expect(await read(source(ms(60), unreadIt))).toEqual([]);
     await session(ended(), { client: TERMINAL_CLIENT, pid: null });
     expect(await read(source(ms(60), unreadIt))).toEqual([]);
+  });
+
+  it('does not go on reading an unread session whose file has not changed for twelve hours', async () => {
+    const folder = await session(ended(), { client: CHAT_CLIENT, pid: null });
+    const now = ms(60);
+    // The lines say a minute ago; the file says it was last written before the limit, and the file is what is asked first.
+    const old = new Date(now - STALE_MS - 1000);
+    await utimes(join(folder, 'events.jsonl'), old, old);
+    expect(await read(source(now, unreadIt))).toEqual([]);
+  });
+
+  it('drops a Chat view session that is held but shut down, unless VS Code shows it as unread', async () => {
+    await session(ended(), { client: CHAT_CLIENT });
+    expect(await read(source())).toEqual([]);
+    expect(await read(source(ms(60), { unread: () => ['another-session-1'] }))).toEqual([]);
+  });
+
+  it('says nothing about the client of a session that was shut down', async () => {
+    await session(ended(), { client: 'some-other-client' });
+    const src = source();
+    expect(await read(src)).toEqual([]);
+    expect(src.formatNotes()).toBeUndefined();
   });
 
   it('asks VS Code afresh on the pass a live session ends, so its card does not blink', async () => {

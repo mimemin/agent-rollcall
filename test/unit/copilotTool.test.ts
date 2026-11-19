@@ -56,6 +56,8 @@ describe('opening a Chat view session of Copilot', () => {
     const args = mock.executed[0]?.args ?? [];
     expect(args).toHaveLength(1);
     expect((args[0] as { fsPath: string }).fsPath).toBe('agent-host-session://copilotcli/host-session-1');
+    // Never the session's id on disk: under that address VS Code starts a second copy of the session.
+    expect(JSON.stringify(mock.executed)).not.toContain(ON_DISK);
   });
 
   it('brings the Chat view and its session picker when VS Code has no record of the session', async () => {
@@ -64,12 +66,6 @@ describe('opening a Chat view session of Copilot', () => {
     expect(CHAT_VIEW_FOCUS_COMMAND).toBe('workbench.panel.chat.view.copilot.focus');
     // The picker in the Chat view's title: its pick opens the session the way the Chat view's own list does.
     expect(PICK_SESSION_COMMAND).toBe('workbench.action.chat.pickAgentSession');
-  });
-
-  it('never opens the session under its id on disk, which would start a second copy of it', async () => {
-    await tool().open({ ...record, state: 'yourTurn' });
-    expect(commands()).not.toContain('vscode.open');
-    expect(commands()).not.toContain('workbench.action.chat.openInSidebar');
   });
 
   it('can open a Chat view session of this window', () => {

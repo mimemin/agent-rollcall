@@ -207,9 +207,16 @@ would reach it too, but hands a link nothing took to the operating system. Read 
 1.147.0's workbench code; the lookup was run against the real database under VS
 Code's Node (24.22, `node:sqlite` built in).
 
+**Reading it without a trace.** A plain read-only open of a write-ahead database
+that no process holds creates its `-wal` and `-shm` files and leaves them (seen with
+`node:sqlite` on Node 22.23 and 24.22). So the database is opened as it is only
+while both files are there, which is while VS Code holds it and the newest rows sit
+in them. Otherwise it is opened as `immutable`, which takes no lock and creates
+nothing; the file alone is then the whole database.
+
 **So the card** reads the row at each click, read only, and opens the link. With no
-row (no database, another shape, a Node without SQLite, a session VS Code has
-deleted) it brings the Chat view forward (`workbench.panel.chat.view.copilot.focus`)
+row (no database, another shape, a Node without SQLite, a chat VS Code has deleted,
+`tombstoned = 1`) it brings the Chat view forward (`workbench.panel.chat.view.copilot.focus`)
 and opens the session picker of its title (`workbench.action.chat.pickAgentSession`),
 whose pick goes through the list's own path. It never opens `copilotcli:/<id>`.
 
@@ -232,7 +239,9 @@ The reader uses it for one thing: a Chat view session that has ended (shut down,
 or no running process holds its lock) stays listed while its chat is unread, not
 archived and not deleted, with its turn closed and an answer to read. It reads
 *Your turn* since that answer. When VS Code marks it read, or after the 12 hours,
-it goes. Without the record, an ended session is not listed, as before.
+it goes. Without the record, an ended session is not listed, as before. VS Code may
+show a chat of any age and folder as unread, so an ended session whose
+`events.jsonl` was last written more than 12 hours ago is not read at all.
 
 The database is asked again only when it or its `-wal` file changed size or time,
 on the pass where a held session was let go, and at least every 30 seconds.

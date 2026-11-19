@@ -1,6 +1,6 @@
 // VS Code's own record of a Chat view session: the link its opener takes, and the lookup in the agent host's database.
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   agentHostDbPaths, findHostSession, hostSessionLink, UNREAD_MAX_AGE_MS, UnreadRecord, unreadSessions, type HostDatabase,
@@ -31,6 +31,10 @@ describe('agentHostDbPaths', () => {
   it('looks beside the extension\'s storage folder', () => {
     expect(agentHostDbPaths(join('data', 'User', 'globalStorage', 'publisher.extension')))
       .toEqual([join('data', 'User', 'globalStorage', 'agent-host.db')]);
+  });
+
+  it('looks nowhere without a storage folder', () => {
+    expect(agentHostDbPaths('')).toEqual([]);
   });
 
   it('also looks in the default profile from a profile of its own', () => {
@@ -78,6 +82,32 @@ describe('findHostSession', () => {
     expect(findHostSession([path], 'disk-session-9')).toBeUndefined();
   });
 
+  it.skipIf(!hasSqlite)('does not name the session of a chat VS Code has deleted', () => {
+    const { database: path } = makeAgentHostDb([chatOf(ON_DISK, 'gone', { tombstoned: true })]);
+    expect(findHostSession([path], ON_DISK)).toBeUndefined();
+    const both = makeAgentHostDb([chatOf(ON_DISK, 'gone', { tombstoned: true }), chatOf(ON_DISK), chatOf(ON_DISK, 'archived', { archived: true })]);
+    expect(findHostSession([both.database], ON_DISK)).toBe(OWNER);
+  });
+
+  it.skipIf(!hasSqlite)('leaves no file beside a write-ahead database that nobody holds', () => {
+    const { database: path } = makeAgentHostDb([chatOf(ON_DISK, 'host-session-1', { unread: true })], { wal: true });
+    expect(findHostSession([path], ON_DISK)).toBe(OWNER);
+    expect(unreadSessions([path])).toEqual([ON_DISK]);
+    expect(readdirSync(dirname(path))).toEqual(['agent-host.db']);
+  });
+
+  it.skipIf(!hasSqlite)('sees what a writer that holds the database has not folded back into it yet', () => {
+    const { database: path } = makeAgentHostDb([], { wal: true });
+    const writer = new (process.getBuiltinModule('node:sqlite').DatabaseSync)(path);
+    try {
+      writer.prepare('INSERT INTO chats_v2 VALUES (?, ?, ?, 0, 0, 0)').run('late', OWNER, data(ON_DISK));
+      expect(readdirSync(dirname(path)).sort()).toEqual(['agent-host.db', 'agent-host.db-shm', 'agent-host.db-wal']);
+      expect(findHostSession([path], ON_DISK)).toBe(OWNER);
+    } finally {
+      writer.close();
+    }
+  });
+
   it.skipIf(!hasSqlite)('creates no database where there is none', () => {
     const { database: path } = makeAgentHostDb([]);
     const missing = join(path, '..', 'not-there.db');
@@ -90,6 +120,14 @@ describe('unreadSessions', () => {
   it('names the sessions on disk whose chat VS Code shows as unread', () => {
     const rows = [{ data: data(ON_DISK) }, { data: '{}' }, { data: 'not json' }, { data: data('x%') }, null, { data: data('disk-session-2') }];
     expect(unreadSessions(['a.db'], () => database(rows))).toEqual([ON_DISK, 'disk-session-2']);
+  });
+
+  it('puts together what every database it can read names', () => {
+    const open = (path: string) => {
+      if (path === 'missing.db') throw new Error('unable to open');
+      return database([{ data: data(path === 'profile.db' ? ON_DISK : 'disk-session-2') }, { data: data(ON_DISK) }]);
+    };
+    expect(unreadSessions(['missing.db', 'profile.db', 'default.db'], open)).toEqual([ON_DISK, 'disk-session-2']);
   });
 
   it('names none when the record cannot be read', () => {

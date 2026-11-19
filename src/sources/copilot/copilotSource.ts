@@ -203,7 +203,9 @@ export class CopilotSource implements SessionSource {
       const held = new Set(await this.liveSessions(now));
       if (this.disposed) return;
       const unread = this.unreadSessions(held);
-      const listed = [...new Set([...held, ...unread])].sort();
+      const ended = await this.recentlyWritten([...unread].filter((id) => !held.has(id)), now);
+      if (this.disposed) return;
+      const listed = [...held, ...ended].sort();
       const listedSet = new Set(listed);
       for (const id of [...this.sessions.keys()]) if (!listedSet.has(id)) this.sessions.delete(id);
       for (const id of listed) {
@@ -252,6 +254,22 @@ export class CopilotSource implements SessionSource {
     }
   }
 
+  /**
+   * Of sessions no process holds, those whose events were written within `STALE_MS`. VS Code may show a chat of any
+   * age and any folder as unread; an older one is never listed, so its events are not read for it either.
+   */
+  private async recentlyWritten(ids: string[], now: number): Promise<string[]> {
+    const recent: string[] = [];
+    for (const id of ids) {
+      try {
+        if (now - (await stat(join(this.root, id, 'events.jsonl'))).mtimeMs <= STALE_MS) recent.push(id);
+      } catch {
+        // No such session in this home.
+      }
+    }
+    return recent;
+  }
+
   /** `workspace.yaml` is rewritten in place: it is read again when its size or time changes. */
   private async readWorkspace(folder: string, session: Session): Promise<void> {
     const path = join(folder, 'workspace.yaml');
@@ -295,15 +313,15 @@ export class CopilotSource implements SessionSource {
    */
   private assemble(sessionId: string, s: CopilotSummary, w: WorkspaceInfo, now: number, held: boolean, unread: boolean): SessionRecord | undefined {
     if (!s.started || w.client === undefined) return undefined;
-    if (w.client !== CHAT_CLIENT && w.client !== TERMINAL_CLIENT) {
-      this.format.add('client-name');
-      return undefined;
-    }
-    const silentFor = now - (s.lastLineAt ?? s.startedAt ?? 0);
     const chat = w.client === CHAT_CLIENT;
     // An ended session is listed only for an answer of a Chat view session that VS Code still shows as unread.
     const ended = s.shutDown || !held;
     if (ended && !(chat && unread && !s.turnOpen && !s.waiting && s.lastTextAt !== undefined)) return undefined;
+    if (!chat && w.client !== TERMINAL_CLIENT) {
+      this.format.add('client-name');
+      return undefined;
+    }
+    const silentFor = now - (s.lastLineAt ?? s.startedAt ?? 0);
     if (chat && silentFor > STALE_MS) return undefined;
     const settled = chat && !s.waiting && !s.toolOpen && silentFor >= QUIET_MS;
     const running = s.turnOpen && !settled;
