@@ -22,6 +22,8 @@ export const mock = {
   officialInstalled: false,
   /** The active tab of the active editor group. */
   activeTab: undefined as unknown,
+  /** The terminal in front. */
+  activeTerminal: undefined as unknown,
   /** Listeners of the tab and tab-group events. */
   tabListeners: new Set<Listener>(),
   /** Listeners of `workspace.onDidChangeConfiguration`. */
@@ -43,6 +45,7 @@ export function resetMock(settings: Record<string, unknown> = {}): void {
   mock.folders = [];
   mock.officialInstalled = false;
   mock.activeTab = undefined;
+  mock.activeTerminal = undefined;
   mock.tabListeners.clear();
   mock.configListeners.clear();
   mock.statusItem = undefined;
@@ -151,8 +154,11 @@ export const vscode = {
     showInformationMessage: (message: string) => { mock.infos.push(message); return Promise.resolve(undefined); },
     showWarningMessage: (message: string) => { mock.warnings.push(message); return Promise.resolve(undefined); },
     showQuickPick: () => Promise.resolve(undefined),
+    get activeTerminal(): unknown { return mock.activeTerminal; },
     tabGroups: {
       get activeTabGroup(): { activeTab: unknown } { return { activeTab: mock.activeTab }; },
+      /** One editor group, with the active tab in front. */
+      get all(): { activeTab: unknown; tabs: unknown[] }[] { return [{ activeTab: mock.activeTab, tabs: mock.activeTab === undefined ? [] : [mock.activeTab] }]; },
       onDidChangeTabs: tabEvent,
       onDidChangeTabGroups: tabEvent,
     },

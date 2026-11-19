@@ -442,6 +442,20 @@ guard.
   points. *Inference:* the session title is the transcript's `aiTitle` or a
   name the user gave; the code that fills the session list was not traced.
 
+## The side panel's session
+
+Found on 2026-11-19 (official extension 2.1.3xx, VS Code 1.147.0, Windows). The
+extension keeps a session's process alive after the side panel has moved on to
+another one: one window had six sessions alive at once. So which session the panel
+shows cannot be told from the registry.
+
+The panel's webview keeps its own state with `setState`: a JSON text with
+`isFullEditor`, `sessionID` and `sessionUpdatedAt`. VS Code stores it in the
+window's `state.vscdb` under `memento/webviewView.claudeVSCodeSidebar` and
+`memento/webviewView.claudeVSCodeSidebarSecondary`, as `webviewState`, about once a
+minute. Agent Rollcall reads `sessionID` from there for its "Open here" mark
+(`docs/design/open-here.md`).
+
 ## Not verified
 
 - Whether `panel.reveal()` focuses the existing tab in every layout (split

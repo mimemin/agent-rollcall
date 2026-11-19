@@ -10,6 +10,17 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-19
+
+Not published.
+
+### Added
+
+- **Open here.** A card, an idle row and the folded idle line say which session this window has open: the editor
+  tab or the terminal in front, or the session a tool's side panel holds. A session opened from a card is marked at
+  once; after a switch inside Claude Code's or GitHub Copilot's own panel the mark can be up to a minute behind.
+  Nothing is marked where that cannot be known.
+
 ## [0.5.8] - 2026-11-19
 
 Not published.
@@ -238,6 +249,7 @@ Not published. The first build.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.6.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#060---2026-11-19
 [0.5.8]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#058---2026-11-19
 [0.5.7]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#057---2026-11-19
 [0.5.6]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#056---2026-11-19

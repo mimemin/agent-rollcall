@@ -246,6 +246,17 @@ show a chat of any age and folder as unread, so an ended session whose
 The database is asked again only when it or its `-wal` file changed size or time,
 on the pass where a held session was let go, and at least every 30 seconds.
 
+## The Chat view's session
+
+The Chat view saves its state in the window's `state.vscdb` under
+`memento/interactive-session-view-copilot`. Its `sessionResource` is the session
+the view shows: `agent-host-copilotcli:/<hostId>` for a Copilot session, and
+`agent-host-copilotcli:/untitled-<id>` for a new chat with nothing sent. The host id
+leads to the session on disk through `chats_v2` (`owner_session_uri` to
+`sdkSessionId`), the other way round from opening. VS Code writes the file about
+once a minute. Agent Rollcall reads `sessionResource` and nothing else of that
+value, which also holds the user's unsent text (`docs/design/open-here.md`).
+
 ## What the reader reports
 
 As shapes it does not know (`src/sources/formatNotes.ts`): a file with known lines

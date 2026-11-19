@@ -27,6 +27,7 @@ const inputs = (over: Partial<Parameters<typeof buildViewModel>[0]> = {}): Param
   loaded: true,
   formatIssues: [],
   check: () => ({ canOpen: true }),
+  here: () => false,
   ...over,
 });
 
@@ -162,5 +163,15 @@ describe('needsYouCount', () => {
     ];
 
     expect(needsYouCount(records)).toBe(2);
+  });
+
+  it('marks the records this window has open, whether it can open them by a click or not', () => {
+    const view = buildViewModel(inputs({
+      records: [record('a'), record('b'), record('c')],
+      here: (r) => r.sessionId !== 'b',
+      check: (r) => (r.sessionId === 'c' ? { canOpen: false, reason: 'no' } : { canOpen: true }),
+    }));
+    expect(view.records.map((r) => [r.sessionId, r.here])).toEqual([['a', true], ['b', undefined], ['c', true]]);
+    expect('here' in (view.records[1] ?? {})).toBe(false);
   });
 });

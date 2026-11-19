@@ -182,6 +182,27 @@ body {
   white-space: nowrap;
 }
 
+/*
+ * "Open here": this window has the session open. Words in the theme's badge colours, on a card, an idle row and
+ * the folded idle strip; never colour alone.
+ */
+.here {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: var(--meta-size);
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--vscode-badge-foreground);
+  background: var(--vscode-badge-background);
+}
+
+body.vscode-high-contrast .here,
+body.vscode-high-contrast-light .here {
+  border: 1px solid currentColor;
+}
+
 /* The top right corner: the age and, on a closed card or an unanswered question, the control that removes it or sets it aside. */
 .corner {
   grid-area: age;

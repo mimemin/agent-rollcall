@@ -11,6 +11,8 @@ export interface ViewRecord extends SessionRecord {
   cannotOpenReason?: string;
   /** What the open action says when it is not the usual "Go to session". */
   openLabel?: string;
+  /** This window has the session open now. Left out when it has not, and when that is not known. */
+  here?: true;
 }
 
 export interface ViewModel {

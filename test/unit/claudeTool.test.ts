@@ -9,6 +9,7 @@ import { CLAUDE_FACTORY } from '../../src/tools/claude/claudeTool';
 import type { Tool } from '../../src/tools/tool';
 import { getStrings } from '../../src/view/strings';
 import { assistantText, makeClaudeHome, userPrompt } from '../helpers/claudeHome';
+import { hasSqlite, makeWindowState } from '../helpers/agentHostDb';
 import { mock, resetMock, switchTab, vscode } from '../helpers/vscodeMock';
 
 vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode);
@@ -45,7 +46,7 @@ const record = (over: Partial<SessionRecord> = {}): SessionRecord => ({
  */
 async function created(
   name: string | null = 'webshop-01',
-  options: { pid?: number; remembered?: unknown; folders?: string[]; home?: string } = {},
+  options: { pid?: number; remembered?: unknown; folders?: string[]; home?: string; windowStorage?: string } = {},
 ): Promise<{ tool: Tool; workspace: Map<string, unknown>; marked: string[]; home: string }> {
   const made = await makeClaudeHome(name === null ? [] : [{
     pid: options.pid ?? process.pid, sessionId: SESSION, name, status: 'idle',
@@ -60,6 +61,7 @@ async function created(
 
   const workspace = new Map<string, unknown>(options.remembered === undefined ? [] : [['closedSessions', options.remembered]]);
   const context = {
+    ...(options.windowStorage === undefined ? {} : { storageUri: { fsPath: options.windowStorage } }),
     workspaceState: {
       get: (key: string): unknown => workspace.get(key),
       update: (key: string, value: unknown): Promise<void> => { workspace.set(key, value); return Promise.resolve(); },
@@ -201,5 +203,62 @@ describe('the Claude Code tool', () => {
     switchTab({ label: running?.title, input: new vscode.TabInputWebview('claudeVSCodePanel'), group: { viewColumn: 1 } });
 
     expect(marked).toEqual([`claude-code:${SESSION}`]);
+  });
+
+  it('knows the session whose tab is in front as the one this window has open', async () => {
+    const { tool } = await created('webshop-01', { folders: [WEBSHOP] });
+    tool.start();
+    await vi.waitFor(() => expect(tool.getRecords()).toHaveLength(1), WAIT);
+    const [running] = tool.getRecords();
+    if (running === undefined) throw new Error('no record');
+    let fired = 0;
+    tool.onDidChange(() => { fired++; });
+
+    expect(tool.isOpenHere(running)).toBe(false);
+    switchTab({ label: running.title, input: new vscode.TabInputWebview('claudeVSCodePanel'), group: { viewColumn: 1 } });
+    expect(tool.isOpenHere(running)).toBe(true);
+    expect(fired).toBeGreaterThan(0);
+    switchTab({ label: 'notes.md', input: {}, group: { viewColumn: 1 } });
+    expect(tool.isOpenHere(running)).toBe(false);
+  });
+
+  it('does not take a session of another window\'s folder for one open here', async () => {
+    const { tool } = await created('webshop-01', { folders: [join(WEBSHOP, 'elsewhere')] });
+    tool.start();
+    await vi.waitFor(() => expect(tool.getRecords()).toHaveLength(1), WAIT);
+    const [running] = tool.getRecords();
+    if (running === undefined) throw new Error('no record');
+    switchTab({ label: running.title, input: new vscode.TabInputWebview('claudeVSCodePanel'), group: { viewColumn: 1 } });
+    expect(tool.isOpenHere(running)).toBe(false);
+  });
+
+  const sidePanel = (sessionID: string): Record<string, string> => ({
+    'memento/webviewView.claudeVSCodeSidebarSecondary': JSON.stringify({ webviewState: JSON.stringify({ isFullEditor: false, sessionID }) }),
+  });
+
+  it.skipIf(!hasSqlite)('knows the session a side panel of the official extension holds as the one this window has open', async () => {
+    const { tool } = await created('webshop-01', { folders: [WEBSHOP], windowStorage: makeWindowState(sidePanel(SESSION)).workspaceStorage });
+    tool.start();
+    await vi.waitFor(() => expect(tool.getRecords()).toHaveLength(1), WAIT);
+    const [running] = tool.getRecords();
+    if (running === undefined) throw new Error('no record');
+
+    expect(tool.isOpenHere(running)).toBe(true);
+    expect(tool.isOpenHere({ ...running, id: `claude-code:${OTHER_SESSION}`, sessionId: OTHER_SESSION })).toBe(false);
+  });
+
+  it.skipIf(!hasSqlite)('takes the session opened from a card into the side panel for the open one until VS Code saves the panel again', async () => {
+    const state = makeWindowState(sidePanel(OTHER_SESSION), 30);
+    const { tool } = await created('webshop-01', { folders: [WEBSHOP], windowStorage: state.workspaceStorage });
+    mock.settings['claudeCode.preferredLocation'] = 'sidebar';
+    tool.start();
+    await vi.waitFor(() => expect(tool.getRecords()).toHaveLength(1), WAIT);
+    const [running] = tool.getRecords();
+    if (running === undefined) throw new Error('no record');
+    expect(tool.isOpenHere(running)).toBe(false);
+
+    await tool.open(running);
+
+    expect(tool.isOpenHere(running)).toBe(true);
   });
 });

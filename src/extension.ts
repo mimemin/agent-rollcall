@@ -140,6 +140,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         loaded: set.loaded(),
         formatIssues: set.formatIssues(),
         check: (record) => set.checkCanOpen(record, strings),
+        here: (record) => set.isOpenHere(record),
       });
     },
     onMessage: (message) => handleMessage(message),

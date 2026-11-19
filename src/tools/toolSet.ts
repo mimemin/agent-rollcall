@@ -43,6 +43,15 @@ export class ToolSet {
     }
   }
 
+  /** What the record's tool says; a record no tool owns, or whose tool cannot tell, is not known to be open here. */
+  isOpenHere(record: SessionRecord): boolean {
+    try {
+      return this.toolOf(record)?.isOpenHere(record) === true;
+    } catch {
+      return false;
+    }
+  }
+
   /** True with no tools, as soon as any tool has a record, or once every tool finished its first read. */
   loaded(): boolean {
     return this.tools.some((tool) => recordsOf(tool).length > 0) || this.tools.every((tool) => statusOf(tool).loaded);

@@ -26,6 +26,14 @@ export function matchTabToRecord(
   return matches.length === 1 ? matches[0]?.id : undefined;
 }
 
+/** The ids of the records whose session tab is among `tabs`: the tabs in front of the editor groups. */
+export function recordsInFront(
+  tabs: readonly { label: string; viewType?: string }[],
+  records: Pick<SessionRecord, 'id' | 'title'>[],
+): string[] {
+  return tabs.flatMap((tab) => matchTabToRecord(tab, records) ?? []);
+}
+
 /** What the watcher needs to know of a tab. `group` tells the same title in two editor groups apart. */
 export interface TabFacts { label: string; viewType?: string; group: number }
 

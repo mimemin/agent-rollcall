@@ -28,6 +28,7 @@ function fakeTool(id: string, records: SessionRecord[], status: ToolStatus = { h
     status: () => status,
     onDidChange: () => ({ dispose: () => undefined }),
     checkCanOpen: () => ({ canOpen: true }),
+    isOpenHere: (record) => record.sessionId === 'here',
     open: () => Promise.resolve(),
     dismiss: () => false,
     affectedBy: () => false,
@@ -40,7 +41,7 @@ function throwingTool(id: string): Tool {
   const broken = (): never => {
     throw new Error(`${id} cannot be read`);
   };
-  return { ...fakeTool(id, []), getRecords: broken, status: broken };
+  return { ...fakeTool(id, []), getRecords: broken, status: broken, isOpenHere: broken };
 }
 
 describe('the set of enabled tools', () => {
@@ -135,5 +136,13 @@ describe('the set of enabled tools', () => {
 
     expect(set.checkCanOpen(rec('a:1'), strings)).toEqual({ canOpen: false, reason: '' });
     expect(set.checkCanOpen(rec('b:1'), strings)).toEqual({ canOpen: true });
+  });
+
+  it('asks the record\'s tool whether this window has it open, and takes a tool that cannot tell for no', () => {
+    const set = new ToolSet([fakeTool('a', []), throwingTool('b')]);
+    expect(set.isOpenHere(rec('a:here'))).toBe(true);
+    expect(set.isOpenHere(rec('a:elsewhere'))).toBe(false);
+    expect(set.isOpenHere(rec('b:here'))).toBe(false);
+    expect(set.isOpenHere(rec('nobody:here'))).toBe(false);
   });
 });

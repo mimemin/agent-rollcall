@@ -9,7 +9,7 @@ import { COPILOT_FACTORY } from '../../src/tools/copilot/copilotTool';
 import { CHAT_VIEW_FOCUS_COMMAND, PICK_SESSION_COMMAND } from '../../src/tools/copilot/openSession';
 import type { Tool } from '../../src/tools/tool';
 import { getStrings } from '../../src/view/strings';
-import { chatOf, hasSqlite, makeAgentHostDb } from '../helpers/agentHostDb';
+import { chatOf, hasSqlite, makeAgentHostDb, makeWindowState } from '../helpers/agentHostDb';
 import { finishedTurn, shutdown, toJsonl } from '../helpers/copilotLines';
 import { mock, resetMock } from '../helpers/vscodeMock';
 
@@ -23,9 +23,9 @@ const record: SessionRecord = {
 };
 
 /** The tool, with the extension's storage folder at `storage`: VS Code's agent-host database is looked for beside it. */
-function tool(storage = '', settings: Record<string, unknown> = {}): Tool {
+function tool(storage = '', settings: Record<string, unknown> = {}, workspaceStorage?: string): Tool {
   const created = COPILOT_FACTORY.create({
-    context: {} as never,
+    context: (workspaceStorage === undefined ? {} : { storageUri: { fsPath: workspaceStorage } }) as never,
     storage,
     seenAt: () => undefined,
     dismissedAt: () => undefined,
@@ -93,5 +93,49 @@ describe('opening a Chat view session of Copilot', () => {
 
     expect(listing.getRecords().map((r) => r.sessionId)).toEqual([ON_DISK]);
     expect(silent.getRecords()).toEqual([]);
+  });
+
+  /** An empty Copilot home, so that starting the tool reads no real session. */
+  const emptyHome = (): { copilotHome: string } => {
+    const home = mkdtempSync(join(tmpdir(), 'rollcall-copilot-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    return { copilotHome: home };
+  };
+  const chatView = (hostId: string): Record<string, string> => ({
+    'memento/interactive-session-view-copilot': JSON.stringify({ sessionResource: { scheme: 'agent-host-copilotcli', path: `/${hostId}` }, inputText: 'unsent' }),
+  });
+  const other: SessionRecord = { ...record, id: 'copilot:disk-session-2', sessionId: 'disk-session-2' };
+
+  it.skipIf(!hasSqlite)('knows the session VS Code\'s Chat view shows as the one this window has open', () => {
+    const { storage } = makeAgentHostDb([chatOf(ON_DISK), chatOf('disk-session-2', 'host-session-2')]);
+    const copilot = tool(storage, emptyHome(), makeWindowState(chatView('host-session-1')).workspaceStorage);
+    expect(copilot.isOpenHere(record)).toBe(false);
+    copilot.start();
+
+    expect(copilot.isOpenHere(record)).toBe(true);
+    expect(copilot.isOpenHere(other)).toBe(false);
+    mock.folders = [['C:', 'work', 'elsewhere'].join(String.fromCharCode(92))];
+    expect(copilot.isOpenHere(record)).toBe(false);
+  });
+
+  it.skipIf(!hasSqlite)('takes the session opened from a card for the open one until VS Code saves the Chat view again', async () => {
+    const { storage } = makeAgentHostDb([chatOf(ON_DISK), chatOf('disk-session-2', 'host-session-2')]);
+    const copilot = tool(storage, emptyHome(), makeWindowState(chatView('host-session-2'), 30).workspaceStorage);
+    copilot.start();
+    expect(copilot.isOpenHere(other)).toBe(true);
+    let fired = 0;
+    copilot.onDidChange(() => { fired++; });
+
+    await copilot.open(record);
+
+    expect(copilot.isOpenHere(record)).toBe(true);
+    expect(copilot.isOpenHere(other)).toBe(false);
+    expect(fired).toBeGreaterThan(0);
+  });
+
+  it('knows of no open session without what VS Code saved of the window', () => {
+    const copilot = tool('', emptyHome());
+    copilot.start();
+    expect(copilot.isOpenHere(record)).toBe(false);
   });
 });

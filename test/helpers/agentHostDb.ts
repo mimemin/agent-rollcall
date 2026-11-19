@@ -1,5 +1,5 @@
 // A stand-in for VS Code's agent-host database: the one table the extension reads, with invented rows.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onTestFinished } from 'vitest';
@@ -37,4 +37,26 @@ export function makeAgentHostDb(rows: readonly ChatRow[], { wal = false } = {}):
     db.close();
   }
   return { storage: join(root, 'publisher.extension'), database };
+}
+
+/**
+ * A fresh folder laid out like a window's storage, with a `state.vscdb` holding `values`. Returns the folder an
+ * extension of that window gets as its own, and the file. `writtenSecondsAgo` sets the file's time back, as if VS
+ * Code had last saved the window that long ago.
+ */
+export function makeWindowState(values: Record<string, string>, writtenSecondsAgo = 0): { workspaceStorage: string; file: string } {
+  const root = mkdtempSync(join(tmpdir(), 'rollcall-window-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, 'state.vscdb');
+  const db = new (process.getBuiltinModule('node:sqlite').DatabaseSync)(file);
+  try {
+    db.exec('CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)');
+    const insert = db.prepare('INSERT INTO ItemTable VALUES (?, ?)');
+    for (const [key, value] of Object.entries(values)) insert.run(key, value);
+  } finally {
+    db.close();
+  }
+  const written = new Date(Date.now() - writtenSecondsAgo * 1000);
+  utimesSync(file, written, written);
+  return { workspaceStorage: join(root, 'publisher.extension'), file };
 }

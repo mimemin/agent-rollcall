@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { getStrings } from '../../src/view/strings';
-import { checkCanOpen, describeCheck, openRecord, OPEN_SIDEBAR_COMMAND } from '../../src/tools/codex/openSession';
+import { checkCanOpen, describeCheck, OPEN_SIDEBAR_COMMAND, openRecord, sidebarSession } from '../../src/tools/codex/openSession';
 import { isCodexCommand, TerminalMatcher } from '../../src/tools/codex/terminals';
 import type { SessionRecord } from '../../src/model/sessionRecord';
 
@@ -91,6 +91,17 @@ describe('Codex checkCanOpen', () => {
     expect(describeCheck({ canOpen: true }, getStrings('tr'), 'Codex', record('codex_vscode')))
       .toEqual({ canOpen: true, label: 'Codex yan panelini aç' });
     expect(describeCheck({ canOpen: true }, en, 'Codex', record('codex-tui'))).toEqual({ canOpen: true });
+  });
+
+  it('takes the one side panel session this window can open for the one the panel holds', () => {
+    const side = { id: 'codex:a', entrypoint: 'codex_vscode' };
+    const terminal = { id: 'codex:t', entrypoint: 'codex-tui' };
+    const other = { id: 'codex:b', entrypoint: 'codex_vscode' };
+    const here = (r: { id: string }): boolean => r.id !== 'codex:b';
+    expect(sidebarSession([terminal, side, other], here)).toBe('codex:a');
+    expect(sidebarSession([side, other], () => true)).toBeUndefined();
+    expect(sidebarSession([terminal], () => true)).toBeUndefined();
+    expect(sidebarSession([], () => true)).toBeUndefined();
   });
 
   it('names Codex in the missing-extension reason', () => {

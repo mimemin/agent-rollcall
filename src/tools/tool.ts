@@ -37,10 +37,15 @@ export interface Tool {
   getRecords(): SessionRecord[];
   /** Never throws. */
   status(): ToolStatus;
-  /** Fires when the records, the status, or what this window can open changed. */
+  /** Fires when the records, the status, what this window can open or what it has open changed. */
   onDidChange(listener: () => void): Disposable;
   /** Whether this window can open the record, and if not why, in `strings`. Never throws. */
   checkCanOpen(record: SessionRecord, strings: Strings): OpenCheck;
+  /**
+   * Whether this window has the session open now: in the tab or the terminal in front, or in a side panel. True
+   * only when that is known, since a wrong mark is worse than none. Never throws.
+   */
+  isOpenHere(record: SessionRecord): boolean;
   /** Marks the record seen, then opens it or tells the user why it cannot. Starts no process. Never rejects. */
   open(record: SessionRecord): Promise<void>;
   /** The × on a card. True when the tool handled it (a closed session it forgets). Never throws. */

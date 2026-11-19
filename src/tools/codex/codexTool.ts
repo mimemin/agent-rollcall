@@ -10,7 +10,7 @@ import type { Disposable } from '../../sources/sessionSource';
 import { fill, getStrings, type Strings } from '../../view/strings';
 import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
 import { CODEX_INFO } from './info';
-import { checkCanOpen, CODEX_EXTENSION_ID, describeCheck, isTerminalSession, openRecord } from './openSession';
+import { checkCanOpen, CODEX_EXTENSION_ID, describeCheck, isTerminalSession, openRecord, sidebarSession } from './openSession';
 import { TerminalMatcher } from './terminals';
 
 /** The setting that names the Codex home; a change starts the tool again. */
@@ -56,6 +56,8 @@ class CodexTool implements Tool {
       // Switching to a session's terminal marks it seen, as switching to a Claude Code tab does.
       w.onDidChangeActiveTerminal?.((t) => {
         if (t !== undefined) for (const record of this.getRecords()) if (this.terminalOf(record) === t) host.markSeen(record.id);
+        // The terminal in front also says which session this window has open.
+        this.fire();
       }),
     ].filter((s): s is vscode.Disposable => s !== undefined);
   }
@@ -121,6 +123,21 @@ class CodexTool implements Tool {
   checkCanOpen(record: SessionRecord, strings: Strings): OpenCheck {
     const check = checkCanOpen(record, workspaceFolderPaths(), extensionInstalled(), process.platform, this.terminalOf(record) !== undefined);
     return describeCheck(check, strings, CODEX_INFO.name, record);
+  }
+
+  /**
+   * The terminal in front, or the one session the Codex side panel of this window holds.
+   *
+   * Whether this window has the session open now: in the tab or the terminal in front, or in a side panel. True
+   * only when that is known, since a wrong mark is worse than none. Never throws.
+   */
+  isOpenHere(record: SessionRecord): boolean {
+    if (isTerminalSession(record)) {
+      const terminal = this.terminalOf(record);
+      return terminal !== undefined && terminal === vscode.window.activeTerminal;
+    }
+    const canOpen = (r: SessionRecord): boolean => checkCanOpen(r, workspaceFolderPaths(), extensionInstalled(), process.platform).canOpen;
+    return sidebarSession(this.getRecords(), canOpen) === record.id;
   }
 
   open(record: SessionRecord): Promise<void> {

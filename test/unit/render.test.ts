@@ -801,4 +801,37 @@ describe('a question the user has seen and not answered', () => {
 
     expect(card('q').querySelector<HTMLButtonElement>('button.dismiss')?.hidden).toBe(true);
   });
+
+  it('says on the card which session this window has open, and stops saying it', () => {
+    renderApp(root, model([rec('a', { here: true }), rec('b')]), post);
+    const mark = (id: string): HTMLElement | null => card(id).querySelector<HTMLElement>('.here');
+
+    expect(text(mark('a'))).toBe('Open here');
+    expect(mark('a')?.hidden).toBe(false);
+    expect(mark('a')?.title).toBe('This window has this session open.');
+    expect(card('a').classList.contains('open-here')).toBe(true);
+    expect(text(document.getElementById(card('a').getAttribute('aria-describedby') ?? ''))).toBe('Open here');
+    expect(mark('b')?.hidden).toBe(true);
+    expect(text(mark('b'))).toBe('');
+    expect(card('b').hasAttribute('aria-describedby')).toBe(false);
+
+    renderApp(root, model([rec('a'), rec('b', { here: true })]), post);
+    expect(mark('a')?.hidden).toBe(true);
+    expect(card('a').classList.contains('open-here')).toBe(false);
+    expect(card('a').hasAttribute('aria-describedby')).toBe(false);
+    expect(text(mark('b'))).toBe('Open here');
+  });
+
+  it('says it on an idle row too, and on the folded idle line that hides the row', () => {
+    renderApp(root, model([rec('a'), rec('i1', { state: 'idle', here: true }), rec('i2', { state: 'idle' })], { strings: getStrings('tr') }), post);
+    const toggle = root.querySelector<HTMLElement>('.idle-toggle');
+    const rows = [...root.querySelectorAll<HTMLElement>('.idle-row')];
+
+    expect(text(toggle?.querySelector('.here') ?? null)).toBe('Burada açık');
+    expect(rows.map((row) => text(row.querySelector('.here')))).toEqual(['Burada açık', '']);
+    expect(rows.map((row) => row.querySelector<HTMLElement>('.here')?.hidden)).toEqual([false, true]);
+
+    renderApp(root, model([rec('a', { here: true }), rec('i1', { state: 'idle' }), rec('i2', { state: 'idle' })]), post);
+    expect(toggle?.querySelector<HTMLElement>('.here')?.hidden).toBe(true);
+  });
 });

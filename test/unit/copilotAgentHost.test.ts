@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  agentHostDbPaths, findHostSession, hostSessionLink, UNREAD_MAX_AGE_MS, UnreadRecord, unreadSessions, type HostDatabase,
+  agentHostDbPaths, findHostSession, findSdkSession, hostSessionLink, UNREAD_MAX_AGE_MS, UnreadRecord, unreadSessions, type HostDatabase,
 } from '../../src/tools/copilot/agentHost';
 import { chatOf, hasSqlite, makeAgentHostDb } from '../helpers/agentHostDb';
 
@@ -113,6 +113,23 @@ describe('findHostSession', () => {
     const missing = join(path, '..', 'not-there.db');
     expect(findHostSession([missing], ON_DISK)).toBeUndefined();
     expect(existsSync(missing)).toBe(false);
+  });
+});
+
+describe('findSdkSession', () => {
+  it.skipIf(!hasSqlite)('names the session on disk that a host session runs, unless VS Code deleted the chat', () => {
+    const { database: path } = makeAgentHostDb([
+      chatOf('disk-session-2', 'another'), chatOf(ON_DISK), chatOf('disk-session-3', 'gone', { tombstoned: true }),
+      { owner: 'copilotcli:/no-runtime', providerData: '{}' },
+    ]);
+    expect(findSdkSession([path], OWNER)).toBe(ON_DISK);
+    expect(findSdkSession([path], 'copilotcli:/gone')).toBeUndefined();
+    expect(findSdkSession([path], 'copilotcli:/no-runtime')).toBeUndefined();
+    expect(findSdkSession([path], 'copilotcli:/nobody')).toBeUndefined();
+  });
+
+  it('names none when the record cannot be read', () => {
+    expect(findSdkSession(['a.db'], OWNER, () => { throw new Error('unable to open'); })).toBeUndefined();
   });
 });
 

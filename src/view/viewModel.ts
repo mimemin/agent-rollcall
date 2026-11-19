@@ -26,6 +26,8 @@ export interface ViewModelInputs {
   formatIssues: { name: string; version?: string }[];
   /** Whether this window can open the record, and if not why, in the user's language. */
   check(record: SessionRecord): OpenCheck;
+  /** Whether this window has the record's session open now, as far as that is known. */
+  here(record: SessionRecord): boolean;
 }
 
 /** The setting when it is one of the three modes, else 'auto'. */
@@ -43,13 +45,14 @@ export function needsYouCount(records: { state: SessionRecord['state'] }[]): num
   return records.filter((r) => needsYou(r.state)).length;
 }
 
-/** The records sorted by the remembered order, each saying whether this window can open it and, if not, why. */
+/** The records sorted by the remembered order, each saying whether this window can open it (if not, why) and whether it has it open. */
 export function buildViewModel(inputs: ViewModelInputs): ViewModel {
   const strings = getStrings(inputs.locale);
   const records: ViewRecord[] = sortRecords(inputs.records, inputs.order).map((r) => {
     const check = inputs.check(r);
-    if (!check.canOpen) return { ...r, canOpen: false, cannotOpenReason: check.reason };
-    return check.label === undefined ? { ...r, canOpen: true } : { ...r, canOpen: true, openLabel: check.label };
+    const here = inputs.here(r) ? { here: true as const } : {};
+    if (!check.canOpen) return { ...r, canOpen: false, cannotOpenReason: check.reason, ...here };
+    return check.label === undefined ? { ...r, canOpen: true, ...here } : { ...r, canOpen: true, openLabel: check.label, ...here };
   });
   return {
     records,

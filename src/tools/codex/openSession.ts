@@ -50,6 +50,15 @@ export function describeCheck(
   return { canOpen: false, reason };
 }
 
+/**
+ * The session the Codex side panel of this window holds. Codex keeps one session loaded there, so it is the only
+ * live session this window can open that is not a terminal's; with several, or none, it is not known.
+ */
+export function sidebarSession<R extends Pick<SessionRecord, 'id' | 'entrypoint'>>(records: readonly R[], canOpen: (record: R) => boolean): string | undefined {
+  const here = records.filter((record) => !isTerminalSession(record) && canOpen(record));
+  return here.length === 1 ? here[0]?.id : undefined;
+}
+
 export interface OpenEffects {
   markSeen(recordId: string): void;
   check(record: SessionRecord): OpenCheck;

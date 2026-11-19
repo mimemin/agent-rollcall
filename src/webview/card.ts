@@ -56,6 +56,17 @@ export function chipLabel(record: SessionRecord, strings: Strings): string {
   return state;
 }
 
+/** The "open here" mark of a card or an idle row: its words while this window has the session open, else nothing. */
+export function showHere(mark: HTMLElement, owner: HTMLElement, record: Pick<ViewRecord, 'here'>, strings: Strings): void {
+  const here = record.here === true;
+  owner.classList.toggle('open-here', here);
+  mark.hidden = !here;
+  showText(mark, here ? strings['card.here'] : '');
+  setAttr(mark, 'title', here ? strings['card.here.title'] : undefined);
+  // A mark inside its owner is read with it; one with an id of its own describes the owner.
+  if (mark.id !== '') setAttr(owner, 'aria-describedby', here ? mark.id : undefined);
+}
+
 /** The title, or the word for unknown. */
 export function titleText(record: SessionRecord, strings: Strings): string {
   return line(record.title) ?? strings['field.unknown'];
@@ -140,6 +151,8 @@ export interface CardHandlers {
 export class CardView {
   readonly element = el('div', 'card');
   private readonly label = el('span', 'chip-label');
+  /** Says that this window has the session open; empty and hidden otherwise. */
+  private readonly here = el('span', 'here');
   /** The tool's logo, made on the first update of a known tool and kept. */
   private logo?: SVGSVGElement;
   private readonly age = el('span', 'age');
@@ -179,12 +192,13 @@ export class CardView {
     card.setAttribute('role', 'group');
     this.label.id = uniqueId('card-state');
     this.title.id = uniqueId('card-title');
+    this.here.id = uniqueId('card-here');
     card.setAttribute('aria-labelledby', `${this.label.id} ${this.title.id}`);
 
     const chip = el('div', 'chip');
     const marker = el('span', 'marker');
     marker.setAttribute('aria-hidden', 'true');
-    chip.append(marker, this.label);
+    chip.append(marker, this.label, this.here);
 
     this.progressBar.setAttribute('aria-hidden', 'true');
     this.progress.append(this.progressCount, this.progressBar, this.progressCurrent);
@@ -222,6 +236,7 @@ export class CardView {
     if (card.dataset.state !== record.state) card.dataset.state = record.state;
 
     showText(this.label, label);
+    showHere(this.here, card, record, strings);
     this.logo ??= logoBefore(this.age, record.source, card);
     setAge(this.age, record.stateSince, now, locale);
     showText(this.title, title);

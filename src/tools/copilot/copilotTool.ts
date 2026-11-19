@@ -8,9 +8,12 @@ import { CopilotSource } from '../../sources/copilot/copilotSource';
 import { resolveCopilotHome } from '../../sources/copilot/paths';
 import type { Disposable } from '../../sources/sessionSource';
 import { fill, getStrings, type Strings } from '../../view/strings';
+import { panelSessions, type Opened } from '../openHere';
 import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
+import { windowStateDb, WindowStateWatch } from '../windowState';
 import { TerminalMatcher } from '../terminalMatcher';
-import { agentHostDbPaths, findHostSession, hostSessionLink, UnreadRecord } from './agentHost';
+import { agentHostDbPaths, findHostSession, findSdkSession, hostSessionLink, UnreadRecord } from './agentHost';
+import { CHAT_VIEW_KEY, chatViewOwner } from './chatView';
 import { COPILOT_INFO } from './info';
 import {
   CHAT_VIEW_FOCUS_COMMAND, checkCanOpen, COPILOT_EXTENSION_ID, describeCheck, isTerminalSession, openChatSession, openRecord,
@@ -49,9 +52,21 @@ class CopilotTool implements Tool {
   private readonly terminals = new TerminalMatcher<vscode.Terminal>(process.platform, isCopilotCommand);
   /** The sessions VS Code itself shows as unread, from its own record. */
   private readonly unread: UnreadRecord;
+  /** What VS Code saved of its Chat view: the session it shows. */
+  private readonly windowState: WindowStateWatch;
+  /** The session on disk that the saved Chat view shows. */
+  private viewSession: string | undefined;
+  /** The session last opened from a card. */
+  private opened: Opened | undefined;
 
   constructor(private readonly host: ToolHost) {
     this.unread = new UnreadRecord(agentHostDbPaths(host.storage));
+    this.windowState = new WindowStateWatch(windowStateDb(host.context.storageUri?.fsPath), [CHAT_VIEW_KEY], () => {
+      // VS Code names the session the agent host's way; the cards go by the id on disk.
+      const owner = chatViewOwner(this.windowState.snapshot().values.get(CHAT_VIEW_KEY));
+      this.viewSession = owner === undefined ? undefined : findSdkSession(agentHostDbPaths(host.storage), owner);
+      this.fire();
+    });
     const w = vscode.window;
     this.subscriptions = [
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.fire()),
@@ -72,12 +87,15 @@ class CopilotTool implements Tool {
       // Switching to a session's terminal marks it seen, as for the other tools.
       w.onDidChangeActiveTerminal?.((t) => {
         if (t !== undefined) for (const record of this.getRecords()) if (this.terminalOf(record) === t) host.markSeen(record.id);
+        // The terminal in front also says which session this window has open.
+        this.fire();
       }),
     ].filter((s): s is vscode.Disposable => s !== undefined);
   }
 
   start(): void {
     if (this.disposed) return;
+    this.windowState.start();
     this.sourceListener?.dispose();
     this.source?.dispose();
     const setting = this.host.setting<unknown>(HOME_SETTING);
@@ -140,12 +158,40 @@ class CopilotTool implements Tool {
     return describeCheck(check, strings, COPILOT_INFO.name);
   }
 
+  /**
+   * The terminal in front, or the session VS Code's Chat view shows.
+   *
+   * Whether this window has the session open now: in the tab or the terminal in front, or in a side panel. True
+   * only when that is known, since a wrong mark is worse than none. Never throws.
+   */
+  isOpenHere(record: SessionRecord): boolean {
+    if (isTerminalSession(record)) {
+      const terminal = this.terminalOf(record);
+      return terminal !== undefined && terminal === vscode.window.activeTerminal;
+    }
+    if (!checkCanOpen(record, workspaceFolderPaths(), extensionInstalled(), process.platform).canOpen) return false;
+    const saved = this.viewSession === undefined ? [] : [this.viewSession];
+    return panelSessions(saved, this.windowState.snapshot().writtenAt, this.opened).includes(record.sessionId);
+  }
+
   open(record: SessionRecord): Promise<void> {
+    return this.openNow(record).then(() => this.fire());
+  }
+
+  private openNow(record: SessionRecord): Promise<void> {
     const strings = getStrings(vscode.env.language);
     return openRecord(record, {
       markSeen: (id) => this.host.markSeen(id),
       check: (r) => this.checkCanOpen(r, strings),
-      openChat: (session) => openChatSession(session, { ...WINDOW_PLACES, hostLink: (id) => this.hostLink(id) }),
+      openChat: (session) => openChatSession(session, {
+        ...WINDOW_PLACES,
+        hostLink: (id) => {
+          const link = this.hostLink(id);
+          // Opened by its link, the session is on screen before VS Code saves the Chat view's state again.
+          if (link !== undefined) this.opened = { sessionId: id, at: Date.now() };
+          return link;
+        },
+      }),
       showTerminal: (r) => {
         const terminal = this.terminalOf(r);
         terminal?.show(false);
@@ -181,6 +227,7 @@ class CopilotTool implements Tool {
     this.sourceListener?.dispose();
     this.source?.dispose();
     for (const subscription of this.subscriptions) subscription.dispose();
+    this.windowState.dispose();
     this.listeners.clear();
   }
 

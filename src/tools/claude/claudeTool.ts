@@ -9,11 +9,14 @@ import { ClaudeCodeSource } from '../../sources/claude/claudeSource';
 import { resolveClaudeHome } from '../../sources/claude/paths';
 import type { Disposable } from '../../sources/sessionSource';
 import { fill, getStrings, type Strings } from '../../view/strings';
+import { panelSessions, type Opened } from '../openHere';
 import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
+import { windowStateDb, WindowStateWatch } from '../windowState';
 import { ClosedSessions } from './closedSessions';
 import { CLAUDE_INFO } from './info';
 import { checkCanOpen, OFFICIAL_EXTENSION_ID, openableRecords, openRecord, type ClaudeOpenCheck } from './openSession';
-import { createTabSeenWatcher, isSessionTab } from './tabSeen';
+import { claudePanelSession, CLAUDE_PANEL_KEYS } from './sidePanel';
+import { createTabSeenWatcher, isSessionTab, recordsInFront } from './tabSeen';
 
 /** The workspace storage key of the sessions this window had open (ids and times only). */
 const CLOSED_KEY = 'closedSessions';
@@ -36,6 +39,9 @@ const describeTab = (tab: vscode.Tab): { label: string; viewType?: string; group
   viewType: tab.input instanceof vscode.TabInputWebview ? tab.input.viewType : undefined,
   group: tab.group.viewColumn,
 });
+
+/** Whether the official extension opens sessions in its side panel. */
+const prefersSidebar = (): boolean => vscode.workspace.getConfiguration(OFFICIAL_SECTION).get('preferredLocation') === 'sidebar';
 
 /** The sentence in `strings` that says why a session cannot be opened; only the missing extension's names the product. */
 const reasonText = (strings: Strings, reason: Extract<ClaudeOpenCheck, { canOpen: false }>['reason']): string =>
@@ -60,9 +66,14 @@ class ClaudeTool implements Tool {
   private sourceListener: Disposable | undefined;
   /** Set by `dispose()`: from then on nothing is read and nothing fires. */
   private disposed = false;
+  /** What VS Code saved of the official extension's side panels: the session each one holds. */
+  private readonly windowState: WindowStateWatch;
+  /** The session last opened from a card into the side panel. */
+  private opened: Opened | undefined;
 
   constructor(private readonly host: ToolHost) {
     const workspaceState = host.context.workspaceState;
+    this.windowState = new WindowStateWatch(windowStateDb(host.context.storageUri?.fsPath), CLAUDE_PANEL_KEYS, () => this.fire());
     // Per window: a reload ends the sessions, and their cards come back as closed ones from this list.
     this.closedSessions = new ClosedSessions({
       storage: {
@@ -81,8 +92,9 @@ class ClaudeTool implements Tool {
     this.subscriptions = [
       // A session dismissed, started again or grown too old: read again so its closed card goes now.
       this.closedSessions.onDidChange(() => void this.source?.refresh()),
-      vscode.window.tabGroups.onDidChangeTabs(() => this.tabWatcher.check()),
-      vscode.window.tabGroups.onDidChangeTabGroups(() => this.tabWatcher.check()),
+      // The tab in front also says which session this window has open.
+      vscode.window.tabGroups.onDidChangeTabs(() => this.onTabs()),
+      vscode.window.tabGroups.onDidChangeTabGroups(() => this.onTabs()),
       // Whether a record can be opened depends on the window's folders and on the official extension.
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.fire()),
       vscode.extensions.onDidChange(() => this.fire()),
@@ -91,6 +103,7 @@ class ClaudeTool implements Tool {
 
   start(): void {
     if (this.disposed) return;
+    this.windowState.start();
     this.sourceListener?.dispose();
     this.source?.dispose();
     // A setting that is not text (a hand-edited settings file) counts as not set.
@@ -155,8 +168,30 @@ class ClaudeTool implements Tool {
     return check.canOpen ? check : { canOpen: false, reason: reasonText(strings, check.reason) };
   }
 
+  /**
+   * A session tab in front of an editor group, or the session a side panel of the official extension holds.
+   *
+   * Whether this window has the session open now: in the tab or the terminal in front, or in a side panel. True
+   * only when that is known, since a wrong mark is worse than none. Never throws.
+   */
+  isOpenHere(record: SessionRecord): boolean {
+    if (!this.check(record).canOpen) return false;
+    const tabs = vscode.window.tabGroups.all.flatMap((group) => (group.activeTab === undefined ? [] : [describeTab(group.activeTab)]));
+    const openable = openableRecords(this.getRecords(), workspaceFolderPaths(), officialInstalled(), process.platform);
+    if (recordsInFront(tabs, openable).includes(record.id)) return true;
+    const state = this.windowState.snapshot();
+    const saved = CLAUDE_PANEL_KEYS.flatMap((key) => claudePanelSession(state.values.get(key)) ?? []);
+    return panelSessions(saved, state.writtenAt, this.opened).includes(record.sessionId);
+  }
+
   /** Marks the session seen, then opens it when this window can, or says why it cannot. Never starts a process. */
   open(record: SessionRecord): Promise<void> {
+    // Opened into the side panel, the session is there before VS Code saves the panel's state again.
+    if (this.check(record).canOpen && prefersSidebar()) this.opened = { sessionId: record.sessionId, at: Date.now() };
+    return this.openNow(record).then(() => this.fire());
+  }
+
+  private openNow(record: SessionRecord): Promise<void> {
     return openRecord(record, {
       markSeen: (id) => this.host.markSeen(id),
       check: (r) => this.check(r),
@@ -165,7 +200,7 @@ class ClaudeTool implements Tool {
       scheme: vscode.env.uriScheme,
       strings: withName(getStrings(vscode.env.language)),
       location: {
-        preferred: () => (vscode.workspace.getConfiguration(OFFICIAL_SECTION).get('preferredLocation') === 'sidebar' ? 'sidebar' : 'panel'),
+        preferred: () => (prefersSidebar() ? 'sidebar' : 'panel'),
         hasSessionTab: () => vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) => isSessionTab(describeTab(tab).viewType))),
         tabChosen: () => this.host.context.globalState.get(TAB_CHOSEN_KEY) === true,
         ask: (message, sidebar, tab) => vscode.window.showInformationMessage(message, sidebar, tab)
@@ -197,8 +232,14 @@ class ClaudeTool implements Tool {
     this.sourceListener?.dispose();
     this.source?.dispose();
     for (const subscription of this.subscriptions) subscription.dispose();
+    this.windowState.dispose();
     this.closedSessions.dispose();
     this.listeners.clear();
+  }
+
+  private onTabs(): void {
+    this.tabWatcher.check();
+    this.fire();
   }
 
   private check(record: SessionRecord): ClaudeOpenCheck {
