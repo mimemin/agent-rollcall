@@ -1,9 +1,9 @@
 # "Open here": which session this window has open
 
-The Sessions view lists the sessions of every window. A card, an idle row and the
-folded idle line say **Open here** when this window has that session open now. This
-note records what the mark rests on, as found on Windows with VS Code 1.147.0 on
-2026-11-19.
+The Sessions view lists the sessions of every window. The title of the session this
+window has open now is written in the theme's link colour, on a card and on an idle
+row, and the other titles step back a little. This note records what the mark rests
+on, as found on Windows with VS Code 1.147.0 on 2026-11-19.
 
 **Owner request (2026-11-19).** "When I open a session I cannot tell from the
 Sessions tab which one I am in." The owner keeps every tool in the side panel and
@@ -20,6 +20,14 @@ one (a context key, which only VS Code reads).
 
 **Design call.** The mark is shown only when it is known. A wrong mark is worse
 than none.
+
+**How it looks — Owner decision (2026-11-19).** The title's colour and nothing else.
+The owner saw a label ("Open here"), a bar down the card's edge with a ring beside
+the state, and the title's colour with and without that ring, and chose the title
+alone. So on screen the mark is colour only, and a folded idle line does not show
+that the open session is among its rows. The words "Open here" stay in the page for
+assistive technology: as the card's and the row's description, and in the name of
+the idle line.
 
 ## What it rests on, per place
 

@@ -10,6 +10,15 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-11-19
+
+Not published.
+
+### Changed
+
+- The session this window has open is shown by its title: written in the theme's link colour, while the other
+  titles are a little fainter. The "Open here" label of 0.6.0 is gone from the screen and stays for screen readers.
+
 ## [0.6.0] - 2026-11-19
 
 Not published.
@@ -249,6 +258,7 @@ Not published. The first build.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.6.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#061---2026-11-19
 [0.6.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#060---2026-11-19
 [0.5.8]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#058---2026-11-19
 [0.5.7]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#057---2026-11-19

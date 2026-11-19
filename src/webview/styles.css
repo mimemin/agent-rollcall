@@ -183,24 +183,28 @@ body {
 }
 
 /*
- * "Open here": this window has the session open. Words in the theme's badge colours, on a card, an idle row and
- * the folded idle strip; never colour alone.
+ * "Open here": this window has the session open. The titles of the other sessions step back a little, and the
+ * open one's is written in the theme's link colour (the owner's choice: no sign beside it). The words are still
+ * there for assistive technology, in a mark that takes no room on screen.
  */
-.here {
-  flex: none;
-  padding: 0 6px;
-  border-radius: 8px;
-  font-size: var(--meta-size);
-  font-weight: 600;
-  line-height: 16px;
-  white-space: nowrap;
-  color: var(--vscode-badge-foreground);
-  background: var(--vscode-badge-background);
+.card > .title:not(.unknown),
+.idle-row > .idle-title {
+  opacity: 0.72;
 }
 
-body.vscode-high-contrast .here,
-body.vscode-high-contrast-light .here {
-  border: 1px solid currentColor;
+.card.open-here > .title:not(.unknown),
+.idle-row.open-here > .idle-title {
+  opacity: 1;
+  color: var(--vscode-textLink-foreground);
+}
+
+.here {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* The top right corner: the age and, on a closed card or an unanswered question, the control that removes it or sets it aside. */

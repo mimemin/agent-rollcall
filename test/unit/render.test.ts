@@ -802,13 +802,12 @@ describe('a question the user has seen and not answered', () => {
     expect(card('q').querySelector<HTMLButtonElement>('button.dismiss')?.hidden).toBe(true);
   });
 
-  it('says on the card which session this window has open, and stops saying it', () => {
+  it('marks the card of the session this window has open, in words for assistive technology, and stops', () => {
     renderApp(root, model([rec('a', { here: true }), rec('b')]), post);
     const mark = (id: string): HTMLElement | null => card(id).querySelector<HTMLElement>('.here');
 
     expect(text(mark('a'))).toBe('Open here');
     expect(mark('a')?.hidden).toBe(false);
-    expect(mark('a')?.title).toBe('This window has this session open.');
     expect(card('a').classList.contains('open-here')).toBe(true);
     expect(text(document.getElementById(card('a').getAttribute('aria-describedby') ?? ''))).toBe('Open here');
     expect(mark('b')?.hidden).toBe(true);
@@ -822,7 +821,7 @@ describe('a question the user has seen and not answered', () => {
     expect(text(mark('b'))).toBe('Open here');
   });
 
-  it('says it on an idle row too, and on the folded idle line that hides the row', () => {
+  it('marks an idle row too, and says it on the folded idle line that hides the row', () => {
     renderApp(root, model([rec('a'), rec('i1', { state: 'idle', here: true }), rec('i2', { state: 'idle' })], { strings: getStrings('tr') }), post);
     const toggle = root.querySelector<HTMLElement>('.idle-toggle');
     const rows = [...root.querySelectorAll<HTMLElement>('.idle-row')];
@@ -830,6 +829,7 @@ describe('a question the user has seen and not answered', () => {
     expect(text(toggle?.querySelector('.here') ?? null)).toBe('Burada açık');
     expect(rows.map((row) => text(row.querySelector('.here')))).toEqual(['Burada açık', '']);
     expect(rows.map((row) => row.querySelector<HTMLElement>('.here')?.hidden)).toEqual([false, true]);
+    expect(rows.map((row) => row.classList.contains('open-here'))).toEqual([true, false]);
 
     renderApp(root, model([rec('a', { here: true }), rec('i1', { state: 'idle' }), rec('i2', { state: 'idle' })]), post);
     expect(toggle?.querySelector<HTMLElement>('.here')?.hidden).toBe(true);

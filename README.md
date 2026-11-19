@@ -17,7 +17,7 @@ reorders them.
 from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
 will replace it.*
 
-> **Status: pre-release.** No version has been published yet. The current build is 0.6.0
+> **Status: pre-release.** No version has been published yet. The current build is 0.6.1
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
 > VS Code on Windows. Codex and GitHub Copilot support were built and tried on macOS; nobody else has tried them,
 > and they have not run on Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic,
@@ -67,9 +67,9 @@ seven days. Closed cards are not counted in the status bar or in the tab's badge
 "Finished" and "asking whether to continue" look the same in Claude Code's files, so the card shows the end of the
 last message and leaves the judgement to you. The "question" mark is a heuristic: the message ends with `?`.
 
-A card says **Open here** when this window has that session open: in the editor tab or the terminal in front, or
-in the tool's side panel. Up to one session per place is marked, so a window with several tools open can show
-several. A session opened from a card is marked at once. After a switch made inside Claude Code's or GitHub
+The title of a session is written in the theme's link colour when this window has that session open: in the
+editor tab or the terminal in front, or in the tool's side panel. The other titles are a little fainter. Up to one
+session per place is marked, so a window with several tools open can show several. A session opened from a card is marked at once. After a switch made inside Claude Code's or GitHub
 Copilot's own panel the mark can be up to a minute behind, because VS Code saves a panel's state only that often.
 Where the extension cannot know, no card is marked.
 

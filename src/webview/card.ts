@@ -56,14 +56,17 @@ export function chipLabel(record: SessionRecord, strings: Strings): string {
   return state;
 }
 
-/** The "open here" mark of a card or an idle row: its words while this window has the session open, else nothing. */
+/**
+ * The "open here" mark of a card, an idle row or the folded idle line. What shows is the title's colour, which the
+ * stylesheet takes from the owner's class; the mark itself is words for assistive technology only, there while this
+ * window has the session open.
+ */
 export function showHere(mark: HTMLElement, owner: HTMLElement, record: Pick<ViewRecord, 'here'>, strings: Strings): void {
   const here = record.here === true;
   owner.classList.toggle('open-here', here);
   mark.hidden = !here;
   showText(mark, here ? strings['card.here'] : '');
-  setAttr(mark, 'title', here ? strings['card.here.title'] : undefined);
-  // A mark inside its owner is read with it; one with an id of its own describes the owner.
+  // A mark inside a button is read with it; one with an id of its own describes its owner.
   if (mark.id !== '') setAttr(owner, 'aria-describedby', here ? mark.id : undefined);
 }
 
@@ -151,7 +154,7 @@ export interface CardHandlers {
 export class CardView {
   readonly element = el('div', 'card');
   private readonly label = el('span', 'chip-label');
-  /** Says that this window has the session open; empty and hidden otherwise. */
+  /** Says to assistive technology that this window has the session open; empty and hidden otherwise. */
   private readonly here = el('span', 'here');
   /** The tool's logo, made on the first update of a known tool and kept. */
   private logo?: SVGSVGElement;
