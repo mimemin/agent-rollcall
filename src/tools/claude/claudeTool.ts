@@ -192,7 +192,10 @@ class ClaudeTool implements Tool {
     const shown = await this.openNow(record);
     // Shown in the side panel, the session is there before VS Code saves the panel's state again. A session that has
     // a tab is shown in its tab, which the tab rule sees.
-    if (shown && prefersSidebar() && !this.hasSessionTabTitled(record.title)) this.opened = { sessionId: record.sessionId, at: Date.now() };
+    // Without a title no tab can be told apart, and the click is not taken.
+    if (shown && prefersSidebar() && record.title !== undefined && !this.hasSessionTabTitled(record.title)) {
+      this.opened = { sessionId: record.sessionId, at: Date.now() };
+    }
     this.fire();
   }
 

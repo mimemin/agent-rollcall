@@ -153,6 +153,16 @@ describe('opening a Chat view session of Copilot', () => {
     expect(copilot.isOpenHere(record)).toBe(false);
   });
 
+  it.skipIf(!hasSqlite)('does not take a click for the open session when it has no title to tell its tab by', async () => {
+    const { storage } = makeAgentHostDb([chatOf(ON_DISK)]);
+    const copilot = tool(storage, emptyHome(), makeWindowState({}, 30).workspaceStorage);
+    copilot.start();
+    const untitled: SessionRecord = { ...record, title: undefined };
+    await copilot.open(untitled);
+    expect(commands()).toEqual(['vscode.open']);
+    expect(copilot.isOpenHere(untitled)).toBe(false);
+  });
+
   it('knows of no open session without what VS Code saved of the window', () => {
     const copilot = tool('', emptyHome());
     copilot.start();

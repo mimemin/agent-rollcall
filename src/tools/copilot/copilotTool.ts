@@ -38,11 +38,14 @@ const WINDOW_PLACES: Omit<ChatPlaces, 'hostLink' | 'openLink'> = {
 // No options: with any, VS Code opens an editor for the link and never asks the opener that knows it.
 const openLink = (link: string): Thenable<unknown> => vscode.commands.executeCommand('vscode.open', vscode.Uri.parse(link));
 
-/** Whether a chat tab carries this title. The oldest supported VS Code's typings lack `TabInputChat`; without it there is none. */
-function hasChatTabTitled(title: string | undefined): boolean {
+/**
+ * Whether no chat tab can be showing the session: there is a title to tell tabs apart by, the host knows chat tabs
+ * (the oldest supported VS Code's typings lack `TabInputChat`), and none carries the title.
+ */
+function surelyNoChatTab(title: string | undefined): boolean {
   const chat = (vscode as unknown as { TabInputChat?: new () => object }).TabInputChat;
   return title !== undefined && chat !== undefined
-    && vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) => tab.input instanceof chat && tab.label === title));
+    && !vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) => tab.input instanceof chat && tab.label === title));
 }
 
 class CopilotTool implements Tool {
@@ -197,7 +200,7 @@ class CopilotTool implements Tool {
           await openLink(link);
           // Shown in the Chat view, the session is there before VS Code saves the view's state again. A session that
           // has a chat tab is shown in its tab, which is not seen.
-          if (!hasChatTabTitled(session.title)) this.opened = { sessionId: session.sessionId, at: Date.now() };
+          if (surelyNoChatTab(session.title)) this.opened = { sessionId: session.sessionId, at: Date.now() };
         },
       }),
       showTerminal: (r) => {
@@ -223,13 +226,15 @@ class CopilotTool implements Tool {
   /** A new save of the window redraws when the Chat view's session changed, or when the save ends a click. */
   private onWindowState(valueChanged: boolean): void {
     const hadClick = this.opened !== undefined;
+    const before = this.viewSession;
     if (!clickPending(this.windowState.snapshot().writtenAt, this.opened)) this.opened = undefined;
-    if (valueChanged) {
+    // Asked again at a save while the session is not found: its chat row may be written after the view's state.
+    if (valueChanged || this.viewSession === undefined) {
       // VS Code names the session the agent host's way; the cards go by the id on disk.
       const owner = this.windowState.snapshot().value;
       this.viewSession = owner === undefined ? undefined : findSdkSession(agentHostDbPaths(this.host.storage), owner);
     }
-    if (valueChanged || hadClick) this.fire();
+    if (valueChanged || hadClick || this.viewSession !== before) this.fire();
   }
 
   /** Copilot has no closed cards: the × is the panel's own. */
