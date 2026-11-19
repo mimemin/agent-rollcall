@@ -24,9 +24,10 @@ npm run build
 | `npm run typecheck` | TypeScript, no output. |
 | `npm test` | The Vitest suite. |
 | `npm run package` | Bundles again and builds `agent-rollcall-<version>.vsix` with `vsce`. |
+| `npm run check:cycles` | Fails on a circular import in `src/`: a module that, through its imports, imports itself. Imports of types only do not count. |
 | `npm run check:formats` | Reads every Claude Code, Codex and GitHub Copilot file on this machine and reports the shapes this build does not know (see below). |
 
-CI runs `lint`, `typecheck`, `test`, `build` and `package` on Windows and Ubuntu for every push and pull request.
+CI runs `lint`, `typecheck`, `check:cycles`, `test`, `build` and `package` on Windows and Ubuntu for every push and pull request.
 Please run them locally before you open a pull request.
 
 ## Trying it without your own sessions

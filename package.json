@@ -201,7 +201,8 @@
     "test": "vitest run",
     "vscode:prepublish": "npm run build",
     "package": "vsce package --no-dependencies",
-    "check:formats": "node scripts/check-formats.mjs"
+    "check:formats": "node scripts/check-formats.mjs",
+    "check:cycles": "node scripts/check-cycles.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
