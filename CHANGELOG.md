@@ -10,6 +10,16 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-11-19
+
+Not published.
+
+### Added
+
+- `agentRollcall.copilot.openByLink`, off by default: a click opens a GitHub Copilot session in the Chat view
+  directly, by a link that VS Code handles, with no tab on the way and no picker. VS Code asks before it follows
+  such a link; telling it not to ask again applies to every link that opens a local file or folder.
+
 ## [0.5.4] - 2026-11-19
 
 Not published.
@@ -191,6 +201,7 @@ Not published. The first build.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.5.5]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#055---2026-11-19
 [0.5.4]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#054---2026-11-19
 [0.5.3]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#053---2026-11-18
 [0.5.2]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#052---2026-11-18

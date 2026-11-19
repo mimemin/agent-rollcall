@@ -22,6 +22,26 @@ export const CHAT_VIEW_FOCUS_COMMAND = 'workbench.panel.chat.view.copilot.focus'
  */
 export const PICK_SESSION_COMMAND = 'workbench.action.chat.pickAgentSession';
 
+/** The setting that lets a click open a Chat view session by a link to this window. Off unless the user turns it on. */
+export const LINK_SETTING = 'copilot.openByLink';
+
+/** The parts of a link, as `vscode.Uri.from` takes them. */
+export interface SessionLink { scheme: string; authority: string; path: string; query: string }
+
+/**
+ * A link VS Code opens in the window that has `target` (a folder or a workspace file), showing the session in that
+ * window's Chat view the way the view's own list does. `uriScheme` is the product's own (`vscode.env.uriScheme`).
+ * VS Code asks before it follows such a link, until the user tells it not to. Undefined for an id that is not
+ * plain, which could add parameters of its own to the link.
+ */
+export function sessionLink(uriScheme: string, target: string, sessionId: string): SessionLink | undefined {
+  if (!/^[A-Za-z0-9_-]+$/.test(sessionId)) return undefined;
+  const path = target.replaceAll('\\', '/');
+  return {
+    scheme: uriScheme, authority: 'file', path: path.startsWith('/') ? path : `/${path}`, query: `session=${SESSION_SCHEME}:/${sessionId}`,
+  };
+}
+
 export type CopilotOpenCheck =
   | { canOpen: true }
   | { canOpen: false; reason: 'terminalNotMatched' | 'notVsCodeSession' | 'otherWindow' | 'extensionMissing' };
@@ -65,6 +85,10 @@ export interface ChatPlaces<Tab> {
   showChatView(): Thenable<unknown>;
   /** Opens the Chat view's session picker. */
   pickSession(): Thenable<unknown>;
+  /** Whether a click may open a session by a link: the user's setting is on, and a link can name this window. */
+  linksSessions(): boolean;
+  /** Opens the session in this window's Chat view by a link. False when nothing took the link. */
+  openByLink(sessionId: string): Thenable<boolean>;
   /** Opens the session as a tab, or brings the tab it has to the front. */
   openTab(sessionId: string): Thenable<unknown>;
   moveToChatView(): Thenable<unknown>;
@@ -79,14 +103,19 @@ export interface ChatPlaces<Tab> {
  *
  * A live session is not reopened or moved: its pending confirmation would not come back. It gets its own tab when
  * one carries its title, else the Chat view comes forward with its session picker open, for the user to pick it.
+ *
+ * With the user's setting on, a session without a tab of its own is opened by a link instead, live or not: that
+ * shows it in the Chat view directly. A link nothing took falls back to the above.
  */
 export async function openChatSession<Tab>(
   record: Pick<SessionRecord, 'sessionId' | 'state' | 'title'>,
   places: ChatPlaces<Tab>,
 ): Promise<void> {
   const { sessionId } = record;
+  const hasTab = record.title !== undefined && places.hasChatTabTitled(record.title);
+  if (!hasTab && places.linksSessions() && (await openedByLink(sessionId, places))) return;
   if (isLive(record)) {
-    if (record.title !== undefined && places.hasChatTabTitled(record.title)) await places.openTab(sessionId);
+    if (hasTab) await places.openTab(sessionId);
     else await showWithPicker(places);
     return;
   }
@@ -99,6 +128,14 @@ export async function openChatSession<Tab>(
     if (places.chatTabs().includes(tab)) await places.closeTab(tab);
   } catch {
     // The session is on screen either way.
+  }
+}
+
+async function openedByLink(sessionId: string, places: Pick<ChatPlaces<unknown>, 'openByLink'>): Promise<boolean> {
+  try {
+    return (await places.openByLink(sessionId)) === true;
+  } catch {
+    return false;
   }
 }
 

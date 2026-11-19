@@ -18,6 +18,10 @@ export const mock = {
   warnings: [] as string[],
   /** The window's workspace folders, as file system paths. */
   folders: [] as string[],
+  /** The window's workspace file, as a file system path. */
+  workspaceFile: undefined as string | undefined,
+  /** The links handed to the system to open. */
+  externals: [] as string[],
   /** Whether the official Claude Code extension counts as installed. */
   officialInstalled: false,
   /** The active tab of the active editor group. */
@@ -47,6 +51,8 @@ export function resetMock(settings: Record<string, unknown> = {}): void {
   mock.infos = [];
   mock.warnings = [];
   mock.folders = [];
+  mock.workspaceFile = undefined;
+  mock.externals = [];
   mock.officialInstalled = false;
   mock.activeTab = undefined;
   mock.tabs = [];
@@ -78,12 +84,17 @@ const tabEvent = (listener: Listener): { dispose(): void } => {
 };
 
 class Uri {
-  private constructor(readonly scheme: string, readonly fsPath: string) {}
+  private constructor(readonly scheme: string, readonly fsPath: string, readonly authority = '', readonly query = '') {}
   static file(path: string): Uri { return new Uri('file', path); }
   static parse(value: string): Uri { return new Uri(value.split(':')[0] ?? '', value); }
-  static from(parts: { scheme: string; path: string }): Uri { return new Uri(parts.scheme, parts.path); }
+  static from(parts: { scheme: string; path: string; authority?: string; query?: string }): Uri {
+    return new Uri(parts.scheme, parts.path, parts.authority, parts.query);
+  }
   static joinPath(base: Uri, ...parts: string[]): Uri { return new Uri(base.scheme, [base.fsPath, ...parts].join('/')); }
-  toString(): string { return `${this.scheme}:${this.fsPath}`; }
+  toString(): string {
+    const query = this.query === '' ? '' : `?${this.query}`;
+    return this.authority === '' ? `${this.scheme}:${this.fsPath}${query}` : `${this.scheme}://${this.authority}${this.fsPath}${query}`;
+  }
 }
 
 class MarkdownString {
@@ -127,9 +138,12 @@ export const vscode = {
     language: 'en',
     uriScheme: 'vscode',
     clipboard: { writeText: (text: string) => { mock.clipboard.push(text); return Promise.resolve(); } },
-    openExternal: () => Promise.resolve(true),
+    openExternal: (uri: Uri) => { mock.externals.push(String(uri)); return Promise.resolve(true); },
   },
   workspace: {
+    get workspaceFile(): Uri | undefined {
+      return mock.workspaceFile === undefined ? undefined : Uri.file(mock.workspaceFile);
+    },
     get workspaceFolders(): { uri: Uri }[] | undefined {
       return mock.folders.length === 0 ? undefined : mock.folders.map((path) => ({ uri: Uri.file(path) }));
     },

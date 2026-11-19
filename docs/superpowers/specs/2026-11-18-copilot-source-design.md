@@ -127,6 +127,12 @@ the move loses its pending confirmation. A chat tab with its title is brought ba
 otherwise the Chat view comes forward with its session picker open, and the action
 reads "Open GitHub Copilot".
 
+With `agentRollcall.copilot.openByLink` on (off by default, the owner's decision of
+2026-11-19), a session without a tab of its own, live or not, is opened by a link to
+this window instead, which shows it in the Chat view directly. VS Code asks before it
+follows such a link; the price of not being asked again is in the setting's text. A
+link nothing took falls back to the behaviour above.
+
 A session outside this window's folders cannot be opened, with the existing reason.
 
 ## 8. Structure
@@ -144,7 +150,8 @@ src/tools/copilot/openSession.ts      §7
 
 - **Home:** the setting `agentRollcall.copilotHome`, else `$COPILOT_HOME` (the
   built-in extension reads it too), else `~/.copilot`.
-- **Settings and text:** `agentRollcall.copilot.enabled`, both language files,
+- **Settings and text:** `agentRollcall.copilot.enabled` and
+  `agentRollcall.copilot.openByLink`, both language files,
   README, changelog and manifest.
 - **Logo:** a single-path 24×24 drawing added under `docs/design/logos`.
 - **`scripts/check-formats.mjs`** learns the Copilot shapes.

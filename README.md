@@ -17,7 +17,7 @@ reorders them.
 from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
 will replace it.*
 
-> **Status: pre-release.** No version has been published yet. The current build is 0.5.4
+> **Status: pre-release.** No version has been published yet. The current build is 0.5.5
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
 > VS Code on Windows. Codex and GitHub Copilot support were built and tried on macOS; nobody else has tried them,
 > and they have not run on Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic,
@@ -153,7 +153,9 @@ extension offers no way to pick one. Switching to a Codex session's terminal mar
 **GitHub Copilot.** A session goes back to where you have it, when its folder is open in this window: its chat tab if
 it has one, otherwise the Chat view. A tab may show for a moment on the way, because VS Code can address a session
 only as a tab. A session that is working or waiting for you is left alone, so that its confirmation stays: the click
-brings the Chat view forward with its session picker open, and you pick the session there. A session of `copilot`
+brings the Chat view forward with its session picker open, and you pick the session there. With
+`agentRollcall.copilot.openByLink` on, a session without a tab of its own opens in the Chat view directly, by a link
+that VS Code handles; see the setting for what VS Code asks first. A session of `copilot`
 in a terminal opens its terminal under the same rules as Codex: shell integration must have seen
 `copilot` start there, and exactly one terminal must fit.
 
@@ -173,6 +175,7 @@ extension then asks you before it opens a session that is held elsewhere.
 | `agentRollcall.codex.enabled` | `true` | Show Codex sessions. When it is off, Codex's files are not read. |
 | `agentRollcall.copilotHome` | empty | Folder that holds GitHub Copilot's data. Empty means `COPILOT_HOME` when it is set, else `~/.copilot`. User settings only. |
 | `agentRollcall.copilot.enabled` | `true` | Show GitHub Copilot sessions. When it is off, Copilot's files are not read. |
+| `agentRollcall.copilot.openByLink` | `false` | Open a GitHub Copilot session of the Chat view directly, by a link that VS Code handles. VS Code asks before it follows such a link. If you tell it not to ask again, it stops asking for every link that opens a local file or folder (`security.promptForLocalFileProtocolHandling`). It needs a window with one folder or a saved workspace file. |
 | `agentRollcall.previewDelayMs` | `350` | Milliseconds the pointer rests on a card's message before the preview opens. |
 
 ### Commands

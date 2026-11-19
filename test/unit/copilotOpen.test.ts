@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionRecord } from '../../src/model/sessionRecord';
 import { CHAT_CLIENT, TERMINAL_CLIENT } from '../../src/sources/copilot/paths';
-import { checkCanOpen, describeCheck, openChatSession, openRecord, type ChatPlaces, type OpenEffects } from '../../src/tools/copilot/openSession';
+import {
+  checkCanOpen, describeCheck, openChatSession, openRecord, sessionLink, type ChatPlaces, type OpenEffects,
+} from '../../src/tools/copilot/openSession';
 import { isCopilotCommand } from '../../src/tools/copilot/terminals';
 import { TerminalMatcher } from '../../src/tools/terminalMatcher';
 import { getStrings } from '../../src/view/strings';
@@ -70,6 +72,8 @@ function chatWindow(tabs: string[], sessionTab: string, over: Partial<ChatPlaces
     hasChatTabTitled: (title: string) => open.includes(title),
     showChatView: vi.fn(() => Promise.resolve()),
     pickSession: vi.fn(() => Promise.resolve()),
+    linksSessions: () => false,
+    openByLink: vi.fn((): Promise<boolean> => Promise.resolve(true)),
     openTab: vi.fn(() => {
       if (!open.includes(sessionTab)) open.push(sessionTab);
       active = sessionTab;
@@ -164,6 +168,61 @@ describe('openChatSession', () => {
   it('lets a failure to open reach the caller, which warns', async () => {
     const { places } = chatWindow([], 'mine', { openTab: vi.fn(() => Promise.reject(new Error('no'))) });
     await expect(openChatSession(finished, places)).rejects.toThrow('no');
+  });
+});
+
+describe('sessionLink', () => {
+  it('names the window by its folder and the session by its address', () => {
+    const windows = ['C:', 'work', 'webshop'].join(String.fromCharCode(92));
+    expect(sessionLink('vscode', windows, 's-1_a')).toEqual({
+      scheme: 'vscode', authority: 'file', path: '/C:/work/webshop', query: 'session=copilotcli:/s-1_a',
+    });
+    expect(sessionLink('vscode-insiders', '/w/webshop', 's1')).toEqual({
+      scheme: 'vscode-insiders', authority: 'file', path: '/w/webshop', query: 'session=copilotcli:/s1',
+    });
+  });
+
+  it('makes no link for an id that could add to the query', () => {
+    expect(sessionLink('vscode', '/w', 's1&windowId=_blank')).toBeUndefined();
+    expect(sessionLink('vscode', '/w', '')).toBeUndefined();
+  });
+});
+
+describe('openChatSession by link', () => {
+  const linked = { linksSessions: () => true };
+
+  it.each(['waitingForYou', 'working', 'yourTurn'] as const)('opens a session that is %s by its link and touches nothing else', async (state) => {
+    const { places, open } = chatWindow(['other'], 'mine', linked);
+    await openChatSession({ ...finished, state }, places);
+    expect(places.openByLink).toHaveBeenCalledWith('s1');
+    expect(places.openTab).not.toHaveBeenCalled();
+    expect(places.showChatView).not.toHaveBeenCalled();
+    expect(places.pickSession).not.toHaveBeenCalled();
+    expect(open).toEqual(['other']);
+  });
+
+  it('still brings back the tab of a session that has one', async () => {
+    const { places } = chatWindow(['mine'], 'mine', linked);
+    await openChatSession({ ...finished, state: 'waitingForYou' }, places);
+    expect(places.openTab).toHaveBeenCalledWith('s1');
+    expect(places.openByLink).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is not taken', (): Promise<boolean> => Promise.resolve(false)],
+    ['fails', (): Promise<boolean> => Promise.reject(new Error('no handler'))],
+  ])('falls back to the Chat view and its picker when the link %s', async (_, openByLink) => {
+    const { places } = chatWindow([], 'mine', { ...linked, openByLink: vi.fn(openByLink) });
+    await openChatSession({ ...finished, state: 'waitingForYou' }, places);
+    expect(places.showChatView).toHaveBeenCalledOnce();
+    expect(places.pickSession).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the link alone while the setting is off', async () => {
+    const { places } = chatWindow([], 'mine');
+    await openChatSession(finished, places);
+    expect(places.openByLink).not.toHaveBeenCalled();
+    expect(places.openTab).toHaveBeenCalledWith('s1');
   });
 });
 

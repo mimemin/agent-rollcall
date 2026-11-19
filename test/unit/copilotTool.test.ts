@@ -17,7 +17,7 @@ const record: SessionRecord = {
 };
 const chatTab = (label = 'Another chat'): { input: unknown; label: string } => ({ input: new vscode.TabInputChat(), label });
 
-function tool(): Tool {
+function tool(settings: Record<string, unknown> = {}): Tool {
   const created = COPILOT_FACTORY.create({
     context: {} as never,
     storage: '',
@@ -25,7 +25,7 @@ function tool(): Tool {
     dismissedAt: () => undefined,
     waitsAsideAt: () => undefined,
     markSeen: () => undefined,
-    setting: () => undefined,
+    setting: <T>(key: string) => settings[key] as T | undefined,
   });
   onTestFinished(() => created.dispose());
   return created;
@@ -102,6 +102,29 @@ describe('opening a Chat view session of Copilot', () => {
     const strings = getStrings('en');
     expect(tool().checkCanOpen({ ...record, state: 'working' }, strings)).toEqual({ canOpen: true, label: 'Open GitHub Copilot' });
     expect(tool().checkCanOpen(record, strings)).toEqual({ canOpen: true });
+  });
+
+  it('opens a session by a link to this window when the setting allows it', async () => {
+    const linking = tool({ 'copilot.openByLink': true });
+    await linking.open({ ...record, state: 'waitingForYou' });
+    expect(mock.externals).toEqual(['vscode://file/C:/work/webshop?session=copilotcli:/s1']);
+    expect(commands()).toEqual([]);
+    // The click shows the session itself, so the action keeps its usual name.
+    expect(linking.checkCanOpen({ ...record, state: 'working' }, getStrings('en'))).toEqual({ canOpen: true });
+  });
+
+  it('links to the workspace file of a window that has one', async () => {
+    mock.workspaceFile = ['C:', 'work', 'shops.code-workspace'].join(String.fromCharCode(92));
+    mock.folders = [WEBSHOP, ['C:', 'work', 'other'].join(String.fromCharCode(92))];
+    await tool({ 'copilot.openByLink': true }).open(record);
+    expect(mock.externals).toEqual(['vscode://file/C:/work/shops.code-workspace?session=copilotcli:/s1']);
+  });
+
+  it('keeps to the picker when no link can name the window', async () => {
+    mock.folders = [WEBSHOP, ['C:', 'work', 'other'].join(String.fromCharCode(92))];
+    await tool({ 'copilot.openByLink': true }).open({ ...record, state: 'waitingForYou' });
+    expect(mock.externals).toEqual([]);
+    expect(commands()).toEqual([CHAT_VIEW_FOCUS_COMMAND, PICK_SESSION_COMMAND]);
   });
 
   it('takes a tab of another kind in front for no chat tab', async () => {

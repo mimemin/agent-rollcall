@@ -12,8 +12,8 @@ import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool
 import { TerminalMatcher } from '../terminalMatcher';
 import { COPILOT_INFO } from './info';
 import {
-  CHAT_VIEW_FOCUS_COMMAND, checkCanOpen, COPILOT_EXTENSION_ID, describeCheck, isLive, isTerminalSession, MOVE_TO_CHAT_VIEW_COMMAND,
-  openChatSession, openRecord, PICK_SESSION_COMMAND, SESSION_SCHEME, type ChatPlaces,
+  CHAT_VIEW_FOCUS_COMMAND, checkCanOpen, COPILOT_EXTENSION_ID, describeCheck, isLive, isTerminalSession, LINK_SETTING,
+  MOVE_TO_CHAT_VIEW_COMMAND, openChatSession, openRecord, PICK_SESSION_COMMAND, SESSION_SCHEME, sessionLink, type ChatPlaces,
 } from './openSession';
 import { isCopilotCommand } from './terminals';
 
@@ -34,7 +34,16 @@ function isChatTab(tab: vscode.Tab | undefined): tab is vscode.Tab {
 const chatTabs = (): vscode.Tab[] => vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter(isChatTab);
 const hasChatTabTitled = (title: string): boolean => chatTabs().some((tab) => tab.label === title);
 
-const CHAT_PLACES: ChatPlaces<vscode.Tab> = {
+/** What a link can name to reach this window: its workspace file, else its only folder. */
+function linkTarget(): string | undefined {
+  const file = vscode.workspace.workspaceFile;
+  if (file !== undefined) return file.scheme === 'file' ? file.fsPath : undefined;
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  const only = folders.length === 1 ? folders[0] : undefined;
+  return only?.uri.scheme === 'file' ? only.uri.fsPath : undefined;
+}
+
+const CHAT_PLACES: Omit<ChatPlaces<vscode.Tab>, 'linksSessions' | 'openByLink'> = {
   chatTabs,
   hasChatTabTitled,
   showChatView: () => vscode.commands.executeCommand(CHAT_VIEW_FOCUS_COMMAND),
@@ -150,7 +159,8 @@ class CopilotTool implements Tool {
 
   checkCanOpen(record: SessionRecord, strings: Strings): OpenCheck {
     const check = checkCanOpen(record, workspaceFolderPaths(), extensionInstalled(), process.platform, this.terminalOf(record) !== undefined);
-    const chatViewOnly = !isTerminalSession(record) && isLive(record) && (record.title === undefined || !hasChatTabTitled(record.title));
+    const chatViewOnly = !isTerminalSession(record) && isLive(record) && this.linkTarget() === undefined
+      && (record.title === undefined || !hasChatTabTitled(record.title));
     return describeCheck(check, strings, COPILOT_INFO.name, chatViewOnly);
   }
 
@@ -159,7 +169,7 @@ class CopilotTool implements Tool {
     return openRecord(record, {
       markSeen: (id) => this.host.markSeen(id),
       check: (r) => this.checkCanOpen(r, strings),
-      openChat: (session) => openChatSession(session, CHAT_PLACES),
+      openChat: (session) => openChatSession(session, this.chatPlaces()),
       showTerminal: (r) => {
         const terminal = this.terminalOf(r);
         terminal?.show(false);
@@ -169,6 +179,23 @@ class CopilotTool implements Tool {
       warn: (message) => void vscode.window.showWarningMessage(message),
       failedText: (title) => fill(strings['open.failed'], title),
     });
+  }
+
+  /** Where a link to this window points, when the user's setting allows opening by link. */
+  private linkTarget(): string | undefined {
+    return this.host.setting<unknown>(LINK_SETTING) === true ? linkTarget() : undefined;
+  }
+
+  private chatPlaces(): ChatPlaces<vscode.Tab> {
+    return {
+      ...CHAT_PLACES,
+      linksSessions: () => this.linkTarget() !== undefined,
+      openByLink: (sessionId) => {
+        const target = this.linkTarget();
+        const link = target === undefined ? undefined : sessionLink(vscode.env.uriScheme, target, sessionId);
+        return link === undefined ? Promise.resolve(false) : vscode.env.openExternal(vscode.Uri.from(link));
+      },
+    };
   }
 
   /** Copilot has no closed cards: the × is the panel's own. */

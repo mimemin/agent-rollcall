@@ -203,6 +203,20 @@ which asks for confirmation. `workbench.action.chat.pickAgentSession`, the picke
 the Chat view's title, opens its pick through the list's own path, so a live session
 gets the Chat view and the picker; the user picks the session.
 
+**By link, behind a setting.** `<product>://file/<folder or workspace file>?session=copilotcli:/<id>`
+is the one route that opens a given session in the Chat view. The window's URL service
+relays a link of the product's own scheme to the main process; `handleProtocolUrl`
+takes the `session` parameter off, opens the path, which focuses the window that
+already has it, and sends that window `vscode:openChatSession`, which calls
+`openSession(resource, ChatViewPaneTarget)`. Before that, `shouldBlockOpenable` asks
+the user to allow the link, unless `security.promptForLocalFileProtocolHandling` is
+off; its "do not ask again" turns that setting off for every local link. So the route
+is `agentRollcall.copilot.openByLink`, off by default. A path that no window has open
+would open a new window, so the link names the workspace file, else the only folder,
+and a window with neither keeps to the picker. Read from 1.147.0, not yet seen in a
+window; that a pending confirmation survives it is expected from the shared call,
+not proven.
+
 ## What the reader reports
 
 As shapes it does not know (`src/sources/formatNotes.ts`): a file with known lines
