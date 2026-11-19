@@ -47,7 +47,7 @@ body:
     id: rollcall-version
     attributes:
       label: Agent Rollcall version
-      placeholder: 0.5.3
+      placeholder: 0.5.4
     validations:
       required: true
   - type: input

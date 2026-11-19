@@ -13,7 +13,7 @@ import { TerminalMatcher } from '../terminalMatcher';
 import { COPILOT_INFO } from './info';
 import {
   CHAT_VIEW_FOCUS_COMMAND, checkCanOpen, COPILOT_EXTENSION_ID, describeCheck, isLive, isTerminalSession, MOVE_TO_CHAT_VIEW_COMMAND,
-  openChatSession, openRecord, SESSION_SCHEME, type ChatPlaces,
+  openChatSession, openRecord, PICK_SESSION_COMMAND, SESSION_SCHEME, type ChatPlaces,
 } from './openSession';
 import { isCopilotCommand } from './terminals';
 
@@ -38,6 +38,7 @@ const CHAT_PLACES: ChatPlaces<vscode.Tab> = {
   chatTabs,
   hasChatTabTitled,
   showChatView: () => vscode.commands.executeCommand(CHAT_VIEW_FOCUS_COMMAND),
+  pickSession: () => vscode.commands.executeCommand(PICK_SESSION_COMMAND),
   activeChatTab: () => {
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
     return isChatTab(tab) ? tab : undefined;

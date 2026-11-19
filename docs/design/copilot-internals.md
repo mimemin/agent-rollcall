@@ -194,6 +194,15 @@ Chat view's own list keeps the confirmation. The extension's content for an exis
 session has no `activeResponseCallback`, which would explain it (read, not proven).
 `workbench.panel.chat.view.copilot.focus` brings the view forward untouched.
 
+The Chat view's list opens a session with `IChatWidgetService.openSession(resource,
+ChatViewPaneTarget)` directly. "Move Chat into Side Bar" makes the same call from the
+active chat editor, so the loss comes from the tab on the way, not from the target.
+No command takes a session for that call: the agent host's link opener handles only
+`agent-host-*` sessions, and `vscode:openChatSession` comes only from a protocol URL,
+which asks for confirmation. `workbench.action.chat.pickAgentSession`, the picker in
+the Chat view's title, opens its pick through the list's own path, so a live session
+gets the Chat view and the picker; the user picks the session.
+
 ## What the reader reports
 
 As shapes it does not know (`src/sources/formatNotes.ts`): a file with known lines

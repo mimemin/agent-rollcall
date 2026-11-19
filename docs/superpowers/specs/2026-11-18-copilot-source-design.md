@@ -124,8 +124,8 @@ right session (`copilot-internals.md`, "Opening a session").
 
 A session reading *Working* or *Waiting for you* is never reopened or moved, because
 the move loses its pending confirmation. A chat tab with its title is brought back;
-otherwise the Chat view comes forward as it is, and the action reads "Open GitHub
-Copilot".
+otherwise the Chat view comes forward with its session picker open, and the action
+reads "Open GitHub Copilot".
 
 A session outside this window's folders cannot be opened, with the existing reason.
 

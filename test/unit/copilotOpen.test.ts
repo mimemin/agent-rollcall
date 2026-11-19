@@ -69,6 +69,7 @@ function chatWindow(tabs: string[], sessionTab: string, over: Partial<ChatPlaces
     activeChatTab: () => active,
     hasChatTabTitled: (title: string) => open.includes(title),
     showChatView: vi.fn(() => Promise.resolve()),
+    pickSession: vi.fn(() => Promise.resolve()),
     openTab: vi.fn(() => {
       if (!open.includes(sessionTab)) open.push(sessionTab);
       active = sessionTab;
@@ -90,13 +91,21 @@ function chatWindow(tabs: string[], sessionTab: string, over: Partial<ChatPlaces
 const finished = { sessionId: 's1', state: 'yourTurn', title: 'mine' } as const;
 
 describe('openChatSession', () => {
-  it.each(['waitingForYou', 'working'] as const)('only brings the Chat view forward for a session that is %s', async (state) => {
+  it.each(['waitingForYou', 'working'] as const)('brings the Chat view and its session picker for a session that is %s', async (state) => {
     const { places, open } = chatWindow(['other'], 'mine');
     await openChatSession({ ...finished, state }, places);
     expect(places.showChatView).toHaveBeenCalledOnce();
+    expect(places.pickSession).toHaveBeenCalledOnce();
+    expect(vi.mocked(places.showChatView).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(places.pickSession).mock.invocationCallOrder[0] ?? 0);
     expect(places.openTab).not.toHaveBeenCalled();
     expect(places.moveToChatView).not.toHaveBeenCalled();
     expect(open).toEqual(['other']);
+  });
+
+  it('leaves the Chat view in front when its session picker does not open', async () => {
+    const { places } = chatWindow([], 'mine', { pickSession: vi.fn(() => Promise.reject(new Error('no picker'))) });
+    await expect(openChatSession({ ...finished, state: 'waitingForYou' }, places)).resolves.toBeUndefined();
+    expect(places.showChatView).toHaveBeenCalledOnce();
   });
 
   it('brings back the tab of a waiting session that has one, and moves nothing', async () => {
@@ -104,6 +113,7 @@ describe('openChatSession', () => {
     await openChatSession({ ...finished, state: 'waitingForYou' }, places);
     expect(places.openTab).toHaveBeenCalledWith('s1');
     expect(places.showChatView).not.toHaveBeenCalled();
+    expect(places.pickSession).not.toHaveBeenCalled();
     expect(places.moveToChatView).not.toHaveBeenCalled();
     expect(open).toEqual(['mine']);
   });

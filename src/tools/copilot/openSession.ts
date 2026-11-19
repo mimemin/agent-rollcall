@@ -16,6 +16,11 @@ export const SESSION_SCHEME = 'copilotcli';
 export const MOVE_TO_CHAT_VIEW_COMMAND = 'workbench.action.chat.openInSidebar';
 /** Brings the Chat view forward and leaves the session it shows as it is. */
 export const CHAT_VIEW_FOCUS_COMMAND = 'workbench.panel.chat.view.copilot.focus';
+/**
+ * The session picker in the Chat view's title. A pick there opens the session the way the Chat view's own list does,
+ * which keeps a pending confirmation; no command opens a given session that way.
+ */
+export const PICK_SESSION_COMMAND = 'workbench.action.chat.pickAgentSession';
 
 export type CopilotOpenCheck =
   | { canOpen: true }
@@ -58,6 +63,8 @@ export interface ChatPlaces<Tab> {
   /** Whether a chat tab carries this title: all an extension can learn of what a chat tab holds. */
   hasChatTabTitled(title: string): boolean;
   showChatView(): Thenable<unknown>;
+  /** Opens the Chat view's session picker. */
+  pickSession(): Thenable<unknown>;
   /** Opens the session as a tab, or brings the tab it has to the front. */
   openTab(sessionId: string): Thenable<unknown>;
   moveToChatView(): Thenable<unknown>;
@@ -71,7 +78,7 @@ export interface ChatPlaces<Tab> {
  * move fails the tab stays, since it shows the right session. Rejects only when the session could not be opened.
  *
  * A live session is not reopened or moved: its pending confirmation would not come back. It gets its own tab when
- * one carries its title, else the Chat view comes forward as it is, and the user picks the session there.
+ * one carries its title, else the Chat view comes forward with its session picker open, for the user to pick it.
  */
 export async function openChatSession<Tab>(
   record: Pick<SessionRecord, 'sessionId' | 'state' | 'title'>,
@@ -80,7 +87,7 @@ export async function openChatSession<Tab>(
   const { sessionId } = record;
   if (isLive(record)) {
     if (record.title !== undefined && places.hasChatTabTitled(record.title)) await places.openTab(sessionId);
-    else await places.showChatView();
+    else await showWithPicker(places);
     return;
   }
   const before = new Set(places.chatTabs());
@@ -92,6 +99,15 @@ export async function openChatSession<Tab>(
     if (places.chatTabs().includes(tab)) await places.closeTab(tab);
   } catch {
     // The session is on screen either way.
+  }
+}
+
+async function showWithPicker(places: Pick<ChatPlaces<unknown>, 'showChatView' | 'pickSession'>): Promise<void> {
+  await places.showChatView();
+  try {
+    await places.pickSession();
+  } catch {
+    // The Chat view is in front, and its list holds the session.
   }
 }
 

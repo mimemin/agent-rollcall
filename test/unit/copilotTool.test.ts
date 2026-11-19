@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { SessionRecord } from '../../src/model/sessionRecord';
 import { CHAT_CLIENT } from '../../src/sources/copilot/paths';
 import { COPILOT_FACTORY } from '../../src/tools/copilot/copilotTool';
-import { CHAT_VIEW_FOCUS_COMMAND, MOVE_TO_CHAT_VIEW_COMMAND } from '../../src/tools/copilot/openSession';
+import { CHAT_VIEW_FOCUS_COMMAND, MOVE_TO_CHAT_VIEW_COMMAND, PICK_SESSION_COMMAND } from '../../src/tools/copilot/openSession';
 import type { Tool } from '../../src/tools/tool';
 import { getStrings } from '../../src/view/strings';
 import { mock, resetMock, vscode } from '../helpers/vscodeMock';
@@ -84,10 +84,12 @@ describe('opening a Chat view session of Copilot', () => {
     expect(mock.closedTabs).toEqual([opened]);
   });
 
-  it('only brings the Chat view forward for a session waiting for an answer', async () => {
+  it('brings the Chat view and its session picker for a session waiting for an answer', async () => {
     await tool().open({ ...record, state: 'waitingForYou' });
-    expect(commands()).toEqual([CHAT_VIEW_FOCUS_COMMAND]);
+    expect(commands()).toEqual([CHAT_VIEW_FOCUS_COMMAND, PICK_SESSION_COMMAND]);
     expect(CHAT_VIEW_FOCUS_COMMAND).toBe('workbench.panel.chat.view.copilot.focus');
+    // The picker in the Chat view's title: its pick opens the session the way the Chat view's own list does.
+    expect(PICK_SESSION_COMMAND).toBe('workbench.action.chat.pickAgentSession');
   });
 
   it('brings back the tab of a running session that has one', async () => {

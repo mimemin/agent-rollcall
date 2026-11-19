@@ -10,6 +10,15 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-11-19
+
+Not published.
+
+### Changed
+
+- Clicking a GitHub Copilot card for a session that is working or waiting for you also opens the Chat view's
+  session picker, so the session is one pick away instead of behind whatever chat the view was showing.
+
 ## [0.5.3] - 2026-11-18
 
 Not published.
@@ -182,6 +191,7 @@ Not published. The first build.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.5.4]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#054---2026-11-19
 [0.5.3]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#053---2026-11-18
 [0.5.2]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#052---2026-11-18
 [0.5.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#051---2026-11-18
