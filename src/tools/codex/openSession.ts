@@ -7,7 +7,7 @@
 import type { SessionRecord } from '../../model/sessionRecord';
 import { fill, type Strings } from '../../view/strings';
 import type { OpenCheck } from '../tool';
-import { isInAnyFolder } from '../folders';
+import { isInAnyFolder, isSamePath } from '../folders';
 
 export const CODEX_EXTENSION_ID = 'openai.chatgpt';
 export const OPEN_SIDEBAR_COMMAND = 'chatgpt.openSidebar';
@@ -51,8 +51,18 @@ export function describeCheck(
 }
 
 /**
+ * Whether a session was started at the root of one of `folders`. The Codex side panel starts its sessions in the
+ * window's folder; a session in a folder below it is another window's, opened on that subfolder.
+ */
+export function atFolderRoot(record: Pick<SessionRecord, 'cwd'>, folders: readonly string[], platform: NodeJS.Platform): boolean {
+  const cwd = record.cwd;
+  return cwd !== undefined && cwd !== '' && folders.some((folder) => folder !== '' && isSamePath(cwd, folder, platform));
+}
+
+/**
  * The session the Codex side panel of this window holds. Codex keeps one session loaded there, so it is the only
- * live session this window can open that is not a terminal's; with several, or none, it is not known.
+ * live session that `canOpen` takes and that is not a terminal's; with several, or none, it is not known. `canOpen`
+ * should take only this window's own: Codex's files do not say which window a session is in.
  */
 export function sidebarSession<R extends Pick<SessionRecord, 'id' | 'entrypoint'>>(records: readonly R[], canOpen: (record: R) => boolean): string | undefined {
   const here = records.filter((record) => !isTerminalSession(record) && canOpen(record));

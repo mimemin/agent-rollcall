@@ -34,11 +34,11 @@ the idle line.
 | Place | Signal | How fresh |
 | --- | --- | --- |
 | Claude Code, editor tab | The active tab of each editor group, matched to a record by its title, as the "seen" mark is (`tabSeen.ts`) | at once |
-| Any tool, terminal | `window.activeTerminal` is the terminal the session runs in (`TerminalMatcher`) | at once |
-| Codex, side panel | The one live session of this window that is not a terminal's: Codex keeps one loaded | when Codex loads it |
+| Codex and Copilot, terminal | `window.activeTerminal` is the terminal the session runs in (`TerminalMatcher`) | at once |
+| Codex, side panel | The one live session, not a terminal's, started at the root of this window's folder: Codex keeps one loaded | when Codex loads it |
 | Claude Code, side panel | The saved state of the view: `sessionID` (below) | up to a minute |
 | GitHub Copilot, Chat view | The saved state of the view: `sessionResource` (below) | up to a minute |
-| Claude Code and Copilot, opened from a card | The click itself, until VS Code saves the view again | at once |
+| Claude Code and Copilot, shown from a card | The click itself, until VS Code saves the view again | at once |
 
 ## The window's saved state
 
@@ -65,11 +65,28 @@ seconds apart. No command makes it flush. So after a switch inside a tool's own
 panel the mark stays on the session that was open for up to a minute. The file's
 own time is kept with what was read.
 
-**The click closes most of that gap.** A session opened from a card is known at
-once. It counts until the file is written again, and from then on the file counts,
-since at each save the view hands over its state as it is then (`panelSessions`).
-For Claude Code the click counts only while the official extension is set to open
-in the side panel; in a tab the tab rule sees it.
+**The click closes most of that gap.** A session shown from a card is known at
+once. It counts until a save made more than 5 seconds after the click, and from
+then on the file counts, since at each save the view hands over its state as it is
+then (`panelSessions`). The 5 seconds cover a save that lands before the panel has
+taken the new session. A click counts only when the session went to the side
+panel:
+
+- it was shown: Claude Code's open command or link did not fail, and Copilot's
+  link opened (a failed link falls back to the session picker, which marks nothing);
+- Claude Code is set to open sessions in the side panel;
+- the session has no tab of its own with its title. VS Code's opener and the
+  official extension show such a session in its tab, which the tab rule sees for
+  Claude Code and which is not seen for Copilot.
+
+Without the window's file (a window with no workspace, a remote extension host)
+nothing ends a click, so no click counts there and no side panel is marked.
+
+**Only what is needed is kept.** The tools take the session from a saved value and
+keep that, never the value itself: the Chat view's value also holds the unsent text.
+A read that fails (the file being written) keeps what was known and is tried again
+at the next look. A save redraws the view only when the session it names changed,
+or when it ends a click; a tab event only when the session tabs in front changed.
 
 ## Why not other signals
 
@@ -87,6 +104,11 @@ in the side panel; in a tab the tab rule sees it.
 - A side panel that is closed still holds its session, and its card keeps the mark.
 - A Copilot chat open in an editor tab is not seen: to an extension a chat tab does
   not say which session it holds.
-- Codex is marked only while exactly one side panel session of this window is live.
+- Codex is marked only while exactly one live side panel session was started at
+  the root of this window's folder. Codex's files do not say which window a session
+  is in: a second window on the same folder can make that one session look like
+  this window's.
+- A click can take the mark from a session in the other of Claude Code's two side
+  panels until the next save: it is not known which panel the session went to.
 - The keys and their shapes are VS Code's and the two extensions' own. A missing
   key or another shape reads as "not known", and no card is marked.

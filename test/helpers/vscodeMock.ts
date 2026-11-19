@@ -24,6 +24,12 @@ export const mock = {
   activeTab: undefined as unknown,
   /** The terminal in front. */
   activeTerminal: undefined as unknown,
+  /** Tabs open in the editor group besides the one in front. */
+  tabs: [] as unknown[],
+  /** Runs when a command is executed, to play the workbench's part; a throw is the command failing. */
+  onExecute: undefined as ((command: string) => void) | undefined,
+  /** What `env.openExternal` answers. */
+  externalResult: true,
   /** Listeners of the tab and tab-group events. */
   tabListeners: new Set<Listener>(),
   /** Listeners of `workspace.onDidChangeConfiguration`. */
@@ -46,6 +52,9 @@ export function resetMock(settings: Record<string, unknown> = {}): void {
   mock.officialInstalled = false;
   mock.activeTab = undefined;
   mock.activeTerminal = undefined;
+  mock.tabs = [];
+  mock.onExecute = undefined;
+  mock.externalResult = true;
   mock.tabListeners.clear();
   mock.configListeners.clear();
   mock.statusItem = undefined;
@@ -113,13 +122,14 @@ export const vscode = {
   MarkdownString,
   ThemeColor: class { constructor(readonly id: string) {} },
   TabInputWebview: class { constructor(readonly viewType: string) {} },
+  TabInputChat: class {},
   StatusBarAlignment: { Left: 1, Right: 2 },
   ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
   env: {
     language: 'en',
     uriScheme: 'vscode',
     clipboard: { writeText: (text: string) => { mock.clipboard.push(text); return Promise.resolve(); } },
-    openExternal: () => Promise.resolve(true),
+    openExternal: () => Promise.resolve(mock.externalResult),
   },
   workspace: {
     get workspaceFolders(): { uri: Uri }[] | undefined {
@@ -157,8 +167,10 @@ export const vscode = {
     get activeTerminal(): unknown { return mock.activeTerminal; },
     tabGroups: {
       get activeTabGroup(): { activeTab: unknown } { return { activeTab: mock.activeTab }; },
-      /** One editor group, with the active tab in front. */
-      get all(): { activeTab: unknown; tabs: unknown[] }[] { return [{ activeTab: mock.activeTab, tabs: mock.activeTab === undefined ? [] : [mock.activeTab] }]; },
+      /** One editor group, with the active tab in front and the other tabs behind it. */
+      get all(): { activeTab: unknown; tabs: unknown[] }[] {
+        return [{ activeTab: mock.activeTab, tabs: [...(mock.activeTab === undefined ? [] : [mock.activeTab]), ...mock.tabs] }];
+      },
       onDidChangeTabs: tabEvent,
       onDidChangeTabGroups: tabEvent,
     },
@@ -170,6 +182,7 @@ export const vscode = {
     },
     executeCommand: (command: string, ...args: unknown[]) => {
       mock.executed.push({ command, args });
+      mock.onExecute?.(command);
       return Promise.resolve(undefined);
     },
   },

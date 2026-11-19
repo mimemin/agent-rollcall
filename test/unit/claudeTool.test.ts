@@ -247,7 +247,7 @@ describe('the Claude Code tool', () => {
     expect(tool.isOpenHere({ ...running, id: `claude-code:${OTHER_SESSION}`, sessionId: OTHER_SESSION })).toBe(false);
   });
 
-  it.skipIf(!hasSqlite)('takes the session opened from a card into the side panel for the open one until VS Code saves the panel again', async () => {
+  it.skipIf(!hasSqlite)('takes the session shown from a card in the side panel for the open one until VS Code saves the panel again', async () => {
     const state = makeWindowState(sidePanel(OTHER_SESSION), 30);
     const { tool } = await created('webshop-01', { folders: [WEBSHOP], windowStorage: state.workspaceStorage });
     mock.settings['claudeCode.preferredLocation'] = 'sidebar';
@@ -260,5 +260,41 @@ describe('the Claude Code tool', () => {
     await tool.open(running);
 
     expect(tool.isOpenHere(running)).toBe(true);
+  });
+
+  /** The tool on a window saved 30 s ago with another session in the side panel, and its one running record. */
+  async function clicked(location: string) {
+    const state = makeWindowState(sidePanel(OTHER_SESSION), 30);
+    const made = await created('webshop-01', { folders: [WEBSHOP], windowStorage: state.workspaceStorage });
+    mock.settings['claudeCode.preferredLocation'] = location;
+    made.tool.start();
+    await vi.waitFor(() => expect(made.tool.getRecords()).toHaveLength(1), WAIT);
+    const [running] = made.tool.getRecords();
+    if (running === undefined) throw new Error('no record');
+    return { tool: made.tool, running };
+  }
+
+  it.skipIf(!hasSqlite)('does not take a click for the open session when sessions open in tabs', async () => {
+    const { tool, running } = await clicked('panel');
+    await tool.open(running);
+    expect(tool.isOpenHere(running)).toBe(false);
+  });
+
+  it.skipIf(!hasSqlite)('does not take a click for the open session when the session has a tab, which shows it instead', async () => {
+    const { tool, running } = await clicked('sidebar');
+    const tab = { label: running.title, input: new vscode.TabInputWebview('claudeVSCodePanel'), group: { viewColumn: 1 } };
+    switchTab(tab);
+    await tool.open(running);
+    switchTab({ label: 'notes.md', input: {}, group: { viewColumn: 1 } });
+    mock.tabs = [tab];
+    expect(tool.isOpenHere(running)).toBe(false);
+  });
+
+  it.skipIf(!hasSqlite)('does not take a click for the open session when the session could not be shown', async () => {
+    const { tool, running } = await clicked('sidebar');
+    mock.onExecute = () => { throw new Error('not registered'); };
+    mock.externalResult = false;
+    await tool.open(running);
+    expect(tool.isOpenHere(running)).toBe(false);
   });
 });

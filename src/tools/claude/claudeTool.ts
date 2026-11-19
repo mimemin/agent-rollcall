@@ -9,7 +9,7 @@ import { ClaudeCodeSource } from '../../sources/claude/claudeSource';
 import { resolveClaudeHome } from '../../sources/claude/paths';
 import type { Disposable } from '../../sources/sessionSource';
 import { fill, getStrings, type Strings } from '../../view/strings';
-import { panelSessions, type Opened } from '../openHere';
+import { clickPending, panelSessions, type Opened } from '../openHere';
 import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
 import { windowStateDb, WindowStateWatch } from '../windowState';
 import { ClosedSessions } from './closedSessions';
@@ -67,13 +67,20 @@ class ClaudeTool implements Tool {
   /** Set by `dispose()`: from then on nothing is read and nothing fires. */
   private disposed = false;
   /** What VS Code saved of the official extension's side panels: the session each one holds. */
-  private readonly windowState: WindowStateWatch;
-  /** The session last opened from a card into the side panel. */
+  private readonly windowState: WindowStateWatch<string[]>;
+  /** The session last shown from a card in the side panel, while it still decides. */
   private opened: Opened | undefined;
+  /** The ids of the records whose session tab is in front of an editor group; worked out once per change. */
+  private front: ReadonlySet<string> | undefined;
 
   constructor(private readonly host: ToolHost) {
     const workspaceState = host.context.workspaceState;
-    this.windowState = new WindowStateWatch(windowStateDb(host.context.storageUri?.fsPath), CLAUDE_PANEL_KEYS, () => this.fire());
+    this.windowState = new WindowStateWatch(
+      windowStateDb(host.context.storageUri?.fsPath),
+      CLAUDE_PANEL_KEYS,
+      (values) => CLAUDE_PANEL_KEYS.flatMap((key) => claudePanelSession(values.get(key)) ?? []),
+      (valueChanged) => this.onWindowState(valueChanged),
+    );
     // Per window: a reload ends the sessions, and their cards come back as closed ones from this list.
     this.closedSessions = new ClosedSessions({
       storage: {
@@ -169,29 +176,34 @@ class ClaudeTool implements Tool {
   }
 
   /**
-   * A session tab in front of an editor group, or the session a side panel of the official extension holds.
-   *
-   * Whether this window has the session open now: in the tab or the terminal in front, or in a side panel. True
-   * only when that is known, since a wrong mark is worse than none. Never throws.
+   * Whether this window has the session open now: its session tab in front of an editor group, or the session a
+   * side panel of the official extension holds. True only when that is known, since a wrong mark is worse than
+   * none. Never throws.
    */
   isOpenHere(record: SessionRecord): boolean {
     if (!this.check(record).canOpen) return false;
-    const tabs = vscode.window.tabGroups.all.flatMap((group) => (group.activeTab === undefined ? [] : [describeTab(group.activeTab)]));
-    const openable = openableRecords(this.getRecords(), workspaceFolderPaths(), officialInstalled(), process.platform);
-    if (recordsInFront(tabs, openable).includes(record.id)) return true;
+    if (this.frontIds().has(record.id)) return true;
     const state = this.windowState.snapshot();
-    const saved = CLAUDE_PANEL_KEYS.flatMap((key) => claudePanelSession(state.values.get(key)) ?? []);
-    return panelSessions(saved, state.writtenAt, this.opened).includes(record.sessionId);
+    return panelSessions(state.value ?? [], state.writtenAt, this.opened).includes(record.sessionId);
   }
 
   /** Marks the session seen, then opens it when this window can, or says why it cannot. Never starts a process. */
-  open(record: SessionRecord): Promise<void> {
-    // Opened into the side panel, the session is there before VS Code saves the panel's state again.
-    if (this.check(record).canOpen && prefersSidebar()) this.opened = { sessionId: record.sessionId, at: Date.now() };
-    return this.openNow(record).then(() => this.fire());
+  async open(record: SessionRecord): Promise<void> {
+    const shown = await this.openNow(record);
+    // Shown in the side panel, the session is there before VS Code saves the panel's state again. A session that has
+    // a tab is shown in its tab, which the tab rule sees.
+    if (shown && prefersSidebar() && !this.hasSessionTabTitled(record.title)) this.opened = { sessionId: record.sessionId, at: Date.now() };
+    this.fire();
   }
 
-  private openNow(record: SessionRecord): Promise<void> {
+  private hasSessionTabTitled(title: string | undefined): boolean {
+    return title !== undefined && vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) => {
+      const facts = describeTab(tab);
+      return isSessionTab(facts.viewType) && facts.label === title;
+    }));
+  }
+
+  private openNow(record: SessionRecord): Promise<boolean> {
     return openRecord(record, {
       markSeen: (id) => this.host.markSeen(id),
       check: (r) => this.check(r),
@@ -237,9 +249,28 @@ class ClaudeTool implements Tool {
     this.listeners.clear();
   }
 
+  /** A tab event redraws only when the sessions in front changed: most tab events are of files. */
   private onTabs(): void {
     this.tabWatcher.check();
-    this.fire();
+    const before = this.front === undefined ? undefined : [...this.front].join('\n');
+    this.front = undefined;
+    if ([...this.frontIds()].join('\n') !== before) this.fire();
+  }
+
+  private frontIds(): ReadonlySet<string> {
+    if (this.front === undefined) {
+      const tabs = vscode.window.tabGroups.all.flatMap((group) => (group.activeTab === undefined ? [] : [describeTab(group.activeTab)]));
+      const openable = openableRecords(this.getRecords(), workspaceFolderPaths(), officialInstalled(), process.platform);
+      this.front = new Set(recordsInFront(tabs, openable));
+    }
+    return this.front;
+  }
+
+  /** A new save of the window redraws when what it says changed, or when it ends a click. */
+  private onWindowState(valueChanged: boolean): void {
+    const hadClick = this.opened !== undefined;
+    if (!clickPending(this.windowState.snapshot().writtenAt, this.opened)) this.opened = undefined;
+    if (valueChanged || hadClick) this.fire();
   }
 
   private check(record: SessionRecord): ClaudeOpenCheck {
@@ -261,6 +292,7 @@ class ClaudeTool implements Tool {
 
   private fire(): void {
     if (this.disposed) return;
+    this.front = undefined;
     for (const listener of [...this.listeners]) {
       try {
         listener();

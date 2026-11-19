@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { getStrings } from '../../src/view/strings';
-import { checkCanOpen, describeCheck, OPEN_SIDEBAR_COMMAND, openRecord, sidebarSession } from '../../src/tools/codex/openSession';
+import { atFolderRoot, checkCanOpen, describeCheck, OPEN_SIDEBAR_COMMAND, openRecord, sidebarSession } from '../../src/tools/codex/openSession';
 import { isCodexCommand, TerminalMatcher } from '../../src/tools/codex/terminals';
 import type { SessionRecord } from '../../src/model/sessionRecord';
 
@@ -102,6 +102,17 @@ describe('Codex checkCanOpen', () => {
     expect(sidebarSession([side, other], () => true)).toBeUndefined();
     expect(sidebarSession([terminal], () => true)).toBeUndefined();
     expect(sidebarSession([], () => true)).toBeUndefined();
+  });
+
+  it('takes a session for the side panel\'s only at the root of one of this window\'s folders', () => {
+    const at = (cwd: string | undefined) => ({ cwd });
+    expect(atFolderRoot(at(CWD), [CWD], 'darwin')).toBe(true);
+    expect(atFolderRoot(at(`${CWD}/`), [CWD], 'darwin')).toBe(true);
+    // Another window, opened on a folder below this one's, has its sessions there.
+    expect(atFolderRoot(at(`${CWD}/packages/cart`), [CWD], 'darwin')).toBe(false);
+    expect(atFolderRoot(at(undefined), [CWD], 'darwin')).toBe(false);
+    expect(atFolderRoot(at(''), [CWD], 'darwin')).toBe(false);
+    expect(atFolderRoot(at(CWD), [''], 'darwin')).toBe(false);
   });
 
   it('names Codex in the missing-extension reason', () => {

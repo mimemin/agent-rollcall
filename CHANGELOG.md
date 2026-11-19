@@ -10,6 +10,20 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-11-19
+
+Not published.
+
+### Fixed
+
+- The open session's title is no longer given to a session that was not shown in the side panel: one that could not
+  be opened, one shown in its own tab instead, or a Copilot session whose link fell back to the session picker.
+- A Codex session of another window, opened on a folder below this one's, is no longer taken for this window's.
+- In a window without a workspace a click no longer marks a session for good.
+- A save of the window that could not be read no longer clears the marks for a minute.
+- Only the session is kept from the Chat view's saved state, not the unsent text beside it.
+- File tabs and the window's saves no longer redraw the view when the open sessions did not change.
+
 ## [0.6.1] - 2026-11-19
 
 Not published.
@@ -258,6 +272,7 @@ Not published. The first build.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.6.2]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#062---2026-11-19
 [0.6.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#061---2026-11-19
 [0.6.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#060---2026-11-19
 [0.5.8]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#058---2026-11-19

@@ -11,7 +11,7 @@ import type { Tool } from '../../src/tools/tool';
 import { getStrings } from '../../src/view/strings';
 import { chatOf, hasSqlite, makeAgentHostDb, makeWindowState } from '../helpers/agentHostDb';
 import { finishedTurn, shutdown, toJsonl } from '../helpers/copilotLines';
-import { mock, resetMock } from '../helpers/vscodeMock';
+import { mock, resetMock, vscode } from '../helpers/vscodeMock';
 
 vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode);
 
@@ -38,6 +38,7 @@ function tool(storage = '', settings: Record<string, unknown> = {}, workspaceSto
 }
 
 const commands = (): string[] => mock.executed.map((run) => run.command);
+const chatTabTitled = (label: string | undefined): { input: unknown; label: string | undefined } => ({ input: new vscode.TabInputChat(), label });
 
 describe('opening a Chat view session of Copilot', () => {
   beforeEach(() => {
@@ -131,6 +132,25 @@ describe('opening a Chat view session of Copilot', () => {
     expect(copilot.isOpenHere(record)).toBe(true);
     expect(copilot.isOpenHere(other)).toBe(false);
     expect(fired).toBeGreaterThan(0);
+  });
+
+  it.skipIf(!hasSqlite)('does not take a click for the open session when the link did not open', async () => {
+    const { storage } = makeAgentHostDb([chatOf(ON_DISK)]);
+    const copilot = tool(storage, emptyHome(), makeWindowState({}, 30).workspaceStorage);
+    copilot.start();
+    mock.onExecute = (command) => { if (command === 'vscode.open') throw new Error('no opener'); };
+    await copilot.open(record);
+    expect(commands()).toEqual(['vscode.open', CHAT_VIEW_FOCUS_COMMAND, PICK_SESSION_COMMAND]);
+    expect(copilot.isOpenHere(record)).toBe(false);
+  });
+
+  it.skipIf(!hasSqlite)('does not take a click for the open session when the session has a chat tab, which shows it instead', async () => {
+    const { storage } = makeAgentHostDb([chatOf(ON_DISK)]);
+    const copilot = tool(storage, emptyHome(), makeWindowState({}, 30).workspaceStorage);
+    copilot.start();
+    mock.tabs = [chatTabTitled(record.title)];
+    await copilot.open(record);
+    expect(copilot.isOpenHere(record)).toBe(false);
   });
 
   it('knows of no open session without what VS Code saved of the window', () => {

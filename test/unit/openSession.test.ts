@@ -190,6 +190,14 @@ describe('openRecord', () => {
     expect(fx.inform).not.toHaveBeenCalled();
   });
 
+  it('says whether it handed the session to the official extension', async () => {
+    await expect(openRecord(record(), effects())).resolves.toBe(true);
+    await expect(openRecord(record(), effects({ exec: () => Promise.reject(new Error('missing')) }))).resolves.toBe(true);
+    await expect(openRecord(record(), effects({ check: vi.fn(() => ({ canOpen: false, reason: 'otherWindow' }) as const) }))).resolves.toBe(false);
+    const failing = effects({ exec: () => Promise.reject(new Error('missing')), openUri: () => Promise.resolve(false) });
+    await expect(openRecord(record(), failing)).resolves.toBe(false);
+  });
+
   it('reports nothing when the command succeeds or the fallback opens', async () => {
     const viaCommand = effects();
     const viaUri = effects({ exec: () => Promise.reject(new Error('missing')) });

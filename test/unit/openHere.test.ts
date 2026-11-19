@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { claudePanelSession, CLAUDE_PANEL_KEYS } from '../../src/tools/claude/sidePanel';
 import { chatViewOwner, CHAT_VIEW_KEY } from '../../src/tools/copilot/chatView';
-import { panelSessions } from '../../src/tools/openHere';
+import { CLICK_GRACE_MS, clickPending, panelSessions } from '../../src/tools/openHere';
 import { readWindowState, windowStateDb, WindowStateWatch, WINDOW_STATE_POLL_MS } from '../../src/tools/windowState';
 import { hasSqlite } from '../helpers/agentHostDb';
 
@@ -13,16 +13,27 @@ const SESSION = '0a1b2c3d-0000-4000-8000-000000000001';
 const panelState = (sessionID: unknown): string => JSON.stringify({ webviewState: JSON.stringify({ isFullEditor: false, sessionID, sessionUpdatedAt: 1 }) });
 
 describe('panelSessions', () => {
+  const SAVED_AT = 1_000_000;
+
   it('takes what VS Code saved', () => {
-    expect(panelSessions(['a', 'b'], 100, undefined)).toEqual(['a', 'b']);
-    expect(panelSessions([], undefined, undefined)).toEqual([]);
+    expect(panelSessions(['a', 'b'], SAVED_AT, undefined)).toEqual(['a', 'b']);
+    expect(panelSessions([], SAVED_AT, undefined)).toEqual([]);
   });
 
-  it('takes the session opened from a card until VS Code has saved the panel again', () => {
-    expect(panelSessions(['a'], 100, { sessionId: 'b', at: 101 })).toEqual(['b']);
-    expect(panelSessions(['a'], undefined, { sessionId: 'b', at: 5 })).toEqual(['b']);
-    expect(panelSessions(['a'], 100, { sessionId: 'b', at: 100 })).toEqual(['a']);
-    expect(panelSessions(['a'], 200, { sessionId: 'b', at: 101 })).toEqual(['a']);
+  it('takes the session shown from a card until a save made after the panel took it', () => {
+    const click = { sessionId: 'b', at: SAVED_AT + 1 };
+    expect(panelSessions(['a'], SAVED_AT, click)).toEqual(['b']);
+    expect(clickPending(SAVED_AT, click)).toBe(true);
+    // A save in the moments after the click may still hold the session before.
+    expect(panelSessions(['a'], click.at + CLICK_GRACE_MS - 1, click)).toEqual(['b']);
+    expect(panelSessions(['a'], click.at + CLICK_GRACE_MS, click)).toEqual(['a']);
+    expect(clickPending(click.at + CLICK_GRACE_MS, click)).toBe(false);
+  });
+
+  it('knows nothing, and keeps no click, without a saved window', () => {
+    expect(panelSessions(['a'], undefined, { sessionId: 'b', at: 5 })).toEqual([]);
+    expect(clickPending(undefined, { sessionId: 'b', at: 5 })).toBe(false);
+    expect(clickPending(SAVED_AT, undefined)).toBe(false);
   });
 });
 
@@ -88,52 +99,74 @@ function stateFile(values: Record<string, string>): string {
 describe('readWindowState', () => {
   it.skipIf(!hasSqlite)('reads the keys asked for and nothing else', () => {
     const file = stateFile({ wanted: 'one', 'also wanted': 'two', other: 'three' });
-    expect(Object.fromEntries(readWindowState(file, ['wanted', 'also wanted', 'missing']))).toEqual({ wanted: 'one', 'also wanted': 'two' });
+    expect(Object.fromEntries(readWindowState(file, ['wanted', 'also wanted', 'missing']) ?? [])).toEqual({ wanted: 'one', 'also wanted': 'two' });
   });
 
-  it('reads nothing from a file that cannot be read, or for no keys', () => {
-    expect(readWindowState('nowhere.vscdb', ['wanted'], () => { throw new Error('unable to open'); }).size).toBe(0);
+  it('says when a file cannot be read, and reads nothing for no keys', () => {
+    expect(readWindowState('nowhere.vscdb', ['wanted'], () => { throw new Error('unable to open'); })).toBeUndefined();
+    const broken = { rows: () => { throw new Error('database disk image is malformed'); }, close: vi.fn() };
+    expect(readWindowState('a.vscdb', ['wanted'], () => broken)).toBeUndefined();
+    expect(broken.close).toHaveBeenCalledOnce();
     const open = vi.fn();
-    expect(readWindowState('a.vscdb', [], open).size).toBe(0);
+    expect(readWindowState('a.vscdb', [], open)?.size).toBe(0);
     expect(open).not.toHaveBeenCalled();
   });
 
   it('takes text a database hands over as bytes', () => {
     const rows = [{ key: 'wanted', value: new TextEncoder().encode('one') }, { key: 7, value: 'x' }, { key: 'odd', value: 7 }, null];
-    expect([...readWindowState('a.vscdb', ['wanted'], () => ({ rows: () => rows, close: () => undefined }))]).toEqual([['wanted', 'one']]);
+    expect([...(readWindowState('a.vscdb', ['wanted'], () => ({ rows: () => rows, close: () => undefined })) ?? [])]).toEqual([['wanted', 'one']]);
   });
 });
 
 describe('WindowStateWatch', () => {
+  /** A watch over a stand-in file whose time and value the test moves; it keeps the value's length only. */
   function watch(file: { path: string | undefined } = { path: 'a.vscdb' }) {
-    const state = { stamp: 1 as number | undefined, value: 'one' };
-    const open = vi.fn(() => ({ rows: () => [{ key: 'k', value: state.value }], close: () => undefined }));
+    const state = { stamp: 1 as number | undefined, value: 'one', fail: false };
+    const open = vi.fn(() => {
+      if (state.fail) throw new Error('database is locked');
+      return { rows: () => [{ key: 'k', value: state.value }], close: () => undefined };
+    });
     const changed = vi.fn();
-    const made = new WindowStateWatch(file.path, ['k'], changed, { open, writtenAt: () => state.stamp });
+    const made = new WindowStateWatch(file.path, ['k'], (values) => values.get('k')?.length, changed, { open, writtenAt: () => state.stamp });
     onTestFinished(() => made.dispose());
     return { state, open, changed, watch: made };
   }
 
-  it('reads the file again only when it was written again, and says so', () => {
+  it('reads the file again only when it was written again, and keeps only what it takes from it', () => {
     const { state, open, changed, watch: w } = watch();
-    expect(w.check().values.get('k')).toBe('one');
-    expect(w.snapshot()).toEqual({ values: new Map([['k', 'one']]), writtenAt: 1 });
-    state.value = 'two';
-    expect(w.check().values.get('k')).toBe('one');
+    expect(w.check()).toEqual({ value: 3, writtenAt: 1 });
+    state.value = 'three';
+    expect(w.check()).toEqual({ value: 3, writtenAt: 1 });
     state.stamp = 2;
-    expect(w.check()).toEqual({ values: new Map([['k', 'two']]), writtenAt: 2 });
-    expect(open).toHaveBeenCalledTimes(2);
+    expect(w.check()).toEqual({ value: 5, writtenAt: 2 });
+    state.stamp = 3;
+    expect(w.check()).toEqual({ value: 5, writtenAt: 3 });
+    expect(open).toHaveBeenCalledTimes(3);
+    expect(changed.mock.calls).toEqual([[true], [true], [false]]);
+    expect(JSON.stringify(w.snapshot())).not.toContain('three');
+  });
+
+  it('keeps what it knew when a read fails, and tries again at the next look', () => {
+    const { state, changed, watch: w } = watch();
+    w.check();
+    state.stamp = 2;
+    state.value = 'three';
+    state.fail = true;
+    expect(w.check()).toEqual({ value: 3, writtenAt: 1 });
+    state.fail = false;
+    expect(w.check()).toEqual({ value: 5, writtenAt: 2 });
     expect(changed).toHaveBeenCalledTimes(2);
   });
 
   it('knows nothing without a file, and forgets what it knew when the file goes', () => {
     const none = watch({ path: undefined });
-    expect(none.watch.check()).toEqual({ values: new Map() });
+    expect(none.watch.check()).toEqual({});
     expect(none.open).not.toHaveBeenCalled();
-    const { state, watch: w } = watch();
+    const { state, changed, watch: w } = watch();
     w.check();
     state.stamp = undefined;
-    expect(w.check()).toEqual({ values: new Map() });
+    expect(w.check()).toEqual({});
+    expect(changed.mock.calls).toEqual([[true], [true]]);
   });
 
   it('looks every few seconds once started, and no more once disposed', () => {

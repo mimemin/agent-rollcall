@@ -163,18 +163,21 @@ async function settleLocation(fx: OpenRecordEffects): Promise<boolean> {
 /**
  * Marks the session seen, then opens it when this window can, or says why it cannot; a jump that
  * fails is reported once, naming the session. Starts no process itself (opening a closed session
- * makes the official extension start it) and never rejects.
+ * makes the official extension start it) and never rejects. True when the session was handed to the
+ * official extension to show.
  */
-export async function openRecord(record: SessionRecord, fx: OpenRecordEffects): Promise<void> {
+export async function openRecord(record: SessionRecord, fx: OpenRecordEffects): Promise<boolean> {
   fx.markSeen(record.id);
   const check = fx.check(record);
   if (!check.canOpen) {
     fx.inform(fx.strings[`open.${check.reason}`]);
-    return;
+    return false;
   }
   // A session that runs is shown where it is. A closed one opens by the preferred location.
-  if (record.state === 'closed' && !(await settleLocation(fx))) return;
+  if (record.state === 'closed' && !(await settleLocation(fx))) return false;
   if (!(await openSession(record.sessionId, fx.exec, fx.openUri, fx.scheme))) {
     fx.warn(fill(fx.strings['open.failed'], noticeTitle(record)));
+    return false;
   }
+  return true;
 }

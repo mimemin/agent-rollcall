@@ -10,7 +10,7 @@ import type { Disposable } from '../../sources/sessionSource';
 import { fill, getStrings, type Strings } from '../../view/strings';
 import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
 import { CODEX_INFO } from './info';
-import { checkCanOpen, CODEX_EXTENSION_ID, describeCheck, isTerminalSession, openRecord, sidebarSession } from './openSession';
+import { atFolderRoot, checkCanOpen, CODEX_EXTENSION_ID, describeCheck, isTerminalSession, openRecord, sidebarSession } from './openSession';
 import { TerminalMatcher } from './terminals';
 
 /** The setting that names the Codex home; a change starts the tool again. */
@@ -126,18 +126,20 @@ class CodexTool implements Tool {
   }
 
   /**
-   * The terminal in front, or the one session the Codex side panel of this window holds.
-   *
-   * Whether this window has the session open now: in the tab or the terminal in front, or in a side panel. True
-   * only when that is known, since a wrong mark is worse than none. Never throws.
+   * Whether this window has the session open now: the terminal in front, or the one session the Codex side panel of
+   * this window holds, a live one started at the root of this window's folder. True only when that is known, since
+   * a wrong mark is worse than none. Never throws.
    */
   isOpenHere(record: SessionRecord): boolean {
     if (isTerminalSession(record)) {
       const terminal = this.terminalOf(record);
       return terminal !== undefined && terminal === vscode.window.activeTerminal;
     }
-    const canOpen = (r: SessionRecord): boolean => checkCanOpen(r, workspaceFolderPaths(), extensionInstalled(), process.platform).canOpen;
-    return sidebarSession(this.getRecords(), canOpen) === record.id;
+    const folders = workspaceFolderPaths();
+    const installed = extensionInstalled();
+    const ours = (r: SessionRecord): boolean =>
+      checkCanOpen(r, folders, installed, process.platform).canOpen && atFolderRoot(r, folders, process.platform);
+    return sidebarSession(this.getRecords(), ours) === record.id;
   }
 
   open(record: SessionRecord): Promise<void> {
