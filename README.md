@@ -17,7 +17,7 @@ reorders them.
 from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
 will replace it.*
 
-> **Status: pre-release.** No version has been published yet. The current build is 0.5.6
+> **Status: pre-release.** No version has been published yet. The current build is 0.5.7
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
 > VS Code on Windows. Codex and GitHub Copilot support were built and tried on macOS; nobody else has tried them,
 > and they have not run on Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic,
@@ -88,6 +88,9 @@ GitHub Copilot's terminal sessions leave the list when `copilot` exits. Closing 
 leaves no trace in Copilot's files, so its card cannot follow at once: with nothing running and no new activity for
 30 minutes it reads *Idle*, and after 12 hours without activity it leaves the list. A session closed while it waits
 for your answer keeps reading *Waiting for you* until then.
+
+VS Code may also end a Chat view session seconds after its answer, when you had already left the chat. Its card
+then stays as *Your turn* for as long as VS Code itself shows that chat as unread, and goes when you open it.
 
 ## Install
 

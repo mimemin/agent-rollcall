@@ -4,6 +4,7 @@
 // runtime's, which VS Code keeps as `sdkSessionId` beside its own in the agent host's database. Only the host's id
 // opens the session the user has; the id on disk opens a second copy of it, of another kind
 // (docs/design/copilot-internals.md, "Opening a session").
+import { statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { SESSION_ID } from '../../sources/copilot/paths';
 
@@ -15,6 +16,10 @@ export const HOST_LINK_SCHEME = 'agent-host-session';
 const PLAIN_OWNER = /^([a-z][a-z0-9-]*):\/([A-Za-z0-9_-]+)$/;
 /** The chats whose runtime data mentions a text; the one table and the two columns this build reads. */
 export const CHATS_OF_SESSION = 'SELECT owner_session_uri AS owner, provider_data AS data FROM chats_v2 WHERE provider_data LIKE ?';
+/** The chats VS Code shows as unread: not read, not archived, not deleted. */
+export const UNREAD_CHATS = 'SELECT provider_data AS data FROM chats_v2 WHERE is_read = 0 AND archived = 0 AND tombstoned = 0';
+/** The longest the unread sessions are kept without asking the database again. */
+export const UNREAD_MAX_AGE_MS = 30_000;
 
 /**
  * The link for a host session `<provider>:/<id>`: `agent-host-session://<provider>/<id>`. Undefined for any other
@@ -54,14 +59,29 @@ export const openWithNodeSqlite: OpenDatabase = (path) => {
   return { rows: (sql, ...params) => db.prepare(sql).all(...params), close: () => db.close() };
 };
 
-function ownerOf(row: unknown, sessionId: string): string | undefined {
+/** The id on disk of the session a chat row runs, from its `provider_data`. */
+function sdkSessionOf(row: unknown): string | undefined {
   if (typeof row !== 'object' || row === null) return undefined;
-  const { owner, data } = row as { owner?: unknown; data?: unknown };
-  if (typeof owner !== 'string' || typeof data !== 'string') return undefined;
+  const { data } = row as { data?: unknown };
+  if (typeof data !== 'string') return undefined;
   try {
-    return (JSON.parse(data) as { sdkSessionId?: unknown } | null)?.sdkSessionId === sessionId ? owner : undefined;
+    const id = (JSON.parse(data) as { sdkSessionId?: unknown } | null)?.sdkSessionId;
+    return typeof id === 'string' ? id : undefined;
   } catch {
     return undefined;
+  }
+}
+
+function ownerOf(row: unknown, sessionId: string): string | undefined {
+  const owner = (row as { owner?: unknown } | null)?.owner;
+  return typeof owner === 'string' && sdkSessionOf(row) === sessionId ? owner : undefined;
+}
+
+function closeQuietly(db: HostDatabase | undefined): void {
+  try {
+    db?.close();
+  } catch {
+    // Nothing was written; an unclosed read handle goes with the process.
   }
 }
 
@@ -83,12 +103,69 @@ export function findHostSession(paths: readonly string[], sessionId: string, ope
     } catch {
       // Not there, not this shape, or busy: the next place, then the caller's fallback.
     } finally {
-      try {
-        db?.close();
-      } catch {
-        // Nothing was written; an unclosed read handle goes with the process.
-      }
+      closeQuietly(db);
     }
   }
   return undefined;
+}
+
+/**
+ * The ids on disk of the sessions whose chat VS Code shows as unread, from the first database at `paths` that can
+ * be read; none when none can. VS Code marks a chat unread when its answer came while the chat was not on screen,
+ * and read when the user opens it.
+ */
+export function unreadSessions(paths: readonly string[], open: OpenDatabase = openWithNodeSqlite): string[] {
+  for (const path of paths) {
+    let db: HostDatabase | undefined;
+    try {
+      db = open(path);
+      const ids = db.rows(UNREAD_CHATS).map(sdkSessionOf).filter((id): id is string => id !== undefined && SESSION_ID.test(id));
+      return [...new Set(ids)];
+    } catch {
+      // Not there, not this shape, or busy: the next place.
+    } finally {
+      closeQuietly(db);
+    }
+  }
+  return [];
+}
+
+/** The size and time of each database and of its write-ahead log, where VS Code's writes land first. */
+function fileStamps(paths: readonly string[]): string {
+  return paths.flatMap((path) => [path, `${path}-wal`]).map((file) => {
+    try {
+      const info = statSync(file);
+      return `${info.size}:${info.mtimeMs}`;
+    } catch {
+      return '-';
+    }
+  }).join('|');
+}
+
+/**
+ * The unread sessions, asked of the database only when its files changed, when the caller needs them fresh, or
+ * after `UNREAD_MAX_AGE_MS`: the list is wanted at every pass of the reader, and the database is VS Code's.
+ */
+export class UnreadRecord {
+  private ids: readonly string[] = [];
+  private stamp: string | undefined;
+  private readAt = Number.NEGATIVE_INFINITY;
+
+  constructor(
+    private readonly paths: readonly string[],
+    private readonly open: OpenDatabase = openWithNodeSqlite,
+    private readonly stampOf: (paths: readonly string[]) => string = fileStamps,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  read(fresh: boolean): readonly string[] {
+    const now = this.now();
+    const stamp = this.stampOf(this.paths);
+    if (fresh || stamp !== this.stamp || now - this.readAt >= UNREAD_MAX_AGE_MS) {
+      this.ids = unreadSessions(this.paths, this.open);
+      this.stamp = stamp;
+      this.readAt = now;
+    }
+    return this.ids;
+  }
 }

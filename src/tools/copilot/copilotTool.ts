@@ -10,7 +10,7 @@ import type { Disposable } from '../../sources/sessionSource';
 import { fill, getStrings, type Strings } from '../../view/strings';
 import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
 import { TerminalMatcher } from '../terminalMatcher';
-import { agentHostDbPaths, findHostSession, hostSessionLink } from './agentHost';
+import { agentHostDbPaths, findHostSession, hostSessionLink, UnreadRecord } from './agentHost';
 import { COPILOT_INFO } from './info';
 import {
   CHAT_VIEW_FOCUS_COMMAND, checkCanOpen, COPILOT_EXTENSION_ID, describeCheck, isTerminalSession, openChatSession, openRecord,
@@ -47,8 +47,11 @@ class CopilotTool implements Tool {
   private disposed = false;
   /** The terminals of this window running `copilot`, as shell integration reported them since the extension started. */
   private readonly terminals = new TerminalMatcher<vscode.Terminal>(process.platform, isCopilotCommand);
+  /** The sessions VS Code itself shows as unread, from its own record. */
+  private readonly unread: UnreadRecord;
 
   constructor(private readonly host: ToolHost) {
+    this.unread = new UnreadRecord(agentHostDbPaths(host.storage));
     const w = vscode.window;
     this.subscriptions = [
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.fire()),
@@ -82,6 +85,7 @@ class CopilotTool implements Tool {
     const next = new CopilotSource({
       home: this.home,
       seenAt: (id) => this.host.seenAt(id),
+      unread: (fresh) => this.unread.read(fresh),
       dismissedAt: (id) => this.host.dismissedAt(id),
     });
     this.source = next;

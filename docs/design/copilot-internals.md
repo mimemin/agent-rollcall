@@ -154,6 +154,11 @@ and an empty `inuse.<pid>.hold`. A `sweep` removes locks of dead pids (not seen)
   window's sessions. After the session was closed in the UI there was no
   `session.shutdown`, and the lock and the process were still there. **A lock
   here does not mean the session is open.**
+- **Chat view, Windows (VS Code 1.147.0, 2026-11-19):** the session stays held
+  while its chat is on screen. Once the user has left the chat, `session.shutdown`
+  (`routine`) follows the end of the turn by about 10 to 16 seconds, and the lock
+  goes with it. So an answer that comes after the user walked away is followed at
+  once by the end of the session. Opening the chat again resumes it.
 - **Empty sessions:** the Chat view also made folders holding a lock and no
   `events.jsonl`. One was deleted about 5 minutes later, another stayed. A
   session without `events.jsonl` is not a session to show.
@@ -215,6 +220,22 @@ tab in front to the Chat view. A protocol link `<product>://file/<folder>?sessio
 (`security.promptForLocalFileProtocolHandling`); with `copilotCliSession=<id on
 disk>` it asks the agent host to import the session. To an extension a chat tab is
 an empty `TabInputChat`, which does not say what it holds.
+
+## Read marks
+
+`chats_v2` in VS Code's `agent-host.db` (see "Opening a session") also carries
+`is_read`, `archived` and `tombstoned`, each 0 or 1. `is_read` is 0 for a chat whose
+answer came while it was not on screen, and 1 once the user opened it. On
+2026-11-19 it matched the unread dots of VS Code's session list exactly (2 of 8).
+
+The reader uses it for one thing: a Chat view session that has ended (shut down,
+or no running process holds its lock) stays listed while its chat is unread, not
+archived and not deleted, with its turn closed and an answer to read. It reads
+*Your turn* since that answer. When VS Code marks it read, or after the 12 hours,
+it goes. Without the record, an ended session is not listed, as before.
+
+The database is asked again only when it or its `-wal` file changed size or time,
+on the pass where a held session was let go, and at least every 30 seconds.
 
 ## What the reader reports
 

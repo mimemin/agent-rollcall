@@ -28,10 +28,16 @@ async function session(lines: object[] | null, { id = SESSION, client = TERMINAL
   return folder;
 }
 
-function source(now = ms(60), { alive = [PID], seen = {} as Record<string, number> } = {}): CopilotSource {
+interface SourceOptions { alive?: number[]; seen?: Record<string, number>; unread?: (fresh: boolean) => readonly string[] }
+
+function source(now = ms(60), { alive = [PID], seen = {}, unread }: SourceOptions = {}): CopilotSource {
   if (home === undefined) throw new Error('no home');
-  return new CopilotSource({ home, seenAt: (id) => seen[id], now: () => now, isAlive: (pid) => alive.includes(pid), pollMs: 0 });
+  return new CopilotSource({ home, seenAt: (id) => seen[id], now: () => now, isAlive: (pid) => alive.includes(pid), pollMs: 0, unread });
 }
+
+/** A Chat view session that answered and was then shut down, its lock gone: what VS Code leaves of a chat the user walked away from. */
+const ended = (): object[] => [...finishedTurn(), shutdown(15)];
+const unreadIt = { unread: (): string[] => [SESSION] };
 
 async function read(src: CopilotSource) {
   await src.refresh();
@@ -115,6 +121,58 @@ describe('CopilotSource', () => {
     expect((await read(source(ms(1) + QUIET_MS)))[0]?.state).toBe('idle');
     expect(await read(source(ms(1) + STALE_MS))).toHaveLength(1);
     expect(await read(source(ms(1) + STALE_MS + 1))).toEqual([]);
+  });
+
+  it('keeps a Chat view session that ended with an answer VS Code still shows as unread', async () => {
+    await session(ended(), { client: CHAT_CLIENT, pid: null });
+    expect(await read(source())).toEqual([]);
+    expect(await read(source(ms(60), unreadIt))).toMatchObject([{ id: RECORD_ID, state: 'yourTurn', stateSince: ms(5), entrypoint: CHAT_CLIENT }]);
+  });
+
+  it('keeps it too when the lock is still there, held by a process that is gone or one that outlives the session', async () => {
+    await session(ended(), { client: CHAT_CLIENT });
+    expect(await read(source(ms(60), { ...unreadIt, alive: [] }))).toHaveLength(1);
+    expect(await read(source(ms(60), unreadIt))).toHaveLength(1);
+    await session(finishedTurn(), { client: CHAT_CLIENT });
+    expect(await read(source(ms(60), { ...unreadIt, alive: [] }))).toHaveLength(1);
+  });
+
+  it('lets an ended session go once VS Code shows it as read, and for good after twelve hours', async () => {
+    await session(ended(), { client: CHAT_CLIENT, pid: null });
+    let unread = [SESSION];
+    const src = source(ms(60), { unread: () => unread });
+    expect(await read(src)).toHaveLength(1);
+    unread = [];
+    expect(await read(src)).toEqual([]);
+    expect(await read(source(ms(15) + STALE_MS, unreadIt))).toHaveLength(1);
+    expect(await read(source(ms(15) + STALE_MS + 1, unreadIt))).toEqual([]);
+  });
+
+  it('does not keep an ended session that has no answer to read, or one of a terminal', async () => {
+    await session([...open(), shutdown(3)], { client: CHAT_CLIENT, pid: null });
+    expect(await read(source(ms(60), unreadIt))).toEqual([]);
+    await session([...open(), permissionAsked(2, 'r1')], { client: CHAT_CLIENT, pid: null });
+    expect(await read(source(ms(60), unreadIt))).toEqual([]);
+    await session(ended(), { client: TERMINAL_CLIENT, pid: null });
+    expect(await read(source(ms(60), unreadIt))).toEqual([]);
+  });
+
+  it('asks VS Code afresh on the pass a live session ends, so its card does not blink', async () => {
+    const folder = await session(finishedTurn(), { client: CHAT_CLIENT });
+    const asked: boolean[] = [];
+    const src = source(ms(60), { unread: (fresh) => { asked.push(fresh); return [SESSION]; } });
+    await read(src);
+    await read(src);
+    await unlink(join(folder, `inuse.${PID}.lock`));
+    expect(await read(src)).toHaveLength(1);
+    await read(src);
+    expect(asked).toEqual([false, false, true, false]);
+  });
+
+  it('reads nothing outside the session folders for an id VS Code names, and survives a record that cannot be read', async () => {
+    await session(ended(), { client: CHAT_CLIENT, pid: null });
+    expect(await read(source(ms(60), { unread: () => ['..', 'no-such-session', SESSION] }))).toHaveLength(1);
+    expect(await read(source(ms(60), { unread: () => { throw new Error('busy'); } }))).toEqual([]);
   });
 
   it('keeps a quiet Chat view session that runs a tool or waits', async () => {

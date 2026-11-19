@@ -1,7 +1,9 @@
 // The GitHub Copilot source: one `SessionRecord` per live session (docs/design/copilot-internals.md). A session is
-// live while a process that is still running holds its in-use lock. A terminal session's lock goes with it; a Chat
-// view session's lock outlives the session, so its card settles by time instead. Read-only and defensive: nothing
-// here throws or rejects, and nothing is ever written under the Copilot home.
+// live while a process that is still running holds its in-use lock. A terminal session's lock goes with it. A Chat
+// view session's lock may outlive the session, so its card settles by time instead; or VS Code shuts the session
+// down seconds after its turn, once the user has left the chat. A Chat view session that ended that way stays
+// listed for as long as VS Code itself shows its answer as unread. Read-only and defensive: nothing here throws or
+// rejects, and nothing is ever written under the Copilot home.
 import { watch, type FSWatcher } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
@@ -32,6 +34,11 @@ export interface CopilotSourceOptions {
   dismissedAt?(recordId: string): number | undefined;
   now?(): number;
   isAlive?(pid: number): boolean;
+  /**
+   * The ids of the sessions VS Code itself shows as unread; none when left out. Asked at every pass, so it must be
+   * cheap; `fresh` is true on the pass a live session ended, when an old answer would drop its card for a moment.
+   */
+  unread?(fresh: boolean): readonly string[];
   /** 0 disables the timer and the watcher (tests call refresh()). */
   pollMs?: number;
 }
@@ -81,6 +88,8 @@ export class CopilotSource implements SessionSource {
   private readonly isAlive: (pid: number) => boolean;
   private readonly pollMs: number;
   private readonly sessions = new Map<string, Session>();
+  /** The sessions a process held at the last pass. */
+  private held = new Set<string>();
   private scanDue = true;
   private scannedAt = Number.NEGATIVE_INFINITY;
   private records: SessionRecord[] = [];
@@ -191,11 +200,13 @@ export class CopilotSource implements SessionSource {
   private async pass(): Promise<void> {
     try {
       const now = this.now();
-      const live = await this.liveSessions(now);
+      const held = new Set(await this.liveSessions(now));
       if (this.disposed) return;
-      const liveSet = new Set(live);
-      for (const id of [...this.sessions.keys()]) if (!liveSet.has(id)) this.sessions.delete(id);
-      for (const id of live) {
+      const unread = this.unreadSessions(held);
+      const listed = [...new Set([...held, ...unread])].sort();
+      const listedSet = new Set(listed);
+      for (const id of [...this.sessions.keys()]) if (!listedSet.has(id)) this.sessions.delete(id);
+      for (const id of listed) {
         if (this.disposed) return;
         const folder = join(this.root, id);
         let session = this.sessions.get(id);
@@ -206,7 +217,7 @@ export class CopilotSource implements SessionSource {
         session.summary = await session.reader.refresh();
         await this.readWorkspace(folder, session);
       }
-      if (!this.disposed) this.publish(live, now);
+      if (!this.disposed) this.publish(listed, now, held, unread);
     } catch {
       // Nothing above is expected to throw; refresh() must not reject if it does.
     }
@@ -230,6 +241,17 @@ export class CopilotSource implements SessionSource {
     return live;
   }
 
+  /** The sessions VS Code shows as unread, by the names their folders may have. Asked afresh when a held session was let go. */
+  private unreadSessions(held: ReadonlySet<string>): Set<string> {
+    const fresh = [...this.held].some((id) => !held.has(id));
+    this.held = new Set(held);
+    try {
+      return new Set((this.options.unread?.(fresh) ?? []).filter((id) => SESSION_ID.test(id)));
+    } catch {
+      return new Set();
+    }
+  }
+
   /** `workspace.yaml` is rewritten in place: it is read again when its size or time changes. */
   private async readWorkspace(folder: string, session: Session): Promise<void> {
     const path = join(folder, 'workspace.yaml');
@@ -244,14 +266,14 @@ export class CopilotSource implements SessionSource {
     }
   }
 
-  private publish(live: string[], now: number): void {
-    const records = live.flatMap((id) => {
+  private publish(listed: string[], now: number, held: ReadonlySet<string>, unread: ReadonlySet<string>): void {
+    const records = listed.flatMap((id) => {
       const session = this.sessions.get(id);
       const summary = session?.summary;
       if (session === undefined || summary === undefined) return [];
       this.format.sawVersion(summary.version);
       for (const kind of summary.formatNotes ?? []) this.format.add(kind);
-      return this.assemble(id, summary, session.workspace, now) ?? [];
+      return this.assemble(id, summary, session.workspace, now, held.has(id), unread.has(id)) ?? [];
     });
     // A new note fires the listeners too, with the records unchanged.
     const serialised = JSON.stringify(records) + this.format.key();
@@ -267,15 +289,21 @@ export class CopilotSource implements SessionSource {
     }
   }
 
-  /** The record for one live session; undefined for one not listed (empty, ended, of another client, or left behind). */
-  private assemble(sessionId: string, s: CopilotSummary, w: WorkspaceInfo, now: number): SessionRecord | undefined {
-    if (!s.started || s.shutDown || w.client === undefined) return undefined;
+  /**
+   * The record for one session; undefined for one not listed (empty, of another client, left behind, or ended with
+   * nothing left to read). `held`: a running process holds its lock. `unread`: VS Code shows it as unread.
+   */
+  private assemble(sessionId: string, s: CopilotSummary, w: WorkspaceInfo, now: number, held: boolean, unread: boolean): SessionRecord | undefined {
+    if (!s.started || w.client === undefined) return undefined;
     if (w.client !== CHAT_CLIENT && w.client !== TERMINAL_CLIENT) {
       this.format.add('client-name');
       return undefined;
     }
     const silentFor = now - (s.lastLineAt ?? s.startedAt ?? 0);
     const chat = w.client === CHAT_CLIENT;
+    // An ended session is listed only for an answer of a Chat view session that VS Code still shows as unread.
+    const ended = s.shutDown || !held;
+    if (ended && !(chat && unread && !s.turnOpen && !s.waiting && s.lastTextAt !== undefined)) return undefined;
     if (chat && silentFor > STALE_MS) return undefined;
     const settled = chat && !s.waiting && !s.toolOpen && silentFor >= QUIET_MS;
     const running = s.turnOpen && !settled;
@@ -303,7 +331,8 @@ export class CopilotSource implements SessionSource {
       state,
       stateDetail: s.waiting ? s.waitLabel : undefined,
       endsWithQuestion: asksUser,
-      stateSince: running || s.waiting ? s.turnChangedAt : Math.max(s.turnChangedAt ?? 0, s.lastTextAt ?? 0) || undefined,
+      // An ended session has waited since its answer, not since it was shut down.
+      stateSince: running || s.waiting ? s.turnChangedAt : ended ? s.lastTextAt : Math.max(s.turnChangedAt ?? 0, s.lastTextAt ?? 0) || undefined,
       startedAt: s.startedAt,
       title: tidy(w.name, MAX_TITLE) ?? s.firstUserText ?? sessionId.slice(0, 8),
       cwd,

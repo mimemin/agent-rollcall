@@ -1,4 +1,7 @@
 // GitHub Copilot as a tool, against a stand-in `vscode` module: where a click on a Chat view session leads.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { SessionRecord } from '../../src/model/sessionRecord';
 import { CHAT_CLIENT } from '../../src/sources/copilot/paths';
@@ -6,7 +9,8 @@ import { COPILOT_FACTORY } from '../../src/tools/copilot/copilotTool';
 import { CHAT_VIEW_FOCUS_COMMAND, PICK_SESSION_COMMAND } from '../../src/tools/copilot/openSession';
 import type { Tool } from '../../src/tools/tool';
 import { getStrings } from '../../src/view/strings';
-import { hasSqlite, makeAgentHostDb } from '../helpers/agentHostDb';
+import { chatOf, hasSqlite, makeAgentHostDb } from '../helpers/agentHostDb';
+import { finishedTurn, shutdown, toJsonl } from '../helpers/copilotLines';
 import { mock, resetMock } from '../helpers/vscodeMock';
 
 vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode);
@@ -19,7 +23,7 @@ const record: SessionRecord = {
 };
 
 /** The tool, with the extension's storage folder at `storage`: VS Code's agent-host database is looked for beside it. */
-function tool(storage = ''): Tool {
+function tool(storage = '', settings: Record<string, unknown> = {}): Tool {
   const created = COPILOT_FACTORY.create({
     context: {} as never,
     storage,
@@ -27,7 +31,7 @@ function tool(storage = ''): Tool {
     dismissedAt: () => undefined,
     waitsAsideAt: () => undefined,
     markSeen: () => undefined,
-    setting: () => undefined,
+    setting: <T>(key: string) => settings[key] as T | undefined,
   });
   onTestFinished(() => created.dispose());
   return created;
@@ -43,9 +47,7 @@ describe('opening a Chat view session of Copilot', () => {
   });
 
   it.skipIf(!hasSqlite)('opens the agent-host session VS Code has for it, by the link VS Code\'s own opener takes', async () => {
-    const { storage } = makeAgentHostDb([
-      { owner: 'copilotcli:/host-session-1', providerData: JSON.stringify({ sdkSessionId: ON_DISK }) },
-    ]);
+    const { storage } = makeAgentHostDb([chatOf(ON_DISK)]);
     const copilot = tool(storage);
     await copilot.open(record);
     await copilot.open(record);
@@ -72,5 +74,28 @@ describe('opening a Chat view session of Copilot', () => {
 
   it('can open a Chat view session of this window', () => {
     expect(tool().checkCanOpen(record, getStrings('en'))).toEqual({ canOpen: true });
+  });
+
+  it.skipIf(!hasSqlite)('lists an ended Chat view session while VS Code\'s record shows it as unread', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'rollcall-copilot-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const folder = join(home, 'session-state', ON_DISK);
+    mkdirSync(folder, { recursive: true });
+    // The tool reads the real clock: the lines are a minute old, a second apart.
+    const recent = (lines: object[]): object[] => lines.map((line, i) => ({ ...line, timestamp: new Date(Date.now() - 60_000 + i * 1000).toISOString() }));
+    writeFileSync(join(folder, 'events.jsonl'), toJsonl(recent([...finishedTurn(), shutdown(15)])));
+    writeFileSync(join(folder, 'workspace.yaml'), `id: ${ON_DISK}\ncwd: ${WEBSHOP}\nclient_name: ${CHAT_CLIENT}\nname: Fix the cart\n`);
+    const unread = makeAgentHostDb([chatOf(ON_DISK, 'host-session-1', { unread: true })]);
+    const read = makeAgentHostDb([chatOf(ON_DISK)]);
+
+    const listing = tool(unread.storage, { copilotHome: home });
+    await listing.start();
+    await listing.refresh();
+    const silent = tool(read.storage, { copilotHome: home });
+    await silent.start();
+    await silent.refresh();
+
+    expect(listing.getRecords().map((r) => r.sessionId)).toEqual([ON_DISK]);
+    expect(silent.getRecords()).toEqual([]);
   });
 });

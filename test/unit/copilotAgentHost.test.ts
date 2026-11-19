@@ -2,8 +2,10 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { agentHostDbPaths, findHostSession, hostSessionLink, type HostDatabase } from '../../src/tools/copilot/agentHost';
-import { hasSqlite, makeAgentHostDb } from '../helpers/agentHostDb';
+import {
+  agentHostDbPaths, findHostSession, hostSessionLink, UNREAD_MAX_AGE_MS, UnreadRecord, unreadSessions, type HostDatabase,
+} from '../../src/tools/copilot/agentHost';
+import { chatOf, hasSqlite, makeAgentHostDb } from '../helpers/agentHostDb';
 
 const ON_DISK = 'disk-session-1';
 const OWNER = 'copilotcli:/host-session-1';
@@ -70,9 +72,7 @@ describe('findHostSession', () => {
 
   it.skipIf(!hasSqlite)('reads a real database, and only reads', () => {
     const { database: path } = makeAgentHostDb([
-      { owner: 'copilotcli:/another', providerData: data('disk-session-2') },
-      { owner: OWNER, providerData: data(ON_DISK) },
-      { owner: 'copilotcli:/no-runtime', providerData: '{}' },
+      chatOf('disk-session-2', 'another'), chatOf(ON_DISK), { owner: 'copilotcli:/no-runtime', providerData: '{}' },
     ]);
     expect(findHostSession([path], ON_DISK)).toBe(OWNER);
     expect(findHostSession([path], 'disk-session-9')).toBeUndefined();
@@ -83,5 +83,50 @@ describe('findHostSession', () => {
     const missing = join(path, '..', 'not-there.db');
     expect(findHostSession([missing], ON_DISK)).toBeUndefined();
     expect(existsSync(missing)).toBe(false);
+  });
+});
+
+describe('unreadSessions', () => {
+  it('names the sessions on disk whose chat VS Code shows as unread', () => {
+    const rows = [{ data: data(ON_DISK) }, { data: '{}' }, { data: 'not json' }, { data: data('x%') }, null, { data: data('disk-session-2') }];
+    expect(unreadSessions(['a.db'], () => database(rows))).toEqual([ON_DISK, 'disk-session-2']);
+  });
+
+  it('names none when the record cannot be read', () => {
+    expect(unreadSessions(['a.db'], () => { throw new Error('unable to open'); })).toEqual([]);
+  });
+
+  it.skipIf(!hasSqlite)('leaves out a chat that is read, archived or deleted', () => {
+    const { database: path } = makeAgentHostDb([
+      chatOf(ON_DISK, 'h1', { unread: true }), chatOf('disk-session-2', 'h2'), chatOf('disk-session-3', 'h3', { unread: true, archived: true }),
+      chatOf('disk-session-4', 'h4', { unread: true, tombstoned: true }),
+    ]);
+    expect(unreadSessions([path])).toEqual([ON_DISK]);
+  });
+});
+
+describe('UnreadRecord', () => {
+  /** A record over a database that answers `ids`, with a clock and a file stamp the test moves. */
+  function record() {
+    const state = { ids: [ON_DISK], stamp: 'a', now: 1000 };
+    const open = vi.fn(() => database(state.ids.map((id) => ({ data: data(id) }))));
+    return { state, open, unread: new UnreadRecord(['a.db'], open, () => state.stamp, () => state.now) };
+  }
+
+  it('asks the database again only when its files changed, when told to, or after a while', () => {
+    const { state, open, unread } = record();
+    expect(unread.read(false)).toEqual([ON_DISK]);
+    expect(unread.read(false)).toEqual([ON_DISK]);
+    expect(open).toHaveBeenCalledTimes(1);
+    state.ids = [];
+    expect(unread.read(false)).toEqual([ON_DISK]);
+    state.stamp = 'b';
+    expect(unread.read(false)).toEqual([]);
+    state.ids = [ON_DISK];
+    expect(unread.read(true)).toEqual([ON_DISK]);
+    state.ids = [];
+    state.now += UNREAD_MAX_AGE_MS;
+    expect(unread.read(false)).toEqual([]);
+    expect(open).toHaveBeenCalledTimes(4);
   });
 });

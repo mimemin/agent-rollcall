@@ -66,6 +66,14 @@ Accepted limit: a session closed while it waits for an answer keeps reading
 *Waiting for you* until the 12 hours pass, and one closed with an unseen last
 message keeps *Your turn* until it is seen. Hiding a real wait is the worse error.
 
+**Ended with an unread answer — Owner finding (2026-11-19).** On Windows VS Code
+shuts a session down seconds after its turn once the user has left the chat, so
+the card of an answer nobody had read went before it could be clicked. A Chat view
+session that has ended now stays listed, reading *Your turn* since its answer,
+for as long as VS Code's own record shows its chat as unread (`copilot-internals.md`,
+"Read marks"). Opening the chat in VS Code marks it read and the card goes. The 12
+hours still apply. Without VS Code's record an ended session is not listed.
+
 ## 5. States
 
 The reader folds `events.jsonl` into a summary and feeds the shared `deriveState`.

@@ -221,7 +221,7 @@ async function hostRecordLine(report, sessions, database) {
   const label = 'Chat view sessions in VS Code\'s own record';
   if (database === undefined) return `${label}: not checked (pass --agent-host-db <file>)`;
   if (!existsSync(database)) return `${label}: database not found`;
-  const { CHATS_OF_SESSION, findHostSession, openWithNodeSqlite } = await load('src/tools/copilot/agentHost.ts');
+  const { CHATS_OF_SESSION, UNREAD_CHATS, findHostSession, openWithNodeSqlite } = await load('src/tools/copilot/agentHost.ts');
   let db;
   try {
     db = openWithNodeSqlite(database);
@@ -230,6 +230,7 @@ async function hostRecordLine(report, sessions, database) {
   }
   try {
     db.rows(CHATS_OF_SESSION, '%');
+    db.rows(UNREAD_CHATS);
   } catch {
     count(report.unknown, 'agent-host-record');
     return `${label}: not in the shape this build reads`;

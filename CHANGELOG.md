@@ -10,6 +10,16 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-11-19
+
+Not published.
+
+### Fixed
+
+- A GitHub Copilot card no longer goes before you can open it when the answer came after you left the chat. VS Code
+  ends such a session seconds after its turn; its card now stays as *Your turn* for as long as VS Code itself
+  shows the chat as unread, and goes when you open it.
+
 ## [0.5.6] - 2026-11-19
 
 Not published.
@@ -217,6 +227,7 @@ Not published. The first build.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.5.7]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#057---2026-11-19
 [0.5.6]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#056---2026-11-19
 [0.5.5]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#055---2026-11-19
 [0.5.4]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#054---2026-11-19

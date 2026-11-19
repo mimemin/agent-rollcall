@@ -7,7 +7,15 @@ import { onTestFinished } from 'vitest';
 /** Whether this Node has SQLite built in; without it the tests that need a real database are skipped. */
 export const hasSqlite = process.getBuiltinModule?.('node:sqlite') !== undefined;
 
-export interface ChatRow { owner: string; providerData: string }
+/** One chat as VS Code records it. A chat is read, kept and present unless a row says otherwise. */
+export interface ChatRow { owner: string; providerData: string; unread?: boolean; archived?: boolean; tombstoned?: boolean }
+
+/** The chat of the session `sdkSessionId` on disk, run by the host session `hostId`. */
+export const chatOf = (sdkSessionId: string, hostId = 'host-session-1', over: Partial<ChatRow> = {}): ChatRow => ({
+  owner: `copilotcli:/${hostId}`, providerData: JSON.stringify({ sdkSessionId, model: { id: 'some-model' } }), ...over,
+});
+
+const flag = (on: boolean | undefined): number => (on === true ? 1 : 0);
 
 /**
  * A fresh folder laid out like VS Code's user data, with the database beside the extension's storage folder.
@@ -20,9 +28,9 @@ export function makeAgentHostDb(rows: readonly ChatRow[]): { storage: string; da
   const sqlite = process.getBuiltinModule('node:sqlite');
   const db = new sqlite.DatabaseSync(database);
   try {
-    db.exec('CREATE TABLE chats_v2 (chat_uri TEXT PRIMARY KEY, owner_session_uri TEXT, provider_data TEXT)');
-    const insert = db.prepare('INSERT INTO chats_v2 (chat_uri, owner_session_uri, provider_data) VALUES (?, ?, ?)');
-    rows.forEach((row, index) => insert.run(`chat-${index}`, row.owner, row.providerData));
+    db.exec('CREATE TABLE chats_v2 (chat_uri TEXT PRIMARY KEY, owner_session_uri TEXT, provider_data TEXT, is_read INTEGER, archived INTEGER, tombstoned INTEGER)');
+    const insert = db.prepare('INSERT INTO chats_v2 VALUES (?, ?, ?, ?, ?, ?)');
+    rows.forEach((row, index) => insert.run(`chat-${index}`, row.owner, row.providerData, flag(row.unread !== true), flag(row.archived), flag(row.tombstoned)));
   } finally {
     db.close();
   }
