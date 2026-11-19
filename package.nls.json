@@ -13,7 +13,6 @@
   "config.codexHome.description": "Folder that holds Codex's data. Leave empty to use CODEX_HOME, or .codex in your home folder.",
   "config.codex.enabled.description": "Show Codex sessions.",
   "config.copilotHome.description": "Folder that holds GitHub Copilot's data. Leave empty to use COPILOT_HOME, or .copilot in your home folder.",
-  "config.copilot.openByLink.description": "Open a GitHub Copilot session of the Chat view directly, by a link that VS Code handles. VS Code asks before it follows such a link. If you tell it not to ask again, it stops asking for every link that opens a local file or folder (security.promptForLocalFileProtocolHandling).",
   "config.copilot.enabled.description": "Show GitHub Copilot sessions.",
   "config.previewDelayMs.description": "Milliseconds a pointer rests on a card's message before the preview opens."
 }

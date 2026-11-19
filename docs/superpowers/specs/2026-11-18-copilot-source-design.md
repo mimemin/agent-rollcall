@@ -116,24 +116,19 @@ already has. The rule stays: never the wrong terminal, so no match means no jump
 The matcher becomes shared, with a `copilot` command test beside the Codex one.
 
 **Chat-view session — Owner decision (2026-11-18).** A card goes where the user has
-the session, as for the other tools. `vscode.open` on `copilotcli:/<sessionId>`, not
-as a preview, brings back the chat tab it has. When that tab is new, the session
-lives in the Chat view and `workbench.action.chat.openInSidebar` takes it there; a
-tab that remains after that is closed. A failed move leaves the tab, which shows the
-right session (`copilot-internals.md`, "Opening a session").
+the session, as for the other tools.
 
-A session reading *Working* or *Waiting for you* is never reopened or moved, because
-the move loses its pending confirmation. A chat tab with its title is brought back;
-otherwise the Chat view comes forward with its session picker open, and the action
-reads "Open GitHub Copilot".
+A Chat view session runs in VS Code's agent host under the host's own id; the id on
+disk opens a second copy of another kind, so it is never used as an address
+(`copilot-internals.md`, "Opening a session"; found on 2026-11-19, after builds
+0.5.0 to 0.5.5 had opened that copy). The card looks the host's session up in VS
+Code's own database, read only, and opens the link VS Code's own opener takes for
+it with `vscode.open` and no options. That shows the chat tab the session has, else
+the Chat view, and reopens or moves nothing, so a pending confirmation stays.
 
-With `agentRollcall.copilot.openByLink` on (off by default, the owner's decision of
-2026-11-19), a session without a tab of its own, live or not, is opened by a link to
-this window instead, which shows it in the Chat view directly. VS Code asks before it
-follows such a link; the price of not being asked again is in the setting's text. A
-link nothing took falls back to the behaviour above.
-
-A session outside this window's folders cannot be opened, with the existing reason.
+Where the database does not name the session, the Chat view comes forward with its
+session picker open. The setting `agentRollcall.copilot.openByLink` of build 0.5.5
+is gone: its link carried the id on disk.
 
 ## 8. Structure
 
@@ -146,12 +141,12 @@ src/sources/copilot/copilotSource.ts  SessionSource: scan, locks, records
 src/tools/copilot/info.ts             name, logo
 src/tools/copilot/copilotTool.ts      Tool and factory
 src/tools/copilot/openSession.ts      §7
+src/tools/copilot/agentHost.ts        §7: the session in VS Code's own record
 ```
 
 - **Home:** the setting `agentRollcall.copilotHome`, else `$COPILOT_HOME` (the
   built-in extension reads it too), else `~/.copilot`.
-- **Settings and text:** `agentRollcall.copilot.enabled` and
-  `agentRollcall.copilot.openByLink`, both language files,
+- **Settings and text:** `agentRollcall.copilot.enabled`, both language files,
   README, changelog and manifest.
 - **Logo:** a single-path 24×24 drawing added under `docs/design/logos`.
 - **`scripts/check-formats.mjs`** learns the Copilot shapes.

@@ -4,7 +4,10 @@
 // the panel reports only what its live sessions show. This reads every file.
 //
 //   node scripts/check-formats.mjs                        ~/.claude ($CLAUDE_CONFIG_DIR), ~/.codex ($CODEX_HOME), ~/.copilot ($COPILOT_HOME)
-//   node scripts/check-formats.mjs --claude <dir> --codex <dir> --copilot <dir>
+//   node scripts/check-formats.mjs --claude <dir> --codex <dir> --copilot <dir> --agent-host-db <file>
+//
+// The last one is VS Code's own record of its Chat view sessions (User/globalStorage/agent-host.db), which the
+// Copilot cards open by. It is looked for in VS Code's usual place unless --copilot names another home.
 //
 // Read-only. It prints counts, versions, type names and the kinds of shape the readers did not know;
 // never a message, a title, a command, a session id or a path below the home folder.
@@ -16,7 +19,7 @@ import { build } from 'esbuild';
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
@@ -41,6 +44,7 @@ function parseArgs(argv) {
     if (argv[i] === '--claude' && argv[i + 1] !== undefined) out.claude = resolve(argv[++i]);
     else if (argv[i] === '--codex' && argv[i + 1] !== undefined) out.codex = resolve(argv[++i]);
     else if (argv[i] === '--copilot' && argv[i + 1] !== undefined) out.copilot = resolve(argv[++i]);
+    else if (argv[i] === '--agent-host-db' && argv[i + 1] !== undefined) out.agentHostDb = resolve(argv[++i]);
     else {
       console.error(`Unknown argument: ${argv[i]}`);
       process.exit(2);
@@ -204,7 +208,39 @@ async function checkCodex(home) {
   return report;
 }
 
-async function checkCopilot(home) {
+/** VS Code's agent-host database in its usual place on this platform. */
+function defaultAgentHostDb() {
+  const config = process.platform === 'win32' ? process.env.APPDATA?.trim() || join(homedir(), 'AppData', 'Roaming')
+    : process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support')
+    : process.env.XDG_CONFIG_HOME?.trim() || join(homedir(), '.config');
+  return join(config, 'Code', 'User', 'globalStorage', 'agent-host.db');
+}
+
+/** How many Chat view sessions VS Code's record names. A record this build cannot read is a shape not known. */
+async function hostRecordLine(report, sessions, database) {
+  const label = 'Chat view sessions in VS Code\'s own record';
+  if (database === undefined) return `${label}: not checked (pass --agent-host-db <file>)`;
+  if (!existsSync(database)) return `${label}: database not found`;
+  const { CHATS_OF_SESSION, findHostSession, openWithNodeSqlite } = await load('src/tools/copilot/agentHost.ts');
+  let db;
+  try {
+    db = openWithNodeSqlite(database);
+  } catch {
+    return `${label}: not checked (this Node has no SQLite)`;
+  }
+  try {
+    db.rows(CHATS_OF_SESSION, '%');
+  } catch {
+    count(report.unknown, 'agent-host-record');
+    return `${label}: not in the shape this build reads`;
+  } finally {
+    db.close();
+  }
+  const named = sessions.filter((id) => findHostSession([database], id) !== undefined).length;
+  return `${label}: ${named} of ${sessions.length} named`;
+}
+
+async function checkCopilot(home, hostDatabase) {
   const { CopilotAccumulator, KNOWN_EVENT_TYPES } = await load('src/sources/copilot/events.ts');
   const { parseWorkspace, CHAT_CLIENT, TERMINAL_CLIENT } = await load('src/sources/copilot/paths.ts');
   const report = { tool: 'GitHub Copilot', home, unknown: new Map(), versions: new Set(), lines: [] };
@@ -215,6 +251,7 @@ async function checkCopilot(home) {
   const files = filesUnder(join(home, 'session-state'), (name) => name === 'events.jsonl');
   const types = new Map();
   const clients = new Map();
+  const chatSessions = [];
   let read = 0;
   let skipped = 0;
   for (const file of files) {
@@ -237,11 +274,13 @@ async function checkCopilot(home) {
     if (client !== undefined) {
       count(clients, client);
       if (client !== CHAT_CLIENT && client !== TERMINAL_CLIENT) count(report.unknown, 'client-name');
+      if (client === CHAT_CLIENT) chatSessions.push(basename(dirname(file)));
     }
   }
   report.lines.push(`session files: ${read} read, ${skipped} skipped as larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`);
   report.lines.push(`event types not read: ${only(types, KNOWN_EVENT_TYPES).join(', ') || 'none'}`);
   report.lines.push(`client values: ${listed(clients)}`);
+  report.lines.push(await hostRecordLine(report, chatSessions, hostDatabase));
   return report;
 }
 
@@ -258,7 +297,8 @@ const env = process.env;
 const claudeHome = options.claude ?? (env.CLAUDE_CONFIG_DIR?.trim() || join(homedir(), '.claude'));
 const codexHome = options.codex ?? (env.CODEX_HOME?.trim() || join(homedir(), '.codex'));
 const copilotHome = options.copilot ?? (env.COPILOT_HOME?.trim() || join(homedir(), '.copilot'));
-const reports = [await checkClaude(claudeHome), await checkCodex(codexHome), await checkCopilot(copilotHome)];
+const hostDatabase = options.agentHostDb ?? (options.copilot === undefined ? defaultAgentHostDb() : undefined);
+const reports = [await checkClaude(claudeHome), await checkCodex(codexHome), await checkCopilot(copilotHome, hostDatabase)];
 for (const report of reports) print(report);
 const failed = reports.filter((report) => report.unknown.size > 0);
 if (failed.length === 0) {

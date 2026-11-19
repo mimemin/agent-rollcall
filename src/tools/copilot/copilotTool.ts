@@ -10,10 +10,11 @@ import type { Disposable } from '../../sources/sessionSource';
 import { fill, getStrings, type Strings } from '../../view/strings';
 import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
 import { TerminalMatcher } from '../terminalMatcher';
+import { agentHostDbPaths, findHostSession, hostSessionLink } from './agentHost';
 import { COPILOT_INFO } from './info';
 import {
-  CHAT_VIEW_FOCUS_COMMAND, checkCanOpen, COPILOT_EXTENSION_ID, describeCheck, isLive, isTerminalSession, LINK_SETTING,
-  MOVE_TO_CHAT_VIEW_COMMAND, openChatSession, openRecord, PICK_SESSION_COMMAND, SESSION_SCHEME, sessionLink, type ChatPlaces,
+  CHAT_VIEW_FOCUS_COMMAND, checkCanOpen, COPILOT_EXTENSION_ID, describeCheck, isTerminalSession, openChatSession, openRecord,
+  PICK_SESSION_COMMAND, type ChatPlaces,
 } from './openSession';
 import { isCopilotCommand } from './terminals';
 
@@ -25,39 +26,12 @@ const workspaceFolderPaths = (): string[] =>
 
 const extensionInstalled = (): boolean => vscode.extensions.getExtension(COPILOT_EXTENSION_ID) !== undefined;
 
-/** Whether `tab` is a chat tab. The oldest supported VS Code's typings lack the class; without it a session just stays a tab. */
-function isChatTab(tab: vscode.Tab | undefined): tab is vscode.Tab {
-  const input = (vscode as unknown as { TabInputChat?: new () => object }).TabInputChat;
-  return tab !== undefined && input !== undefined && tab.input instanceof input;
-}
-
-const chatTabs = (): vscode.Tab[] => vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter(isChatTab);
-const hasChatTabTitled = (title: string): boolean => chatTabs().some((tab) => tab.label === title);
-
-/** What a link can name to reach this window: its workspace file, else its only folder. */
-function linkTarget(): string | undefined {
-  const file = vscode.workspace.workspaceFile;
-  if (file !== undefined) return file.scheme === 'file' ? file.fsPath : undefined;
-  const folders = vscode.workspace.workspaceFolders ?? [];
-  const only = folders.length === 1 ? folders[0] : undefined;
-  return only?.uri.scheme === 'file' ? only.uri.fsPath : undefined;
-}
-
-const CHAT_PLACES: Omit<ChatPlaces<vscode.Tab>, 'linksSessions' | 'openByLink'> = {
-  chatTabs,
-  hasChatTabTitled,
+/** What opening a Chat view session asks of the window: VS Code's own commands. */
+const WINDOW_PLACES: Omit<ChatPlaces, 'hostLink'> = {
+  // No options: with any, VS Code opens an editor for the link and never asks the opener that knows it.
+  openLink: (link) => vscode.commands.executeCommand('vscode.open', vscode.Uri.parse(link)),
   showChatView: () => vscode.commands.executeCommand(CHAT_VIEW_FOCUS_COMMAND),
   pickSession: () => vscode.commands.executeCommand(PICK_SESSION_COMMAND),
-  activeChatTab: () => {
-    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
-    return isChatTab(tab) ? tab : undefined;
-  },
-  // Not a preview: that would take the place of a file being previewed in the group.
-  openTab: (sessionId) => vscode.commands.executeCommand(
-    'vscode.open', vscode.Uri.from({ scheme: SESSION_SCHEME, path: `/${sessionId}` }), { preview: false },
-  ),
-  moveToChatView: () => vscode.commands.executeCommand(MOVE_TO_CHAT_VIEW_COMMAND),
-  closeTab: (tab) => vscode.window.tabGroups.close(tab),
 };
 
 class CopilotTool implements Tool {
@@ -159,9 +133,7 @@ class CopilotTool implements Tool {
 
   checkCanOpen(record: SessionRecord, strings: Strings): OpenCheck {
     const check = checkCanOpen(record, workspaceFolderPaths(), extensionInstalled(), process.platform, this.terminalOf(record) !== undefined);
-    const chatViewOnly = !isTerminalSession(record) && isLive(record) && this.linkTarget() === undefined
-      && (record.title === undefined || !hasChatTabTitled(record.title));
-    return describeCheck(check, strings, COPILOT_INFO.name, chatViewOnly);
+    return describeCheck(check, strings, COPILOT_INFO.name);
   }
 
   open(record: SessionRecord): Promise<void> {
@@ -169,7 +141,7 @@ class CopilotTool implements Tool {
     return openRecord(record, {
       markSeen: (id) => this.host.markSeen(id),
       check: (r) => this.checkCanOpen(r, strings),
-      openChat: (session) => openChatSession(session, this.chatPlaces()),
+      openChat: (session) => openChatSession(session, { ...WINDOW_PLACES, hostLink: (id) => this.hostLink(id) }),
       showTerminal: (r) => {
         const terminal = this.terminalOf(r);
         terminal?.show(false);
@@ -181,21 +153,13 @@ class CopilotTool implements Tool {
     });
   }
 
-  /** Where a link to this window points, when the user's setting allows opening by link. */
-  private linkTarget(): string | undefined {
-    return this.host.setting<unknown>(LINK_SETTING) === true ? linkTarget() : undefined;
-  }
-
-  private chatPlaces(): ChatPlaces<vscode.Tab> {
-    return {
-      ...CHAT_PLACES,
-      linksSessions: () => this.linkTarget() !== undefined,
-      openByLink: (sessionId) => {
-        const target = this.linkTarget();
-        const link = target === undefined ? undefined : sessionLink(vscode.env.uriScheme, target, sessionId);
-        return link === undefined ? Promise.resolve(false) : vscode.env.openExternal(vscode.Uri.from(link));
-      },
-    };
+  /**
+   * The link to the session VS Code's agent host has for the session on disk. Asked of VS Code's own database at
+   * each click, read only: the records are VS Code's to change.
+   */
+  private hostLink(sessionId: string): string | undefined {
+    const owner = findHostSession(agentHostDbPaths(this.host.storage), sessionId);
+    return owner === undefined ? undefined : hostSessionLink(owner);
   }
 
   /** Copilot has no closed cards: the × is the panel's own. */

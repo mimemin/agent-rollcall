@@ -7,7 +7,7 @@
     "color": "#1e2a3a",
     "theme": "dark"
   },
-  "version": "0.5.5",
+  "version": "0.5.6",
   "publisher": "mimemin",
   "license": "MIT",
   "private": true,
@@ -184,11 +184,6 @@
           "type": "boolean",
           "default": true,
           "description": "%config.copilot.enabled.description%"
-        },
-        "agentRollcall.copilot.openByLink": {
-          "type": "boolean",
-          "default": false,
-          "description": "%config.copilot.openByLink.description%"
         },
         "agentRollcall.previewDelayMs": {
           "type": "number",

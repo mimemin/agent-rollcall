@@ -169,53 +169,52 @@ registry of Claude Code gives nothing like it.
 
 ## Opening a session
 
-Tried in a real window (VS Code 1.146.0, macOS): `vscode.open` on
-`copilotcli:/<sessionId>` opens a Chat-view session as a chat tab, loaded with its
-history. The same call on `agent-host-copilotcli:/<sessionId>` fails with an error
-tab (the agent host does not advertise the session). Nothing else was needed, so
-the other commands were not tried.
+**Two ids, two kinds of session.** A Chat view session (`client_name:
+vscode-agent-host`) runs in VS Code's agent host, under an id the host gives it. In
+VS Code it is `agent-host-copilotcli:/<hostId>`. The folder under `session-state` is
+named with another id, the Copilot runtime's. `copilotcli:/<id on disk>` is not that
+session: it is the address of the Copilot Chat extension's own "Copilot CLI" session
+type, which loads the same files as a second chat and attaches a second client to
+the runtime. Seen on Windows (VS Code 1.147.0, 2026-11-18/19): the copy shows the
+history, a title that starts "Copilot CLI", never the confirmation the real session
+is waiting on, and the session folder holds two `inuse.*.lock` files while it is
+open. Builds 0.5.0 to 0.5.5 opened that copy. The macOS note of 2026-11-18, that
+`agent-host-copilotcli:/<id>` fails, used the id on disk, which the host does not
+know.
 
-`workbench.action.chat.openSessionWithPrompt.copilotcli` is **not** a way to open
-one: it sends its prompt to the session.
+**Where VS Code keeps the pair.** `User/globalStorage/agent-host.db` (SQLite, WAL),
+beside the extensions' storage folders, in the default profile. Table `chats_v2`,
+one row per chat: `owner_session_uri` is `copilotcli:/<hostId>`, and
+`provider_data` is JSON with `sdkSessionId`, the id on disk. On this machine every
+session with a `workspace.yaml` had exactly one row. A subagent's chat has no
+`sdkSessionId`. The table is VS Code's own, undocumented and versioned by its name;
+`npm run check:formats` fails when it is not in this shape.
 
-To reach the Chat view (read in VS Code 1.147.0's workbench code; the result is
-to be confirmed in a window). No command takes a session and shows it there.
-`vscode.open` uses an editor registered with `singlePerResource`, so a session
-that has a tab gets that tab back, in any group. `workbench.action.chat.openInSidebar`
-("Move Chat into Side Bar") moves the chat tab in front to the Chat view and closes
-it, unless the Chat view already showed that session, when the tab stays. To an
-extension a chat tab is an empty `TabInputChat`: it does not say which session it
-holds, so the card compares the tabs before and after opening.
+**The link VS Code's own opener takes.** `agent-host-session://<provider>/<hostId>`,
+here `agent-host-session://copilotcli/<hostId>` ("Copy Link" on a chat tab makes the
+same). An opener registered with the opener service resolves it to
+`agent-host-copilotcli:/<hostId>` and calls `IChatWidgetService.openSession(resource,
+ChatViewPaneTarget, { revealIfOpened: true })`: the chat tab the session has, else
+the Chat view, which is the call the Chat view's own list makes. `vscode.open` with
+the link and **no options** goes to the opener service; with a column or options it
+goes to the editor service and the opener is never asked. `vscode.env.openExternal`
+would reach it too, but hands a link nothing took to the operating system. Read from
+1.147.0's workbench code; the lookup was run against the real database under VS
+Code's Node (24.22, `node:sqlite` built in).
 
-**Never on a live session.** Seen on Windows (VS Code 1.147.0, 2026-11-18): with a
-permission pending, this route left the session in progress with no confirmation
-in the Chat view, and `permission.requested` unanswered. Switching sessions in the
-Chat view's own list keeps the confirmation. The extension's content for an existing
-session has no `activeResponseCallback`, which would explain it (read, not proven).
-`workbench.panel.chat.view.copilot.focus` brings the view forward untouched.
+**So the card** reads the row at each click, read only, and opens the link. With no
+row (no database, another shape, a Node without SQLite, a session VS Code has
+deleted) it brings the Chat view forward (`workbench.panel.chat.view.copilot.focus`)
+and opens the session picker of its title (`workbench.action.chat.pickAgentSession`),
+whose pick goes through the list's own path. It never opens `copilotcli:/<id>`.
 
-The Chat view's list opens a session with `IChatWidgetService.openSession(resource,
-ChatViewPaneTarget)` directly. "Move Chat into Side Bar" makes the same call from the
-active chat editor, so the loss comes from the tab on the way, not from the target.
-No command takes a session for that call: the agent host's link opener handles only
-`agent-host-*` sessions, and `vscode:openChatSession` comes only from a protocol URL,
-which asks for confirmation. `workbench.action.chat.pickAgentSession`, the picker in
-the Chat view's title, opens its pick through the list's own path, so a live session
-gets the Chat view and the picker; the user picks the session.
-
-**By link, behind a setting.** `<product>://file/<folder or workspace file>?session=copilotcli:/<id>`
-is the one route that opens a given session in the Chat view. The window's URL service
-relays a link of the product's own scheme to the main process; `handleProtocolUrl`
-takes the `session` parameter off, opens the path, which focuses the window that
-already has it, and sends that window `vscode:openChatSession`, which calls
-`openSession(resource, ChatViewPaneTarget)`. Before that, `shouldBlockOpenable` asks
-the user to allow the link, unless `security.promptForLocalFileProtocolHandling` is
-off; its "do not ask again" turns that setting off for every local link. So the route
-is `agentRollcall.copilot.openByLink`, off by default. A path that no window has open
-would open a new window, so the link names the workspace file, else the only folder,
-and a window with neither keeps to the picker. Read from 1.147.0, not yet seen in a
-window; that a pending confirmation survives it is expected from the shared call,
-not proven.
+**Routes that are not it.** `workbench.action.chat.openSessionWithPrompt.copilotcli`
+sends its prompt to the session. `workbench.action.chat.openInSidebar` moves the chat
+tab in front to the Chat view. A protocol link `<product>://file/<folder>?session=
+<resource>` reaches `openSession` too, after VS Code's confirmation for local links
+(`security.promptForLocalFileProtocolHandling`); with `copilotCliSession=<id on
+disk>` it asks the agent host to import the session. To an extension a chat tab is
+an empty `TabInputChat`, which does not say what it holds.
 
 ## What the reader reports
 

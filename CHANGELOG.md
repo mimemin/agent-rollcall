@@ -10,6 +10,22 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-11-19
+
+Not published.
+
+### Fixed
+
+- Clicking a GitHub Copilot card of the Chat view opens the session itself. Earlier builds opened a second copy of
+  it, of the "Copilot CLI" kind: the history without the confirmation the session was waiting on, and a second
+  client on a running session. The card now finds the session in VS Code's own record, which it only reads, and
+  opens it the way VS Code's own links do: in its chat tab when it has one, else in the Chat view, with nothing
+  reopened or moved.
+
+### Removed
+
+- `agentRollcall.copilot.openByLink`, added in 0.5.5: its link opened the same copy.
+
 ## [0.5.5] - 2026-11-19
 
 Not published.
@@ -201,6 +217,7 @@ Not published. The first build.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
 [Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[0.5.6]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#056---2026-11-19
 [0.5.5]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#055---2026-11-19
 [0.5.4]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#054---2026-11-19
 [0.5.3]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#053---2026-11-18

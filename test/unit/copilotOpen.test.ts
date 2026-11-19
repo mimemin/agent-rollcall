@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionRecord } from '../../src/model/sessionRecord';
 import { CHAT_CLIENT, TERMINAL_CLIENT } from '../../src/sources/copilot/paths';
-import {
-  checkCanOpen, describeCheck, openChatSession, openRecord, sessionLink, type ChatPlaces, type OpenEffects,
-} from '../../src/tools/copilot/openSession';
+import { checkCanOpen, describeCheck, openChatSession, openRecord, type ChatPlaces, type OpenEffects } from '../../src/tools/copilot/openSession';
 import { isCopilotCommand } from '../../src/tools/copilot/terminals';
 import { TerminalMatcher } from '../../src/tools/terminalMatcher';
 import { getStrings } from '../../src/view/strings';
@@ -58,171 +56,61 @@ describe('checkCanOpen', () => {
       canOpen: false, reason: 'The GitHub Copilot extension is not installed in this window.',
     });
     expect(describeCheck({ canOpen: true }, strings, 'GitHub Copilot')).toEqual({ canOpen: true });
-    expect(describeCheck({ canOpen: true }, strings, 'GitHub Copilot', true)).toEqual({ canOpen: true, label: 'Open GitHub Copilot' });
   });
 });
 
-/** A window with `tabs` open: opening adds the session's tab unless `sessionTab` is one of them, and moving closes it. */
-function chatWindow(tabs: string[], sessionTab: string, over: Partial<ChatPlaces<string>> = {}) {
-  const open = [...tabs];
-  let active: string | undefined;
-  const places = {
-    chatTabs: () => open,
-    activeChatTab: () => active,
-    hasChatTabTitled: (title: string) => open.includes(title),
-    showChatView: vi.fn(() => Promise.resolve()),
-    pickSession: vi.fn(() => Promise.resolve()),
-    linksSessions: () => false,
-    openByLink: vi.fn((): Promise<boolean> => Promise.resolve(true)),
-    openTab: vi.fn(() => {
-      if (!open.includes(sessionTab)) open.push(sessionTab);
-      active = sessionTab;
-      return Promise.resolve();
-    }),
-    moveToChatView: vi.fn(() => {
-      open.splice(open.indexOf(sessionTab), 1);
-      return Promise.resolve();
-    }),
-    closeTab: vi.fn((tab: string) => {
-      open.splice(open.indexOf(tab), 1);
-      return Promise.resolve();
-    }),
+const LINK = 'agent-host-session://copilotcli/host-session-1';
+
+/** A window whose VS Code knows the session under `LINK`, unless `over` says otherwise. */
+function chatPlaces(over: Partial<ChatPlaces> = {}) {
+  return {
+    hostLink: vi.fn((): string | undefined => LINK),
+    openLink: vi.fn((): Promise<unknown> => Promise.resolve()),
+    showChatView: vi.fn((): Promise<unknown> => Promise.resolve()),
+    pickSession: vi.fn((): Promise<unknown> => Promise.resolve()),
     ...over,
   };
-  return { places, open };
 }
 
-const finished = { sessionId: 's1', state: 'yourTurn', title: 'mine' } as const;
-
 describe('openChatSession', () => {
-  it.each(['waitingForYou', 'working'] as const)('brings the Chat view and its session picker for a session that is %s', async (state) => {
-    const { places, open } = chatWindow(['other'], 'mine');
-    await openChatSession({ ...finished, state }, places);
+  it('opens the session VS Code itself has for the one on disk, and does nothing else', async () => {
+    const places = chatPlaces();
+    await openChatSession({ sessionId: 's1' }, places);
+    expect(places.hostLink).toHaveBeenCalledWith('s1');
+    expect(places.openLink).toHaveBeenCalledExactlyOnceWith(LINK);
+    expect(places.showChatView).not.toHaveBeenCalled();
+    expect(places.pickSession).not.toHaveBeenCalled();
+  });
+
+  it('brings the Chat view and then its session picker when VS Code names no session', async () => {
+    const places = chatPlaces({ hostLink: () => undefined });
+    await openChatSession({ sessionId: 's1' }, places);
+    expect(places.openLink).not.toHaveBeenCalled();
     expect(places.showChatView).toHaveBeenCalledOnce();
     expect(places.pickSession).toHaveBeenCalledOnce();
-    expect(vi.mocked(places.showChatView).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(places.pickSession).mock.invocationCallOrder[0] ?? 0);
-    expect(places.openTab).not.toHaveBeenCalled();
-    expect(places.moveToChatView).not.toHaveBeenCalled();
-    expect(open).toEqual(['other']);
-  });
-
-  it('leaves the Chat view in front when its session picker does not open', async () => {
-    const { places } = chatWindow([], 'mine', { pickSession: vi.fn(() => Promise.reject(new Error('no picker'))) });
-    await expect(openChatSession({ ...finished, state: 'waitingForYou' }, places)).resolves.toBeUndefined();
-    expect(places.showChatView).toHaveBeenCalledOnce();
-  });
-
-  it('brings back the tab of a waiting session that has one, and moves nothing', async () => {
-    const { places, open } = chatWindow(['mine'], 'mine');
-    await openChatSession({ ...finished, state: 'waitingForYou' }, places);
-    expect(places.openTab).toHaveBeenCalledWith('s1');
-    expect(places.showChatView).not.toHaveBeenCalled();
-    expect(places.pickSession).not.toHaveBeenCalled();
-    expect(places.moveToChatView).not.toHaveBeenCalled();
-    expect(open).toEqual(['mine']);
-  });
-
-  it('shows a session that has a chat tab in that tab', async () => {
-    const { places, open } = chatWindow(['other', 'mine'], 'mine');
-    await openChatSession(finished, places);
-    expect(places.openTab).toHaveBeenCalledWith('s1');
-    expect(places.moveToChatView).not.toHaveBeenCalled();
-    expect(open).toEqual(['other', 'mine']);
-  });
-
-  it('brings a session with no chat tab to the Chat view and leaves no tab behind', async () => {
-    const { places, open } = chatWindow(['other'], 'mine');
-    await openChatSession(finished, places);
-    expect(places.moveToChatView).toHaveBeenCalledOnce();
-    expect(places.closeTab).not.toHaveBeenCalled();
-    expect(open).toEqual(['other']);
-  });
-
-  it('closes the extra tab when the Chat view already showed the session and the move left it', async () => {
-    const { places, open } = chatWindow([], 'mine', { moveToChatView: vi.fn(() => Promise.resolve()) });
-    await openChatSession(finished, places);
-    expect(places.closeTab).toHaveBeenCalledWith('mine');
-    expect(open).toEqual([]);
-  });
-
-  it('keeps the tab when the move fails, since it shows the right session', async () => {
-    const { places, open } = chatWindow([], 'mine', { moveToChatView: vi.fn(() => Promise.reject(new Error('gone'))) });
-    await expect(openChatSession(finished, places)).resolves.toBeUndefined();
-    expect(places.closeTab).not.toHaveBeenCalled();
-    expect(open).toEqual(['mine']);
-  });
-
-  it('survives a tab that closed by itself just before it was closed here', async () => {
-    const { places } = chatWindow([], 'mine', {
-      moveToChatView: vi.fn(() => Promise.resolve()), closeTab: vi.fn(() => Promise.reject(new Error('Invalid tab'))),
-    });
-    await expect(openChatSession(finished, places)).resolves.toBeUndefined();
-  });
-
-  it('moves nothing when no chat tab is in front afterwards', async () => {
-    const { places } = chatWindow([], 'mine', { activeChatTab: () => undefined });
-    await openChatSession(finished, places);
-    expect(places.moveToChatView).not.toHaveBeenCalled();
-  });
-
-  it('lets a failure to open reach the caller, which warns', async () => {
-    const { places } = chatWindow([], 'mine', { openTab: vi.fn(() => Promise.reject(new Error('no'))) });
-    await expect(openChatSession(finished, places)).rejects.toThrow('no');
-  });
-});
-
-describe('sessionLink', () => {
-  it('names the window by its folder and the session by its address', () => {
-    const windows = ['C:', 'work', 'webshop'].join(String.fromCharCode(92));
-    expect(sessionLink('vscode', windows, 's-1_a')).toEqual({
-      scheme: 'vscode', authority: 'file', path: '/C:/work/webshop', query: 'session=copilotcli:/s-1_a',
-    });
-    expect(sessionLink('vscode-insiders', '/w/webshop', 's1')).toEqual({
-      scheme: 'vscode-insiders', authority: 'file', path: '/w/webshop', query: 'session=copilotcli:/s1',
-    });
-  });
-
-  it('makes no link for an id that could add to the query', () => {
-    expect(sessionLink('vscode', '/w', 's1&windowId=_blank')).toBeUndefined();
-    expect(sessionLink('vscode', '/w', '')).toBeUndefined();
-  });
-});
-
-describe('openChatSession by link', () => {
-  const linked = { linksSessions: () => true };
-
-  it.each(['waitingForYou', 'working', 'yourTurn'] as const)('opens a session that is %s by its link and touches nothing else', async (state) => {
-    const { places, open } = chatWindow(['other'], 'mine', linked);
-    await openChatSession({ ...finished, state }, places);
-    expect(places.openByLink).toHaveBeenCalledWith('s1');
-    expect(places.openTab).not.toHaveBeenCalled();
-    expect(places.showChatView).not.toHaveBeenCalled();
-    expect(places.pickSession).not.toHaveBeenCalled();
-    expect(open).toEqual(['other']);
-  });
-
-  it('still brings back the tab of a session that has one', async () => {
-    const { places } = chatWindow(['mine'], 'mine', linked);
-    await openChatSession({ ...finished, state: 'waitingForYou' }, places);
-    expect(places.openTab).toHaveBeenCalledWith('s1');
-    expect(places.openByLink).not.toHaveBeenCalled();
+    expect(vi.mocked(places.showChatView).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(places.pickSession).mock.invocationCallOrder[0] ?? 0);
   });
 
   it.each([
-    ['is not taken', (): Promise<boolean> => Promise.resolve(false)],
-    ['fails', (): Promise<boolean> => Promise.reject(new Error('no handler'))],
-  ])('falls back to the Chat view and its picker when the link %s', async (_, openByLink) => {
-    const { places } = chatWindow([], 'mine', { ...linked, openByLink: vi.fn(openByLink) });
-    await openChatSession({ ...finished, state: 'waitingForYou' }, places);
+    ['the link does not open', { openLink: vi.fn((): Promise<unknown> => Promise.reject(new Error('no opener'))) }],
+    ['the lookup fails', { hostLink: vi.fn((): string | undefined => { throw new Error('busy'); }) }],
+  ])('falls back to the Chat view and its picker when %s', async (_, over) => {
+    const places = chatPlaces(over);
+    await openChatSession({ sessionId: 's1' }, places);
     expect(places.showChatView).toHaveBeenCalledOnce();
     expect(places.pickSession).toHaveBeenCalledOnce();
   });
 
-  it('leaves the link alone while the setting is off', async () => {
-    const { places } = chatWindow([], 'mine');
-    await openChatSession(finished, places);
-    expect(places.openByLink).not.toHaveBeenCalled();
-    expect(places.openTab).toHaveBeenCalledWith('s1');
+  it('leaves the Chat view in front when its session picker does not open', async () => {
+    const places = chatPlaces({ hostLink: () => undefined, pickSession: vi.fn(() => Promise.reject(new Error('no picker'))) });
+    await expect(openChatSession({ sessionId: 's1' }, places)).resolves.toBeUndefined();
+    expect(places.showChatView).toHaveBeenCalledOnce();
+  });
+
+  it('lets a Chat view that cannot be shown reach the caller, which warns', async () => {
+    const places = chatPlaces({ hostLink: () => undefined, showChatView: vi.fn(() => Promise.reject(new Error('no view'))) });
+    await expect(openChatSession({ sessionId: 's1' }, places)).rejects.toThrow('no view');
   });
 });
 

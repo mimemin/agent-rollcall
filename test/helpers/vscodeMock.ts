@@ -18,20 +18,10 @@ export const mock = {
   warnings: [] as string[],
   /** The window's workspace folders, as file system paths. */
   folders: [] as string[],
-  /** The window's workspace file, as a file system path. */
-  workspaceFile: undefined as string | undefined,
-  /** The links handed to the system to open. */
-  externals: [] as string[],
   /** Whether the official Claude Code extension counts as installed. */
   officialInstalled: false,
   /** The active tab of the active editor group. */
   activeTab: undefined as unknown,
-  /** The tabs of the window, in one editor group. */
-  tabs: [] as unknown[],
-  /** The tabs the extension closed. */
-  closedTabs: [] as unknown[],
-  /** Runs when a command is executed, to play the editor's part. */
-  onExecute: undefined as ((command: string) => void) | undefined,
   /** Listeners of the tab and tab-group events. */
   tabListeners: new Set<Listener>(),
   /** Listeners of `workspace.onDidChangeConfiguration`. */
@@ -51,13 +41,8 @@ export function resetMock(settings: Record<string, unknown> = {}): void {
   mock.infos = [];
   mock.warnings = [];
   mock.folders = [];
-  mock.workspaceFile = undefined;
-  mock.externals = [];
   mock.officialInstalled = false;
   mock.activeTab = undefined;
-  mock.tabs = [];
-  mock.closedTabs = [];
-  mock.onExecute = undefined;
   mock.tabListeners.clear();
   mock.configListeners.clear();
   mock.statusItem = undefined;
@@ -84,17 +69,11 @@ const tabEvent = (listener: Listener): { dispose(): void } => {
 };
 
 class Uri {
-  private constructor(readonly scheme: string, readonly fsPath: string, readonly authority = '', readonly query = '') {}
+  private constructor(readonly scheme: string, readonly fsPath: string) {}
   static file(path: string): Uri { return new Uri('file', path); }
   static parse(value: string): Uri { return new Uri(value.split(':')[0] ?? '', value); }
-  static from(parts: { scheme: string; path: string; authority?: string; query?: string }): Uri {
-    return new Uri(parts.scheme, parts.path, parts.authority, parts.query);
-  }
   static joinPath(base: Uri, ...parts: string[]): Uri { return new Uri(base.scheme, [base.fsPath, ...parts].join('/')); }
-  toString(): string {
-    const query = this.query === '' ? '' : `?${this.query}`;
-    return this.authority === '' ? `${this.scheme}:${this.fsPath}${query}` : `${this.scheme}://${this.authority}${this.fsPath}${query}`;
-  }
+  toString(): string { return `${this.scheme}:${this.fsPath}`; }
 }
 
 class MarkdownString {
@@ -131,19 +110,15 @@ export const vscode = {
   MarkdownString,
   ThemeColor: class { constructor(readonly id: string) {} },
   TabInputWebview: class { constructor(readonly viewType: string) {} },
-  TabInputChat: class {},
   StatusBarAlignment: { Left: 1, Right: 2 },
   ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
   env: {
     language: 'en',
     uriScheme: 'vscode',
     clipboard: { writeText: (text: string) => { mock.clipboard.push(text); return Promise.resolve(); } },
-    openExternal: (uri: Uri) => { mock.externals.push(String(uri)); return Promise.resolve(true); },
+    openExternal: () => Promise.resolve(true),
   },
   workspace: {
-    get workspaceFile(): Uri | undefined {
-      return mock.workspaceFile === undefined ? undefined : Uri.file(mock.workspaceFile);
-    },
     get workspaceFolders(): { uri: Uri }[] | undefined {
       return mock.folders.length === 0 ? undefined : mock.folders.map((path) => ({ uri: Uri.file(path) }));
     },
@@ -178,8 +153,6 @@ export const vscode = {
     showQuickPick: () => Promise.resolve(undefined),
     tabGroups: {
       get activeTabGroup(): { activeTab: unknown } { return { activeTab: mock.activeTab }; },
-      get all(): { tabs: unknown[] }[] { return [{ tabs: mock.tabs }]; },
-      close: (tab: unknown) => { mock.closedTabs.push(tab); return Promise.resolve(true); },
       onDidChangeTabs: tabEvent,
       onDidChangeTabGroups: tabEvent,
     },
@@ -191,7 +164,6 @@ export const vscode = {
     },
     executeCommand: (command: string, ...args: unknown[]) => {
       mock.executed.push({ command, args });
-      mock.onExecute?.(command);
       return Promise.resolve(undefined);
     },
   },

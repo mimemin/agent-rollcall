@@ -13,7 +13,6 @@
   "config.codexHome.description": "Codex verilerinin bulunduğu klasör. Boş bırakılırsa CODEX_HOME, o da yoksa ana klasördeki .codex kullanılır.",
   "config.codex.enabled.description": "Codex oturumlarını göster.",
   "config.copilotHome.description": "GitHub Copilot verilerinin bulunduğu klasör. COPILOT_HOME ya da ev klasörünüzdeki .copilot için boş bırakın.",
-  "config.copilot.openByLink.description": "Chat panelindeki bir GitHub Copilot oturumunu, VS Code'un işlediği bir bağlantıyla doğrudan aç. VS Code böyle bir bağlantıyı izlemeden önce sorar. Bir daha sormamasını seçerseniz, yerel dosya ya da klasör açan hiçbir bağlantı için sormaz (security.promptForLocalFileProtocolHandling).",
   "config.copilot.enabled.description": "GitHub Copilot oturumlarını göster.",
   "config.previewDelayMs.description": "Önizlemenin açılması için imlecin bir kartın mesajı üzerinde beklemesi gereken süre (milisaniye)."
 }

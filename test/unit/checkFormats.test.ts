@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it, onTestFinished } from 'vitest';
+import { hasSqlite, makeAgentHostDb } from '../helpers/agentHostDb';
 import { permissionDone, sessionStart, toJsonl, userMessage } from '../helpers/copilotLines';
 import { AGENT_STILL_WORKING_NOTE, agentStopped, assistantText, makeClaudeHome, userPrompt } from '../helpers/claudeHome';
 
@@ -26,10 +27,11 @@ async function claudeHome(transcript: object[]): Promise<string> {
 }
 
 /** Runs the script; the exit code is 0 unless it set another. */
-async function check(claude: string, codex: string, copilot?: string): Promise<{ code: number; out: string }> {
+async function check(claude: string, codex: string, copilot?: string, agentHostDb?: string): Promise<{ code: number; out: string }> {
   const copilotHome = copilot ?? await tempDir();
+  const args = [SCRIPT, '--claude', claude, '--codex', codex, '--copilot', copilotHome, ...(agentHostDb === undefined ? [] : ['--agent-host-db', agentHostDb])];
   try {
-    const { stdout } = await run(process.execPath, [SCRIPT, '--claude', claude, '--codex', codex, '--copilot', copilotHome], { timeout: 60_000 });
+    const { stdout } = await run(process.execPath, args, { timeout: 60_000 });
     return { code: 0, out: stdout };
   } catch (error) {
     const failed = error as { code?: number; stdout?: string };
@@ -102,4 +104,29 @@ describe('scripts/check-formats.mjs', () => {
     expect(out).not.toContain('Secret');
     expect(out).not.toContain(SESSION);
   });
+
+  it.skipIf(!hasSqlite)('counts the Chat view sessions VS Code\'s own record names, and fails on a record of another shape', async () => {
+    const claude = await claudeHome([userPrompt('Review it.', at(1)), assistantText('m1', 'Reviewed.', at(3))]);
+    const codex = await tempDir();
+    const copilot = await tempDir();
+    const folder = join(copilot, 'session-state', SESSION);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, 'workspace.yaml'), 'client_name: vscode-agent-host\nname: Secret title\n');
+    await writeFile(join(folder, 'events.jsonl'), toJsonl([sessionStart(), userMessage(1, 'Secret message')]));
+    const known = makeAgentHostDb([{ owner: 'copilotcli:/host-session-1', providerData: JSON.stringify({ sdkSessionId: SESSION }) }]);
+    const other = join(await tempDir(), 'agent-host.db');
+    await writeFile(other, 'not a database of the shape this build reads');
+
+    const unchecked = await check(claude, codex, copilot);
+    const named = await check(claude, codex, copilot, known.database);
+    const changed = await check(claude, codex, copilot, other);
+
+    expect(unchecked.out).toContain('own record: not checked');
+    expect(named.code).toBe(0);
+    expect(named.out).toContain('own record: 1 of 1 named');
+    expect(changed.code).toBe(1);
+    expect(changed.out).toContain('agent-host-record 1');
+    expect(named.out + changed.out).not.toContain('Secret');
+    expect(named.out + changed.out).not.toContain('host-session-1');
+  }, 120_000);
 });
