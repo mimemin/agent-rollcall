@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CodexSource, STALE_MS } from '../../src/sources/codex/codexSource';
 import { dayFolder, resolveCodexHome, threadTime } from '../../src/sources/codex/paths';
 import {
-  execCall, finishedTurn, meta, ms, taskStarted, THREAD, toJsonl, userText,
+  execCall, finishedTurn, meta, ms, taskStarted, THREAD, toJsonl, turnAborted, userText,
 } from '../helpers/codexLines';
 
 let home: string | undefined;
@@ -31,9 +31,15 @@ async function session(root: string, lines: object[], { thread = THREAD, lock = 
   return path;
 }
 
-function source(root: string, seen: Record<string, number> = {}, now = ms(60)): CodexSource {
-  return new CodexSource({ home: root, seenAt: (id) => seen[id], now: () => now, pollMs: 0 });
+type Remembered = { sessionId: string; startedAt?: number; lastLiveAt: number }[];
+
+function source(root: string, seen: Record<string, number> = {}, now = ms(60), closed?: () => Remembered): CodexSource {
+  return new CodexSource({ home: root, seenAt: (id) => seen[id], now: () => now, pollMs: 0, closed });
 }
+
+/** A turn that runs a command and never ends: what a window that went down mid-turn leaves. */
+const cutOff = (): object[] => [meta('codex_vscode'), taskStarted(1), userText(1, 'Run the tests'), execCall(2, 'c1', 'npm test')];
+const remembered = (lastLiveAt = ms(30)): (() => Remembered) => () => [{ sessionId: THREAD, startedAt: ms(0), lastLiveAt }];
 
 describe('CodexSource', () => {
   it('lists a live terminal session whose turn ended as your turn', async () => {
@@ -138,6 +144,52 @@ describe('CodexSource', () => {
     const src = source(root, {}, ms(5) + STALE_MS + 1);
     await src.refresh();
     expect(src.getRecords()).toEqual([]);
+  });
+
+  it('brings back a remembered thread whose turn was cut off as an interrupted closed card', async () => {
+    const root = await codexHome();
+    await session(root, cutOff(), { lock: false });
+    const src = source(root, {}, ms(60), remembered());
+    await src.refresh();
+    const [record] = src.getRecords();
+    expect(record).toMatchObject({ id: `codex:${THREAD}`, state: 'closed', interrupted: true, stateSince: ms(30), title: 'Run the tests', entrypoint: 'codex_vscode' });
+    expect(record?.activity).toBeUndefined();
+  });
+
+  it('gives no card to a remembered thread whose turn had ended or that the user stopped', async () => {
+    const root = await codexHome();
+    await session(root, finishedTurn(), { lock: false });
+    const finished = source(root, {}, ms(60), remembered());
+    await finished.refresh();
+    expect(finished.getRecords()).toEqual([]);
+
+    await rm(join(root, 'sessions'), { recursive: true });
+    await session(root, [meta(), taskStarted(1), userText(1, 'Run the tests'), turnAborted(3)], { lock: false });
+    const stopped = source(root, {}, ms(60), remembered());
+    await stopped.refresh();
+    expect(stopped.getRecords()).toEqual([]);
+  });
+
+  it('lists a remembered thread that is live again as live, once', async () => {
+    const root = await codexHome();
+    await session(root, cutOff());
+    const src = source(root, {}, ms(60), remembered());
+    await src.refresh();
+    expect(src.getRecords()).toHaveLength(1);
+    expect(src.getRecords()[0]).toMatchObject({ state: 'working' });
+    expect(src.getRecords()[0]?.interrupted).toBeUndefined();
+  });
+
+  it('lists a cut-off thread older than a live one would be, and reads on when the remembered list cannot be read', async () => {
+    const root = await codexHome();
+    await session(root, cutOff(), { lock: false });
+    const old = source(root, {}, ms(2) + STALE_MS + 1, remembered());
+    await old.refresh();
+    expect(old.getRecords()[0]?.interrupted).toBe(true);
+
+    const broken = source(root, {}, ms(60), () => { throw new Error('storage'); });
+    await expect(broken.refresh()).resolves.toBeUndefined();
+    expect(broken.getRecords()).toEqual([]);
   });
 
   it('shows nothing and does not fail without a Codex folder', async () => {

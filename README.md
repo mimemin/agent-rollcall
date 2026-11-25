@@ -17,7 +17,7 @@ reorders them.
 from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
 will replace it.*
 
-> **Status: pre-release.** No version has been published yet. The current build is 0.6.6
+> **Status: pre-release.** No version has been published yet. The current build is 0.6.7
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
 > VS Code on Windows. Codex and GitHub Copilot support were built and tried on macOS; nobody else has tried them,
 > and they have not run on Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic,
@@ -65,6 +65,11 @@ says editor tab while the window has no session tab, the extension asks first wh
 choosing the side bar changes that setting, and nothing else ever does.
 A closed card goes away when its session starts again, when you remove it with the **×** in its corner, or after
 seven days. Closed cards are not counted in the status bar or in the tab's badge.
+
+Codex and Copilot sessions that end cleanly leave the panel as before. A Codex or Copilot session of this window
+whose turn was still running, or waiting on you, when the window or the computer went down comes back the same
+way, as an **Interrupted** card, and goes away the same way. A turn you stopped yourself does not count, nor
+does a Copilot Chat view turn that had already gone quiet for half an hour.
 
 "Finished" and "asking whether to continue" look the same in Claude Code's files, so the card shows the end of the
 last message and leaves the judgement to you. The "question" mark is a heuristic: the message ends with `?`.

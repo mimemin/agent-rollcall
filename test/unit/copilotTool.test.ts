@@ -1,5 +1,5 @@
 // GitHub Copilot as a tool, against a stand-in `vscode` module: where a click on a Chat view session leads.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -11,7 +11,8 @@ import type { Tool } from '../../src/tools/tool';
 import { getStrings } from '../../src/view/strings';
 import { chatOf, hasSqlite, makeAgentHostDb, makeWindowState } from '../helpers/agentHostDb';
 import type { PanelView } from '../../src/tools/sidePanels';
-import { finishedTurn, shutdown, toJsonl } from '../helpers/copilotLines';
+import { CWD, finishedTurn, SESSION, sessionStart, shutdown, toJsonl, toolStart, turnStart, userMessage } from '../helpers/copilotLines';
+import { movedToNow, workspaceStateOf } from '../helpers/recentLines';
 import { mock, resetMock, vscode } from '../helpers/vscodeMock';
 
 vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode);
@@ -24,9 +25,12 @@ const record: SessionRecord = {
 };
 
 /** The tool, with the extension's storage folder at `storage`: VS Code's agent-host database is looked for beside it. */
-function tool(storage = '', settings: Record<string, unknown> = {}, workspaceStorage?: string, panels?: PanelView): Tool {
+function tool(
+  storage = '', settings: Record<string, unknown> = {}, workspaceStorage?: string, panels?: PanelView, workspace = new Map<string, unknown>(),
+): Tool {
+  const workspaceState = workspaceStateOf(workspace);
   const created = COPILOT_FACTORY.create({
-    context: (workspaceStorage === undefined ? {} : { storageUri: { fsPath: workspaceStorage } }) as never,
+    context: (workspaceStorage === undefined ? { workspaceState } : { storageUri: { fsPath: workspaceStorage }, workspaceState }) as never,
     storage,
     seenAt: () => undefined,
     dismissedAt: () => undefined,
@@ -193,5 +197,45 @@ describe('opening a Chat view session of Copilot', () => {
     const copilot = tool('', emptyHome());
     copilot.start();
     expect(copilot.isOpenHere(record)).toBe(false);
+  });
+});
+
+describe('a Copilot session the window took down', () => {
+  beforeEach(() => {
+    resetMock();
+    mock.folders = [CWD];
+    mock.officialInstalled = true;
+  });
+
+  it('comes back as an interrupted card in the next run, until its × forgets it', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'rollcall-copilot-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const folder = join(home, 'session-state', SESSION);
+    mkdirSync(folder, { recursive: true });
+    const lines = [sessionStart(), userMessage(1, 'Fix it'), turnStart(1), toolStart(2, 'c1')];
+    writeFileSync(join(folder, 'events.jsonl'), movedToNow(toJsonl(lines)));
+    writeFileSync(join(folder, 'workspace.yaml'), `id: ${SESSION}
+cwd: ${CWD}
+client_name: ${CHAT_CLIENT}
+name: Fix the cart
+`);
+    const lock = join(folder, `inuse.${process.pid}.lock`);
+    writeFileSync(lock, String(process.pid));
+    const workspace = new Map<string, unknown>();
+
+    const first = tool('', { copilotHome: home }, undefined, undefined, workspace);
+    first.start();
+    await vi.waitFor(() => expect(first.getRecords()[0]?.state).toBe('working'));
+    await vi.waitFor(() => expect(workspace.get('copilot.closedSessions')).toHaveLength(1));
+    first.dispose();
+    unlinkSync(lock);
+
+    const second = tool('', { copilotHome: home }, undefined, undefined, workspace);
+    second.start();
+    await vi.waitFor(() => expect(second.getRecords()[0]).toMatchObject({ state: 'closed', interrupted: true, title: 'Fix the cart' }));
+    expect(second.dismiss(second.getRecords()[0] as SessionRecord)).toBe(true);
+    await vi.waitFor(() => expect(second.getRecords()).toEqual([]));
+    expect(workspace.get('copilot.closedSessions')).toEqual([]);
+    expect(second.dismiss(record)).toBe(false);
   });
 });

@@ -226,6 +226,19 @@ Pressing Esc during a turn (extension) wrote:
 
 No `task_complete` follows. The turn has ended: the card leaves *Working*.
 
+## A thread the window took down
+
+Each window remembers the threads it had live and could open (ids and times only, in its workspace storage, as for
+Claude Code). A thread that stops being live while the window runs is forgotten after ten seconds; when the window
+or the computer goes down, that never happens, and the next run finds it remembered. Such a thread with no lock
+then gets a card only when its turn never ended (`task_started` with no `task_complete` or `turn_aborted`
+after it): a closed card that reads *Interrupted*. A thread that has a lock again is live and leaves the list. The
+remembered list has its own seven-day limit, so the twelve-hour rule for a lock left behind does not apply to it.
+
+A window reload ends the extension's `app-server` (see "The VS Code extension"), so a turn running in the side
+bar at that moment is cut off. A terminal session's daemon outlives a reload; its thread stays live. What a
+shutdown leaves behind is not verified (see below): a lock that stays makes the thread read as live, not closed.
+
 ## Not verified
 
 - A crash: does a killed daemon leave its lock files?

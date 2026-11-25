@@ -176,6 +176,16 @@ isTrusted }`. Together with `session.start.context.cwd` (or
 `workspace.yaml`'s `cwd`) it could say which window a session belongs to; the
 registry of Claude Code gives nothing like it.
 
+## A session the window took down
+
+Each window remembers the sessions it had live and could open (ids and times only, in its workspace storage). One
+that no process holds when the window runs again gets a closed card that reads *Interrupted* when its turn was cut
+off: still open when its process went, or ended by a `session.shutdown` that came while the turn was open (the
+reader notes that as `shutMidTurn`). A turn closed by its answer or by `abort` does not count, nor does a Chat
+view turn whose last line was 30 minutes or more before the window last saw the session live: the card had
+settled to *Idle* by then. Whether a reload of VS Code writes `session.shutdown` into a running Chat view
+session is not verified; both cases are read as cut off.
+
 ## Opening a session
 
 **Two ids, two kinds of session.** A Chat view session (`client_name:

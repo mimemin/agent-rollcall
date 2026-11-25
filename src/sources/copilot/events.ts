@@ -29,6 +29,8 @@ export interface CopilotSummary {
   turnChangedAt?: number;
   /** The session ended cleanly and nothing was written since. */
   shutDown: boolean;
+  /** That end came while a turn was open: the turn was cut off, not finished. Left out otherwise. */
+  shutMidTurn?: true;
   lastText?: string;
   lastTextAt?: number;
   /** The newest time on any line. */
@@ -113,10 +115,13 @@ export class CopilotAccumulator implements LineAccumulator<CopilotSummary> {
     const subagent = str(entry.agentId) !== undefined || str(data.parentToolCallId) !== undefined;
     switch (type) {
       case 'session.start': return this.start(data, at);
-      case 'session.shutdown':
+      case 'session.shutdown': {
+        const midTurn = this.s.turnOpen;
         this.close(at);
         this.s.shutDown = true;
+        this.s.shutMidTurn = midTurn || undefined;
         return;
+      }
       case 'abort': return this.close(at);
       case 'session.model_change':
         // A subagent's own model (source "agent") is written into its parent's file: not the session's.
@@ -179,6 +184,7 @@ export class CopilotAccumulator implements LineAccumulator<CopilotSummary> {
     this.lastHadTools = false;
     this.s.turnOpen = false;
     this.s.shutDown = false;
+    this.s.shutMidTurn = undefined;
     this.s.started = true;
     this.s.version = clean(str(d.copilotVersion), MAX_FIELD) ?? this.s.version;
     this.s.startedAt ??= time(d.startTime) ?? at;
@@ -194,6 +200,7 @@ export class CopilotAccumulator implements LineAccumulator<CopilotSummary> {
     if (!this.s.turnOpen) this.s.turnChangedAt = at;
     this.s.turnOpen = true;
     this.s.shutDown = false;
+    this.s.shutMidTurn = undefined;
   }
 
   private close(at: number | undefined): void {

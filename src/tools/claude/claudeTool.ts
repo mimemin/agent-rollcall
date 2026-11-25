@@ -12,7 +12,7 @@ import { fill, getStrings, type Strings } from '../../view/strings';
 import { clickPending, panelSessions, type Opened } from '../openHere';
 import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
 import { windowStateDb, WindowStateWatch } from '../windowState';
-import { ClosedSessions } from './closedSessions';
+import { ClosedSessions } from '../closedSessions';
 import { CLAUDE_INFO } from './info';
 import { checkCanOpen, OFFICIAL_EXTENSION_ID, openableRecords, openRecord, type ClaudeOpenCheck } from './openSession';
 import { CLAUDE_PANEL_CONTAINERS, CLAUDE_PANEL_KEYS, claudePanelSessions, type PanelSession } from './sidePanel';

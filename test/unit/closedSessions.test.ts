@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ClosedSessions, GRACE_MS, MAX_AGE_MS, TOUCH_MS, type RememberedSession } from '../../src/tools/claude/closedSessions';
+import { ClosedSessions, GRACE_MS, MAX_AGE_MS, TOUCH_MS, type RememberedSession } from '../../src/tools/closedSessions';
 
 const START = Date.UTC(2026, 10, 12, 9, 0, 0);
 const DAY = 24 * 60 * 60 * 1000;

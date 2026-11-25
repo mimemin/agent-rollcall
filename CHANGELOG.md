@@ -10,6 +10,18 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-11-25
+
+Not published.
+
+### Added
+
+- Codex and Copilot sessions get the **Interrupted** (Yarıda kesildi) card too: a session of this window whose
+  turn was running or waiting on you when the window or the computer went down comes back as a closed card that
+  says so. A turn the user stopped, a Copilot shutdown after the answer, and a Copilot Chat view turn already
+  quiet for 30 minutes do not count. The card goes away when the session runs again, with its **×**, or after
+  seven days. Sessions that ended cleanly still leave the panel.
+
 ## [0.6.6] - 2026-11-25
 
 Not published.

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CopilotSource, QUIET_MS, STALE_MS } from '../../src/sources/copilot/copilotSource';
 import { CHAT_CLIENT, TERMINAL_CLIENT } from '../../src/sources/copilot/paths';
 import {
-  CWD, finishedTurn, message, ms, permissionAsked, permissionDone, SESSION, sessionStart, shutdown, toJsonl, toolStart, turnStart, userMessage,
+  abort, CWD, finishedTurn, message, ms, permissionAsked, permissionDone, SESSION, sessionStart, shutdown, toJsonl, toolStart, turnStart, userMessage,
 } from '../helpers/copilotLines';
 
 const PID = 4242;
@@ -28,14 +28,20 @@ async function session(lines: object[] | null, { id = SESSION, client = TERMINAL
   return folder;
 }
 
+type Remembered = { sessionId: string; startedAt?: number; lastLiveAt: number }[];
+
 interface SourceOptions {
   alive?: number[]; seen?: Record<string, number>; unread?: (fresh: boolean) => readonly string[]; titles?: () => ReadonlyMap<string, string>;
+  closed?: () => Remembered;
 }
 
-function source(now = ms(60), { alive = [PID], seen = {}, unread, titles }: SourceOptions = {}): CopilotSource {
+function source(now = ms(60), { alive = [PID], seen = {}, unread, titles, closed }: SourceOptions = {}): CopilotSource {
   if (home === undefined) throw new Error('no home');
-  return new CopilotSource({ home, seenAt: (id) => seen[id], now: () => now, isAlive: (pid) => alive.includes(pid), pollMs: 0, unread, titles });
+  return new CopilotSource({ home, seenAt: (id) => seen[id], now: () => now, isAlive: (pid) => alive.includes(pid), pollMs: 0, unread, titles, closed });
 }
+
+/** This window had the session live until `lastLiveAt`, and its process is gone now. */
+const gone = (lastLiveAt = ms(30)): SourceOptions => ({ alive: [], closed: () => [{ sessionId: SESSION, startedAt: ms(0), lastLiveAt }] });
 
 /** A Chat view session that answered and was then shut down, its lock gone: what VS Code leaves of a chat the user walked away from. */
 const ended = (): object[] => [...finishedTurn(), shutdown(15)];
@@ -47,6 +53,46 @@ async function read(src: CopilotSource) {
 }
 
 const open = (): object[] => [sessionStart(), userMessage(1, 'Fix it'), turnStart(1)];
+
+describe('CopilotSource, a session the window took down', () => {
+  it('brings back a remembered session whose turn was cut off as an interrupted closed card', async () => {
+    await session([...open(), toolStart(2, 'c1')], { client: CHAT_CLIENT });
+    const [record] = await read(source(ms(60), gone()));
+    expect(record).toMatchObject({ id: RECORD_ID, state: 'closed', interrupted: true, stateSince: ms(30), title: 'Fix the cart', entrypoint: CHAT_CLIENT });
+    expect(record?.activity).toBeUndefined();
+  });
+
+  it('counts a shutdown in the middle of a turn as a cut-off turn', async () => {
+    await session([...open(), shutdown(9)]);
+    expect((await read(source(ms(60), gone())))[0]).toMatchObject({ state: 'closed', interrupted: true });
+  });
+
+  it('gives no card to a remembered session that had finished, or that the user stopped', async () => {
+    await session(ended(), { client: CHAT_CLIENT });
+    expect(await read(source(ms(60), gone()))).toEqual([]);
+    await session([...open(), abort(3)]);
+    expect(await read(source(ms(60), gone()))).toEqual([]);
+  });
+
+  it('gives no card to a Chat view turn that had gone quiet long before the window went down', async () => {
+    await session(open(), { client: CHAT_CLIENT });
+    expect(await read(source(ms(1) + QUIET_MS + 5 * 60_000, gone(ms(1) + QUIET_MS + 60_000)))).toEqual([]);
+  });
+
+  it('lists a remembered session that a process holds again as live', async () => {
+    await session(open());
+    const records = await read(source(ms(60), { closed: gone().closed }));
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ state: 'working' });
+    expect(records[0]?.interrupted).toBeUndefined();
+  });
+
+  it('reads on when the remembered list cannot be read', async () => {
+    await session(open());
+    const records = await read(source(ms(60), { alive: [], closed: () => { throw new Error('storage'); } }));
+    expect(records).toEqual([]);
+  });
+});
 
 describe('CopilotSource', () => {
   it('lists a live terminal session whose turn ended as your turn', async () => {

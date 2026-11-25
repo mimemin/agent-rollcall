@@ -44,6 +44,11 @@ export interface CopilotSourceOptions {
    * its first message as its name. Asked at every pass, so it must be cheap.
    */
   titles?(): ReadonlyMap<string, string>;
+  /**
+   * The sessions this window had live when it last ran and that have not been live since (ids and times only). One
+   * that no process holds now and whose turn was cut off is listed as a closed card that says it was interrupted.
+   */
+  closed?(): readonly { sessionId: string; startedAt?: number; lastLiveAt: number }[];
   /** 0 disables the timer and the watcher (tests call refresh()). */
   pollMs?: number;
 }
@@ -217,9 +222,11 @@ export class CopilotSource implements SessionSource {
       const ended = await this.recentlyWritten([...unread].filter((id) => !held.has(id)), now);
       if (this.disposed) return;
       const listed = [...held, ...ended].sort();
-      const listedSet = new Set(listed);
-      for (const id of [...this.sessions.keys()]) if (!listedSet.has(id)) this.sessions.delete(id);
-      for (const id of listed) {
+      const closedAt = this.rememberedClosed(new Set(listed));
+      const read = [...listed, ...closedAt.keys()];
+      const readSet = new Set(read);
+      for (const id of [...this.sessions.keys()]) if (!readSet.has(id)) this.sessions.delete(id);
+      for (const id of read) {
         if (this.disposed) return;
         const folder = join(this.root, id);
         let session = this.sessions.get(id);
@@ -230,7 +237,7 @@ export class CopilotSource implements SessionSource {
         session.summary = await session.reader.refresh();
         await this.readWorkspace(folder, session);
       }
-      if (!this.disposed) this.publish(listed, now, held, unread);
+      if (!this.disposed) this.publish(read, now, held, unread, closedAt);
     } catch {
       // Nothing above is expected to throw; refresh() must not reject if it does.
     }
@@ -252,6 +259,21 @@ export class CopilotSource implements SessionSource {
       if (lockPids(await list(join(this.root, id))).some((pid) => this.isAlive(pid))) live.push(id);
     }
     return live;
+  }
+
+  /** The remembered sessions not listed now, with when each was last live; none when the list cannot be read. */
+  private rememberedClosed(listed: ReadonlySet<string>): Map<string, number> {
+    const closed = new Map<string, number>();
+    try {
+      for (const item of this.options.closed?.() ?? []) {
+        const { sessionId, lastLiveAt } = item;
+        if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId) || listed.has(sessionId) || closed.has(sessionId)) continue;
+        if (typeof lastLiveAt === 'number' && Number.isFinite(lastLiveAt)) closed.set(sessionId, lastLiveAt);
+      }
+    } catch {
+      // A list that cannot be read brings no card back.
+    }
+    return closed;
   }
 
   /** The sessions VS Code shows as unread, by the names their folders may have. Asked afresh when a held session was let go. */
@@ -304,7 +326,7 @@ export class CopilotSource implements SessionSource {
     }
   }
 
-  private publish(listed: string[], now: number, held: ReadonlySet<string>, unread: ReadonlySet<string>): void {
+  private publish(listed: string[], now: number, held: ReadonlySet<string>, unread: ReadonlySet<string>, closedAt: ReadonlyMap<string, number>): void {
     const titles = this.hostTitles();
     const records = listed.flatMap((id) => {
       const session = this.sessions.get(id);
@@ -312,7 +334,7 @@ export class CopilotSource implements SessionSource {
       if (session === undefined || summary === undefined) return [];
       this.format.sawVersion(summary.version);
       for (const kind of summary.formatNotes ?? []) this.format.add(kind);
-      return this.assemble(id, summary, session.workspace, now, held.has(id), unread.has(id), titles.get(id)) ?? [];
+      return this.assemble(id, summary, session.workspace, now, held.has(id), unread.has(id), titles.get(id), closedAt.get(id)) ?? [];
     });
     // A new note fires the listeners too, with the records unchanged.
     const serialised = JSON.stringify(records) + this.format.key();
@@ -331,22 +353,28 @@ export class CopilotSource implements SessionSource {
   /**
    * The record for one session; undefined for one not listed (empty, of another client, left behind, or ended with
    * nothing left to read). `held`: a running process holds its lock. `unread`: VS Code shows it as unread.
-   * `hostTitle`: the title VS Code shows for it.
+   * `hostTitle`: the title VS Code shows for it. `closedAt`: a remembered session not listed now, last live then.
    */
   private assemble(
     sessionId: string, s: CopilotSummary, w: WorkspaceInfo, now: number, held: boolean, unread: boolean, hostTitle: string | undefined,
+    closedAt?: number,
   ): SessionRecord | undefined {
     if (!s.started || w.client === undefined) return undefined;
     const chat = w.client === CHAT_CLIENT;
+    const closed = closedAt !== undefined;
     // An ended session is listed only for an answer of a Chat view session that VS Code still shows as unread.
     const ended = s.shutDown || !held;
-    if (ended && !(chat && unread && !s.turnOpen && !s.waiting && s.lastTextAt !== undefined)) return undefined;
+    if (!closed && ended && !(chat && unread && !s.turnOpen && !s.waiting && s.lastTextAt !== undefined)) return undefined;
     if (!chat && w.client !== TERMINAL_CLIENT) {
       this.format.add('client-name');
       return undefined;
     }
+    // Only a turn the window or the computer cut off brings a closed session back: one still open when its process
+    // went, or ended by a shutdown, not by its answer or the user. A Chat view turn that had already gone quiet does not.
+    if (closed && !this.cutOff(s, chat, closedAt)) return undefined;
     const silentFor = now - (s.lastLineAt ?? s.startedAt ?? 0);
-    if (chat && silentFor > STALE_MS) return undefined;
+    // The remembered list has its own age limit.
+    if (chat && !closed && silentFor > STALE_MS) return undefined;
     const settled = chat && !s.waiting && !s.toolOpen && silentFor >= QUIET_MS;
     const running = s.turnOpen && !settled;
     const id = `${SOURCE_ID}:${sessionId}`;
@@ -354,6 +382,7 @@ export class CopilotSource implements SessionSource {
     const dismissedAt = safeMark(this.options.dismissedAt === undefined ? undefined : () => this.options.dismissedAt?.(id));
     const asksUser = endsWithQuestion(s.lastText);
     const state = deriveState({
+      closed,
       registryStatus: s.waiting ? 'waiting' : running ? 'busy' : 'idle',
       turnEnded: !running,
       activeSubagents: 0,
@@ -371,10 +400,11 @@ export class CopilotSource implements SessionSource {
       source: SOURCE_ID,
       sessionId,
       state,
-      stateDetail: s.waiting ? s.waitLabel : undefined,
+      stateDetail: s.waiting && !closed ? s.waitLabel : undefined,
       endsWithQuestion: asksUser,
-      // An ended session has waited since its answer, not since it was shut down.
-      stateSince: running || s.waiting ? s.turnChangedAt : ended ? s.lastTextAt : Math.max(s.turnChangedAt ?? 0, s.lastTextAt ?? 0) || undefined,
+      interrupted: closed ? true : undefined,
+      // An ended session has waited since its answer, not since it was shut down; a closed one since it was last live.
+      stateSince: closed ? closedAt : running || s.waiting ? s.turnChangedAt : ended ? s.lastTextAt : Math.max(s.turnChangedAt ?? 0, s.lastTextAt ?? 0) || undefined,
       startedAt: s.startedAt,
       title: tidyTitle(hostTitle) ?? tidyTitle(w.name) ?? s.firstUserText ?? sessionId.slice(0, 8),
       cwd,
@@ -384,7 +414,7 @@ export class CopilotSource implements SessionSource {
       tokens: s.tokens && { main: s.tokens },
       lastOutput: s.lastText,
       lastOutputAt: s.lastTextAt,
-      activity: running ? s.activity : undefined,
+      activity: running && !closed ? s.activity : undefined,
       activeSubagents: 0,
       entrypoint: w.client,
     };
@@ -392,5 +422,14 @@ export class CopilotSource implements SessionSource {
       if (record[key] === undefined) delete record[key];
     }
     return record;
+  }
+
+  /** Whether a remembered session's turn was cut off when its process went, last live at `closedAt`. */
+  private cutOff(s: CopilotSummary, chat: boolean, closedAt: number): boolean {
+    if (s.shutMidTurn === true) return true;
+    if (!s.turnOpen) return false;
+    // Read as the card read while it was live: a quiet Chat view turn with nothing running had settled to Idle.
+    const quietFor = closedAt - (s.lastLineAt ?? s.startedAt ?? 0);
+    return !(chat && !s.waiting && !s.toolOpen && quietFor >= QUIET_MS);
   }
 }

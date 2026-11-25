@@ -93,6 +93,13 @@ describe('CopilotAccumulator', () => {
     expect(fold([...running(), toolStart(2, 'c1'), shutdown(3), sessionStart(4)])).toMatchObject({ shutDown: false, turnOpen: false, toolOpen: false, startedAt: ms(0) });
   });
 
+  it('remembers a shutdown that came in the middle of a turn, until the next turn or start', () => {
+    expect(fold([...running(), shutdown(3)])).toMatchObject({ shutDown: true, turnOpen: false, shutMidTurn: true });
+    expect(fold([...finishedTurn(), shutdown(6)]).shutMidTurn).toBeUndefined();
+    expect(fold([...running(), shutdown(3), sessionStart(4)]).shutMidTurn).toBeUndefined();
+    expect(fold([...running(), abort(2), shutdown(3)]).shutMidTurn).toBeUndefined();
+  });
+
   it('adds up the tokens of every record, never below zero', () => {
     expect(fold([usage(1, 10, 4, 1, 2), usage(2, 3, 5, 0, 1)]).tokens).toEqual({ input: 5, cacheRead: 9, cacheWrite: 1, output: 3 });
   });

@@ -8,6 +8,7 @@ import { CopilotSource } from '../../sources/copilot/copilotSource';
 import { resolveCopilotHome } from '../../sources/copilot/paths';
 import type { Disposable } from '../../sources/sessionSource';
 import { fill, getStrings, type Strings } from '../../view/strings';
+import { ClosedSessions } from '../closedSessions';
 import { clickPending, panelSessions, type Opened } from '../openHere';
 import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
 import { windowStateDb, WindowStateWatch } from '../windowState';
@@ -23,6 +24,8 @@ import { isCopilotCommand } from './terminals';
 
 /** The setting that names the Copilot home; a change starts the tool again. */
 const HOME_SETTING = 'copilotHome';
+/** The workspace storage key of the sessions this window had live (ids and times only). */
+const CLOSED_KEY = 'copilot.closedSessions';
 
 const workspaceFolderPaths = (): string[] =>
   (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath);
@@ -69,8 +72,17 @@ class CopilotTool implements Tool {
   private viewSession: string | undefined;
   /** The session last shown from a card in the Chat view, while it still decides. */
   private opened: Opened | undefined;
+  /** Per window: a session cut off by a reload or a shutdown comes back from this list as an interrupted card. */
+  private readonly closedSessions: ClosedSessions;
 
   constructor(private readonly host: ToolHost) {
+    const workspaceState = host.context.workspaceState;
+    this.closedSessions = new ClosedSessions({
+      storage: {
+        get: () => workspaceState.get(CLOSED_KEY),
+        set: (sessions) => void Promise.resolve(workspaceState.update(CLOSED_KEY, sessions)).catch(() => undefined),
+      },
+    });
     this.hostRecord = new HostRecord(agentHostDbPaths(host.storage));
     // Only the session is taken from the Chat view's saved state, which also holds the user's unsent text.
     this.windowState = new WindowStateWatch(
@@ -81,6 +93,8 @@ class CopilotTool implements Tool {
     );
     const w = vscode.window;
     this.subscriptions = [
+      // A session dismissed, live again or grown too old: read again so its closed card goes now.
+      this.closedSessions.onDidChange(() => void this.source?.refresh()),
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.fire()),
       vscode.extensions.onDidChange(() => this.fire()),
       // Older hosts and test doubles may lack these events: the terminal sessions then stay unmatched.
@@ -118,12 +132,14 @@ class CopilotTool implements Tool {
       unread: (fresh) => this.hostRecord.unread(fresh),
       titles: () => this.hostRecord.titles(),
       dismissedAt: (id) => this.host.dismissedAt(id),
+      closed: () => this.closedSessions.closed(),
     });
     this.source = next;
     this.homeChecked = false;
     this.firstReadDone = false;
     this.sourceListener = next.onDidChange(() => {
       this.firstReadDone = true;
+      this.observeLive();
       this.fire();
       void this.checkHome();
     });
@@ -242,9 +258,11 @@ class CopilotTool implements Tool {
     if (valueChanged || hadClick || this.viewSession !== before) this.fire();
   }
 
-  /** Copilot has no closed cards: the × is the panel's own. */
-  dismiss(): boolean {
-    return false;
+  /** A closed session is forgotten: its card is gone for good. Any other record is the caller's. */
+  dismiss(record: SessionRecord): boolean {
+    if (record.state !== 'closed') return false;
+    this.closedSessions.dismiss(record.sessionId);
+    return true;
   }
 
   affectedBy(affects: (key: string) => boolean): boolean {
@@ -258,7 +276,15 @@ class CopilotTool implements Tool {
     this.source?.dispose();
     for (const subscription of this.subscriptions) subscription.dispose();
     this.windowState.dispose();
+    this.closedSessions.dispose();
     this.listeners.clear();
+  }
+
+  /** Remembers the live sessions this window can open for the next run; a session live anywhere is not closed. */
+  private observeLive(): void {
+    const running = this.getRecords().filter((r) => r.state !== 'closed');
+    const strings = getStrings(vscode.env.language);
+    this.closedSessions.observe(running.filter((r) => this.checkCanOpen(r, strings).canOpen), running.map((r) => r.sessionId));
   }
 
   /** The terminal a terminal session runs in, when exactly one terminal of this window fits it. */

@@ -1,13 +1,14 @@
 // Which sessions this window had open, remembered across a reload or restart of the window.
 //
-// A reload ends every session process, and the official extension starts a restored session again
-// only when its tab is first shown. Until then the session has no registry entry and would have no
-// card. This list is what brings its card back, as a "closed" one: the sessions that were live in
-// this window when it last ran and have not started again since.
+// A reload or a shutdown ends session processes, and a tool may start a restored session again only
+// when the user goes back to it. Until then the session is not live and would have no card. This list
+// is what brings its card back, as a "closed" one: the sessions that were live in this window when it
+// last ran and have not started again since. Each tool keeps its own list and decides which of them
+// get a card.
 //
 // It holds session ids and timestamps only, never a path, a title or any text; the card's content
-// is read from the session's own transcript. It is kept per window (VS Code's workspace storage).
-import type { Disposable } from '../../sources/sessionSource';
+// is read from the session's own files. It is kept per window (VS Code's workspace storage).
+import type { Disposable } from '../sources/sessionSource';
 
 export interface RememberedSession { sessionId: string; startedAt?: number; lastLiveAt: number }
 
@@ -34,7 +35,7 @@ export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const TOUCH_MS = 60_000;
 const MAX_REMEMBERED = 200;
 
-/** A session id as Claude Code writes it (a UUID): it becomes part of a transcript file name. */
+/** A session id as the tools write it (a UUID or the like): it becomes part of a file or folder name. */
 const PLAIN_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;

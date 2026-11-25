@@ -8,11 +8,14 @@ import { CodexSource } from '../../sources/codex/codexSource';
 import { resolveCodexHome } from '../../sources/codex/paths';
 import type { Disposable } from '../../sources/sessionSource';
 import { fill, getStrings, type Strings } from '../../view/strings';
+import { ClosedSessions } from '../closedSessions';
 import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
 import { CODEX_INFO } from './info';
 import { atFolderRoot, checkCanOpen, CODEX_EXTENSION_ID, describeCheck, isTerminalSession, openRecord, sidebarSession } from './openSession';
 import { TerminalMatcher } from './terminals';
 
+/** The workspace storage key of the threads this window had live (ids and times only). */
+const CLOSED_KEY = 'codex.closedSessions';
 /** The setting that names the Codex home; a change starts the tool again. */
 const HOME_SETTING = 'codexHome';
 /** The view containers of the Codex extension's side bar views (its `viewsContainers`). */
@@ -36,10 +39,21 @@ class CodexTool implements Tool {
   private disposed = false;
   /** The terminals of this window running `codex`, as shell integration reported them since the extension started. */
   private readonly terminals = new TerminalMatcher<vscode.Terminal>(process.platform);
+  /** Per window: a thread cut off by a reload or a shutdown comes back from this list as an interrupted card. */
+  private readonly closedSessions: ClosedSessions;
 
   constructor(private readonly host: ToolHost) {
+    const workspaceState = host.context.workspaceState;
+    this.closedSessions = new ClosedSessions({
+      storage: {
+        get: () => workspaceState.get(CLOSED_KEY),
+        set: (sessions) => void Promise.resolve(workspaceState.update(CLOSED_KEY, sessions)).catch(() => undefined),
+      },
+    });
     const w = vscode.window;
     this.subscriptions = [
+      // A thread dismissed, live again or grown too old: read again so its closed card goes now.
+      this.closedSessions.onDidChange(() => void this.source?.refresh()),
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.fire()),
       vscode.extensions.onDidChange(() => this.fire()),
       // Older hosts and test doubles may lack these events: the terminal sessions then stay unmatched.
@@ -74,12 +88,14 @@ class CodexTool implements Tool {
       home: this.home,
       seenAt: (id) => this.host.seenAt(id),
       dismissedAt: (id) => this.host.dismissedAt(id),
+      closed: () => this.closedSessions.closed(),
     });
     this.source = next;
     this.homeChecked = false;
     this.firstReadDone = false;
     this.sourceListener = next.onDidChange(() => {
       this.firstReadDone = true;
+      this.observeLive();
       this.fire();
       void this.checkHome();
     });
@@ -141,8 +157,9 @@ class CodexTool implements Tool {
     if (this.host.panels?.shown(CODEX_CONTAINERS) === false) return false;
     const folders = workspaceFolderPaths();
     const installed = extensionInstalled();
-    const ours = (r: SessionRecord): boolean =>
-      checkCanOpen(r, folders, installed, process.platform).canOpen && atFolderRoot(r, folders, process.platform);
+    // A closed card's thread is not loaded: the side bar holds a live one, or one not known.
+    const ours = (r: SessionRecord): boolean => r.state !== 'closed'
+      && checkCanOpen(r, folders, installed, process.platform).canOpen && atFolderRoot(r, folders, process.platform);
     return sidebarSession(this.getRecords(), ours) === record.id;
   }
 
@@ -165,9 +182,11 @@ class CodexTool implements Tool {
     });
   }
 
-  /** Codex has no closed cards: the × is the panel's own. */
-  dismiss(): boolean {
-    return false;
+  /** A closed thread is forgotten: its card is gone for good. Any other record is the caller's. */
+  dismiss(record: SessionRecord): boolean {
+    if (record.state !== 'closed') return false;
+    this.closedSessions.dismiss(record.sessionId);
+    return true;
   }
 
   affectedBy(affects: (key: string) => boolean): boolean {
@@ -180,7 +199,15 @@ class CodexTool implements Tool {
     this.sourceListener?.dispose();
     this.source?.dispose();
     for (const subscription of this.subscriptions) subscription.dispose();
+    this.closedSessions.dispose();
     this.listeners.clear();
+  }
+
+  /** Remembers the live threads this window can open for the next run; a thread live anywhere is not closed. */
+  private observeLive(): void {
+    const running = this.getRecords().filter((r) => r.state !== 'closed');
+    const strings = getStrings(vscode.env.language);
+    this.closedSessions.observe(running.filter((r) => this.checkCanOpen(r, strings).canOpen), running.map((r) => r.sessionId));
   }
 
   /** The terminal a terminal session runs in, when exactly one terminal of this window fits it. */

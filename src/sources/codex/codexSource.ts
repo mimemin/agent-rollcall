@@ -33,6 +33,11 @@ export interface CodexSourceOptions {
   seenAt(recordId: string): number | undefined;
   dismissedAt?(recordId: string): number | undefined;
   now?(): number;
+  /**
+   * The threads this window had live when it last ran and that have not been live since (ids and times only). One
+   * with no lock now whose turn never ended is listed as a closed card that says it was interrupted.
+   */
+  closed?(): readonly { sessionId: string; startedAt?: number; lastLiveAt: number }[];
   /** 0 disables the timer and the watcher (tests call refresh()). */
   pollMs?: number;
 }
@@ -87,6 +92,8 @@ export class CodexSource implements SessionSource {
   private readonly titles: JsonlReader<Map<string, string>>;
   private titleMap = new Map<string, string>();
   private order: string[] = [];
+  /** The remembered threads without a lock, with when each was last live: listed after the live ones. */
+  private closedAt = new Map<string, number>();
   private records: SessionRecord[] = [];
   private serialised = '[]';
   /** Shapes the files were expected to have and did not; kept for the run, since the format has moved. */
@@ -194,8 +201,9 @@ export class CodexSource implements SessionSource {
         .filter((id) => THREAD_ID.test(id));
       if (this.disposed) return;
       const liveSet = new Set(live);
-      for (const id of [...this.threads.keys()]) if (!liveSet.has(id)) this.threads.delete(id);
-      for (const id of live) if (!this.threads.has(id)) this.threads.set(id, {});
+      this.closedAt = this.rememberedClosed(liveSet);
+      for (const id of [...this.threads.keys()]) if (!liveSet.has(id) && !this.closedAt.has(id)) this.threads.delete(id);
+      for (const id of [...live, ...this.closedAt.keys()]) if (!this.threads.has(id)) this.threads.set(id, {});
       this.order = live;
       await this.locate(now);
       for (const [, thread] of this.threads) {
@@ -207,6 +215,21 @@ export class CodexSource implements SessionSource {
     } catch {
       // Nothing above is expected to throw; refresh() must not reject if it does.
     }
+  }
+
+  /** The remembered threads that hold no lock now, with when each was last live; none when the list cannot be read. */
+  private rememberedClosed(live: ReadonlySet<string>): Map<string, number> {
+    const closed = new Map<string, number>();
+    try {
+      for (const item of this.options.closed?.() ?? []) {
+        const { sessionId, lastLiveAt } = item;
+        if (typeof sessionId !== 'string' || !THREAD_ID.test(sessionId) || live.has(sessionId) || closed.has(sessionId)) continue;
+        if (typeof lastLiveAt === 'number' && Number.isFinite(lastLiveAt)) closed.set(sessionId, lastLiveAt);
+      }
+    } catch {
+      // A list that cannot be read brings no card back.
+    }
+    return closed;
   }
 
   /**
@@ -257,11 +280,12 @@ export class CodexSource implements SessionSource {
   }
 
   private publish(now: number): void {
-    const records = this.order.flatMap((id) => {
+    const ids = [...this.order, ...this.closedAt.keys()];
+    const records = ids.flatMap((id) => {
       const summary = this.threads.get(id)?.summary;
       this.format.sawVersion(summary?.version);
       for (const kind of summary?.formatNotes ?? []) this.format.add(kind);
-      return summary === undefined ? [] : this.assemble(id, summary, now) ?? [];
+      return summary === undefined ? [] : this.assemble(id, summary, now, this.closedAt.get(id)) ?? [];
     });
     // A new note fires the listeners too, with the records unchanged.
     const serialised = JSON.stringify(records) + this.format.key();
@@ -277,17 +301,25 @@ export class CodexSource implements SessionSource {
     }
   }
 
-  /** The record for one live thread; undefined for a session not listed (headless, unknown, or a lock left behind). */
-  private assemble(threadId: string, s: RolloutSummary, now: number): SessionRecord | undefined {
+  /**
+   * The record for one thread; undefined for a session not listed (headless, unknown, a lock left behind, or a closed
+   * one whose turn had ended). `closedAt`: a remembered thread with no lock now, last live then.
+   */
+  private assemble(threadId: string, s: RolloutSummary, now: number, closedAt?: number): SessionRecord | undefined {
     if (s.originator === undefined || !INTERACTIVE_ORIGINATORS.includes(s.originator)) return undefined;
+    const closed = closedAt !== undefined;
+    // Only a turn the window or the computer cut off brings a closed thread back; a stopped turn has ended.
+    if (closed && !s.turnRunning) return undefined;
     const lastActivity = Math.max(s.startedAt ?? 0, s.turnChangedAt ?? 0, s.lastTextAt ?? 0);
-    if (now - lastActivity > STALE_MS) return undefined;
+    // The remembered list has its own age limit; this one is for a lock a crash left behind.
+    if (!closed && now - lastActivity > STALE_MS) return undefined;
     const id = `${SOURCE_ID}:${threadId}`;
     const seenAt = safeMark(() => this.options.seenAt(id));
     const dismissedAt = safeMark(this.options.dismissedAt === undefined ? undefined : () => this.options.dismissedAt?.(id));
     const asksUser = endsWithQuestion(s.lastText);
     const waiting = s.turnRunning && s.pending?.escalated === true;
     const state = deriveState({
+      closed,
       registryStatus: !s.turnRunning ? 'idle' : waiting ? 'waiting' : 'busy',
       turnEnded: !s.turnRunning,
       activeSubagents: 0,
@@ -303,9 +335,11 @@ export class CodexSource implements SessionSource {
       source: SOURCE_ID,
       sessionId: threadId,
       state,
-      stateDetail: waiting ? s.pending?.label : undefined,
+      stateDetail: waiting && !closed ? s.pending?.label : undefined,
       endsWithQuestion: asksUser,
-      stateSince: s.turnRunning ? s.turnChangedAt : Math.max(s.turnChangedAt ?? 0, s.lastTextAt ?? 0) || undefined,
+      interrupted: closed ? true : undefined,
+      // A closed card has been closed since its thread was last seen live.
+      stateSince: closed ? closedAt : s.turnRunning ? s.turnChangedAt : Math.max(s.turnChangedAt ?? 0, s.lastTextAt ?? 0) || undefined,
       startedAt: s.startedAt,
       title: this.titleMap.get(threadId) ?? s.firstUserText ?? threadId.slice(0, 8),
       cwd: s.cwd,
@@ -315,7 +349,7 @@ export class CodexSource implements SessionSource {
       tokens: s.tokens && { main: s.tokens, contextSize: s.contextSize },
       lastOutput: s.lastText,
       lastOutputAt: s.lastTextAt,
-      activity: s.turnRunning ? s.pending?.label : undefined,
+      activity: s.turnRunning && !closed ? s.pending?.label : undefined,
       progress: s.progress,
       activeSubagents: 0,
       entrypoint: s.originator,
