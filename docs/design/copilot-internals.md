@@ -246,6 +246,25 @@ show a chat of any age and folder as unread, so an ended session whose
 The database is asked again only when it or its `-wal` file changed size or time,
 on the pass where a held session was let go, and at least every 30 seconds.
 
+## Titles
+
+A Chat view session's `workspace.yaml` `name` is its first message, cut by Copilot
+(checked 2026-11-25: 9 of 11 sessions, each name the start of the first message;
+the other two had no name). The title VS Code shows in its session list is in the
+agent host's `sessions_v2` table: `payload` is JSON, `data.summary` the title
+and `data.titleSource` where it came from (`auto`, made from the conversation, on
+every session seen; `user` and `agent` are the other values `session_chat_state`
+allows). The row is the host session's (`session_uri` = `chats_v2.owner_session_uri`),
+reached from the session on disk through its chat's `sdkSessionId`. A chat started
+from another chat's tool call has `parent_chat` set and its own `metadata.data.summary`;
+it is not a session and is left out. On 2026-11-25 every one of 8 Chat view sessions
+on disk had a title there.
+
+The card takes, in order: that title, the `name`, the first line of the first
+message, the id's first 8 characters. A title is one line, cut at its end at 120
+characters so it reads from its start. It is read with the unread marks, in the
+same open of the database.
+
 ## The Chat view's session
 
 The Chat view saves its state in the window's `state.vscdb` under

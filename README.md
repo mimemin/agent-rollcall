@@ -17,7 +17,7 @@ reorders them.
 from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
 will replace it.*
 
-> **Status: pre-release.** No version has been published yet. The current build is 0.6.2
+> **Status: pre-release.** No version has been published yet. The current build is 0.6.3
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
 > VS Code on Windows. Codex and GitHub Copilot support were built and tried on macOS; nobody else has tried them,
 > and they have not run on Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic,
@@ -37,7 +37,7 @@ Each session that is busy or needs you gets a card. A card shows, top to bottom:
    in the background (a build, a type check, a test run): how many still run and how the others ended. Ended ones
    stay until your next prompt in that session. The card never shows a command line; the preview lists each command
    under the short description the session gave it.
-5. **What it is doing or waiting for**, such as `Bash: npm run test`, then the end of the last message the agent wrote.
+5. **What it is doing or waiting for**, such as `Bash: npm run test`, then the end of the last message the agent wrote: the last sentences that fit, from the start of one.
 6. **Footer**, under a thin line: git branch on the left; model · effort and the tokens the session has processed so
    far on the right. The model is shown without its `claude-` prefix; the preview has the full id. A `+` after the
    token count means its subagents have not all been counted yet. The session's peer name, the name you give another

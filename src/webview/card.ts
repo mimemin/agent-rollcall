@@ -4,13 +4,23 @@ import type { BackgroundJob, JobStatus, SessionRecord, TokenTotals } from '../mo
 import { cardModel, toolInfo } from '../tools/catalog';
 import { fillCount, type StringKey, type Strings } from '../view/strings';
 import { el, onActivate, setAttr, showText, uniqueId } from './dom';
+import { fitTail, type Fitted } from './fitText';
 import type { ViewModel, ViewRecord } from './protocol';
 import { toolLogo } from './toolLogo';
 
-/** Longest last output a card holds; the stylesheet clamps it further to a few lines. */
+/** Longest last output a card holds; the card shows the last sentences of it that fit its lines (`fitText.ts`). */
 export const MAX_CARD_TEXT = 600;
 /** Longest title, lead line or footer value a card holds. */
 const MAX_LINE = 300;
+
+/** What fits each card's message window again when its size changes; a card whose window has no size yet waits for one. */
+const refits = new WeakMap<Element, () => void>();
+const resized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver((entries) => {
+  for (const entry of entries) {
+    if (entry.target.isConnected) refits.get(entry.target)?.();
+    else resized?.unobserve(entry.target);
+  }
+});
 
 const STATE_KEYS: Record<SessionRecord['state'], StringKey> = {
   working: 'state.working',
@@ -174,9 +184,16 @@ export class CardView {
   private readonly leadText = el('span', 'lead-text');
   /** How long the work named in the lead has run; only on a waiting card. */
   private readonly leadAge = el('span', 'lead-age');
-  /** Holds the message text; the stylesheet anchors it at its end so the last lines stay in view. */
+  /**
+   * Holds the message text: its last sentences that fit, anchored at the end by the stylesheet; with `head`, one
+   * sentence longer than the window, from its start and cut at its end.
+   */
   private readonly output = el('div', 'output tail');
   private readonly outputText = el('span', 'output-text');
+  /** The message as the record has it, cut to `MAX_CARD_TEXT`; undefined while loading or without one. */
+  private message: string | undefined;
+  /** The width, layout and message the shown text was fitted to. */
+  private fittedTo: string | undefined;
   /** Branch on the left, model · effort and tokens on the right; the peer name lives in the preview. */
   private readonly footer = el('div', 'footer');
   private readonly branch = el('span', 'branch');
@@ -206,6 +223,8 @@ export class CardView {
     this.progressBar.setAttribute('aria-hidden', 'true');
     this.progress.append(this.progressCount, this.progressBar, this.progressCurrent);
     this.output.append(this.outputText);
+    refits.set(this.output, () => this.fitMessage());
+    resized?.observe(this.output);
     this.lead.append(this.leadText, this.leadAge);
     this.jobs.hidden = true;
     this.body.append(this.jobs, this.lead, this.output);
@@ -299,16 +318,55 @@ export class CardView {
     setAge(this.leadAge, waitsOf(record)[0]?.since, now, locale);
     const loading = record.loading === true;
     this.output.classList.toggle('quiet', loading);
-    const output = loading
-      ? strings['card.loading']
-      : record.lastOutput === undefined ? undefined : clampText(record.lastOutput, MAX_CARD_TEXT).trim();
-    showText(this.outputText, output);
+    const message = loading || record.lastOutput === undefined ? undefined : clampText(record.lastOutput, MAX_CARD_TEXT).trim() || undefined;
+    this.message = message;
+    if (message === undefined) {
+      this.fittedTo = undefined;
+      this.output.classList.remove('head');
+      showText(this.outputText, loading ? strings['card.loading'] : undefined);
+    } else {
+      this.fitMessage();
+    }
     this.output.hidden = this.outputText.hidden;
     this.body.hidden = this.jobs.hidden && this.lead.hidden && this.output.hidden;
     // The pointer resting on the body opens the preview (`preview.ts`), which shows more of the same text; a card
     // without a body opens it from its title. The rest of the card is only a click target.
     setAttr(this.body, 'data-preview-zone', this.body.hidden ? undefined : '');
     setAttr(this.title, 'data-preview-zone', this.body.hidden ? '' : undefined);
+  }
+
+  /**
+   * Shows the last sentences of the message that fit the window, measured in the card as laid out (`fitText.ts`).
+   * On one line (the rows layout) the last sentence, cut at its end by the line. A window with no size yet (not
+   * in the page, or hidden) shows the message as it is, anchored at its end, until it has one. Called again once
+   * the card is in the page, and when the window's size changes; a window already fitted to the same is left.
+   */
+  fitMessage(): void {
+    const message = this.message;
+    if (message === undefined) return;
+    const style = this.output.isConnected ? getComputedStyle(this.output) : undefined;
+    const inline = style?.display.startsWith('inline') === true;
+    const width = this.output.clientWidth;
+    const key = `${width} ${String(inline)} ${message}`;
+    if (key === this.fittedTo && !this.outputText.hidden) return;
+    this.output.classList.remove('head');
+    this.outputText.hidden = false;
+    this.output.hidden = false;
+    const limit = Number.parseFloat(style?.maxHeight ?? '');
+    let fitted: Fitted;
+    if (inline) {
+      fitted = { text: fitTail(message, () => false).text, overflows: false };
+    } else if (style === undefined || width === 0 || !Number.isFinite(limit)) {
+      fitted = { text: message, overflows: false };
+    } else {
+      fitted = fitTail(message, (shown) => {
+        this.outputText.textContent = shown;
+        return this.outputText.offsetHeight <= limit + 1;
+      });
+    }
+    this.fittedTo = style !== undefined && (inline || width > 0) ? key : undefined;
+    this.outputText.textContent = fitted.text;
+    this.output.classList.toggle('head', fitted.overflows);
   }
 
   private updateFooter(record: SessionRecord, model: ViewModel): void {

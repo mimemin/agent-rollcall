@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ViewModel, ViewRecord, WebviewMessage } from '../../src/webview/protocol';
 import { tokenFigure } from '../../src/webview/card';
 import { MAX_CARD_TEXT, renderApp, tickAges, type UiStateStore } from '../../src/webview/render';
@@ -833,5 +833,58 @@ describe('a question the user has seen and not answered', () => {
 
     renderApp(root, model([rec('a', { here: true }), rec('i1', { state: 'idle' }), rec('i2', { state: 'idle' })]), post);
     expect(toggle?.querySelector<HTMLElement>('.here')?.hidden).toBe(true);
+  });
+});
+
+describe('the message on a card, fitted to its lines', () => {
+  /** A card window 30 characters wide and three lines of 14 px high; `display` is the window's layout. */
+  function layout(display = 'flex'): void {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('output') ? 240 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('output-text') ? Math.ceil((this.textContent ?? '').length / 30) * 14 : 0;
+    });
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element: Element) =>
+      ({ display: element.classList.contains('output') ? display : 'block', maxHeight: '42px' }) as CSSStyleDeclaration);
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  const message = 'I read every file in the cart folder first. Two bugs were fixed in the tax code. The tests pass. Shall I merge?';
+
+  it('shows the last sentences that fit, from the start of one', () => {
+    layout();
+    renderApp(root, model([rec('a', { state: 'yourTurn', lastOutput: message })]), post);
+    const output = card('a').querySelector('.output');
+
+    expect(text(output)).toBe('Two bugs were fixed in the tax code. The tests pass. Shall I merge?');
+    expect(output?.classList.contains('head')).toBe(false);
+  });
+
+  it('shows a last sentence longer than the card from its start, to be cut at its end', () => {
+    layout();
+    const long = `This last sentence names ${'every changed file and '.repeat(5)}nothing else.`;
+    renderApp(root, model([rec('a', { state: 'yourTurn', lastOutput: `Done. ${long}` })]), post);
+    const output = card('a').querySelector('.output');
+
+    expect(text(output)).toBe(long);
+    expect(output?.classList.contains('head')).toBe(true);
+  });
+
+  it('shows the last sentence on the one line of the rows layout', () => {
+    layout('inline');
+    renderApp(root, model([rec('a', { state: 'yourTurn', lastOutput: message })], { viewMode: 'rows' }), post);
+
+    expect(text(card('a').querySelector('.output'))).toBe('Shall I merge?');
+  });
+
+  it('fits a new message, and leaves the loading text as it is', () => {
+    layout();
+    renderApp(root, model([rec('a', { state: 'yourTurn', lastOutput: message })]), post);
+    renderApp(root, model([rec('a', { state: 'yourTurn', lastOutput: 'Merged. Anything else?' })]), post);
+    expect(text(card('a').querySelector('.output'))).toBe('Merged. Anything else?');
+    renderApp(root, model([rec('a', { state: 'working', loading: true, lastOutput: message })]), post);
+    expect(text(card('a').querySelector('.output'))).toBe(getStrings('en')['card.loading']);
+    expect(card('a').querySelector('.output')?.classList.contains('head')).toBe(false);
   });
 });

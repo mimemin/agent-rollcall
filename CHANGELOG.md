@@ -10,6 +10,18 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-11-25
+
+Not published.
+
+### Fixed
+
+- A Copilot Chat view card shows the title VS Code shows for the session, not its first message cut at the start.
+- A title made from a first message reads from its start (Copilot and Codex).
+- A card's message starts at the start of a sentence: the card shows the last sentences that fit its lines. A last
+  sentence longer than the card is shown from its start and cut at its end; on the one line of the rows layout the
+  card shows the last sentence.
+
 ## [0.6.2] - 2026-11-19
 
 Not published.

@@ -49,6 +49,8 @@ class AppView {
     };
     syncList(this.cardList, this.cards, active, (r) => new CardView(r.id, handlers), (card, r) => card.update(r, model));
     this.idle.update(idle, model);
+    // A new card was updated before it was in the page, where its message could not be measured.
+    for (const card of this.cards.values()) card.fitMessage();
   }
 }
 

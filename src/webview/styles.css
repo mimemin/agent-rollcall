@@ -373,8 +373,9 @@ body.vscode-high-contrast-light .tool-logo path {
 
 /*
  * The message is anchored at its end: the window shows its last lines, because the end is what tells
- * "finished" from "asked whether to continue". Overflow at the top of a flex-end column is cut off.
- * The lead line sits outside this window and always stays in view.
+ * "finished" from "asked whether to continue". The card puts in only the last sentences that fit, so the
+ * first line starts a sentence (`fitText.ts`); overflow at the top of a flex-end column is cut off while
+ * the card has not measured yet. The lead line sits outside this window and always stays in view.
  */
 .output.tail {
   --output-lines: 3;
@@ -389,6 +390,18 @@ body.vscode-high-contrast-light .tool-logo path {
   flex: none;
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+/* A last sentence longer than the window: from its start, cut at its end. */
+.output.tail.head {
+  justify-content: flex-start;
+}
+
+.output.head .output-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--output-lines);
+  overflow: hidden;
 }
 
 /* Background commands, counted by state. A failure is named in words; the error colour only repeats it. */
