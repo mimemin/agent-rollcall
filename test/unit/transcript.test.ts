@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MAX_JOBS, MAX_LAST_TEXT, TASK_TOOL_NAMES, TranscriptReader } from '../../src/sources/claude/transcript';
 import {
   aiTitle, apiRequest, assistantText, assistantToolUse, backgroundEnded, backgroundStarted, taskNotification, toolResult, userPrompt,
-  modelSwitch, worktreeState, AGENT_DONE_NOTE, AGENT_STILL_WORKING_NOTE, agentNotification, agentResumed, agentStopped,
+  modelSwitch, userStopped, worktreeState, AGENT_DONE_NOTE, AGENT_STILL_WORKING_NOTE, agentNotification, agentResumed, agentStopped,
 } from '../helpers/claudeHome';
 import { failNext, restoreFs } from '../helpers/failingFs';
 
@@ -53,6 +53,18 @@ describe('TranscriptReader', () => {
 
     expect(s.tokens).toEqual({ input: 11, output: 6, cacheRead: 101, cacheWrite: 3 });
     expect(s.contextSize).toBe(3);
+  });
+
+  it('notes a turn the user stopped, until the next prompt or answer', async () => {
+    const turn = [userPrompt('Validate the order form', at(1)), assistantToolUse('m1', 't1', 'Bash', { command: 'npm test' }, at(2))];
+    const { reader } = await readerFor([...turn, userStopped(at(3), true)]);
+    expect(await reader.refresh()).toMatchObject({ turnEnded: false, stoppedByUser: true });
+
+    const { reader: again } = await readerFor([...turn, userStopped(at(3)), userPrompt('Go on', at(4))]);
+    expect((await again.refresh()).stoppedByUser).toBeUndefined();
+
+    const { reader: open } = await readerFor(turn);
+    expect((await open.refresh()).stoppedByUser).toBeUndefined();
   });
 
   it('follows a model switch from the request that uses it, before the answer comes', async () => {

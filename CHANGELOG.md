@@ -10,6 +10,16 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-11-25
+
+Not published.
+
+### Added
+
+- A Claude Code card closed by a reload or a shutdown while its session was working or waiting on you reads
+  **Interrupted** (Yarıda kesildi) instead of Closed. A turn the user stopped does not count. It goes away like
+  any closed card. Codex and Copilot keep no closed cards yet.
+
 ## [0.6.5] - 2026-11-25
 
 Not published.

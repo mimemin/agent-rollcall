@@ -242,6 +242,8 @@ function assemble(
     state,
     stateDetail: detail === '' ? undefined : detail,
     endsWithQuestion: asksUser,
+    // A turn still open when the process went, unless the user had stopped it.
+    interrupted: closed && summary !== undefined && !summary.turnEnded && summary.stoppedByUser !== true ? true : undefined,
     stateSince,
     startedAt: entry.startedAt,
     title: summary?.title ?? peerName ?? entry.sessionId.slice(0, 8),

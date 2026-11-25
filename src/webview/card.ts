@@ -57,6 +57,7 @@ export function line(text: string | undefined): string | undefined {
 
 /** The chip text: the state, plus '· question' on a your-turn question and the subagent count where it matters. */
 export function chipLabel(record: SessionRecord, strings: Strings): string {
+  if (record.state === 'closed' && record.interrupted === true) return strings['state.interrupted'];
   const state = strings[STATE_KEYS[record.state]];
   if (record.state === 'yourTurn' && record.endsWithQuestion) return `${state} · ${strings['state.question']}`;
   if (record.state === 'working' && record.activeSubagents > 0) {

@@ -32,6 +32,11 @@ export interface SessionRecord {
   state: SessionState;
   stateDetail?: string;       // what it waits for, e.g. 'input needed · Bash: npm run test'
   endsWithQuestion: boolean;
+  /**
+   * A closed session whose process ended in the middle of a turn: the window or the computer went down while it
+   * worked or waited. Only on a closed record; left out otherwise.
+   */
+  interrupted?: true;
   stateSince?: number;        // epoch ms
   startedAt?: number;
   title?: string;

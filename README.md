@@ -17,7 +17,7 @@ reorders them.
 from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
 will replace it.*
 
-> **Status: pre-release.** No version has been published yet. The current build is 0.6.5
+> **Status: pre-release.** No version has been published yet. The current build is 0.6.6
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
 > VS Code on Windows. Codex and GitHub Copilot support were built and tried on macOS; nobody else has tried them,
 > and they have not run on Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic,
@@ -57,7 +57,9 @@ The six states:
 **After a reload or restart.** Reloading the window, or restarting VS Code, ends every session. The official
 extension brings the session tabs back, but starts a session again only when you first show its tab. Until then
 the sessions that were open in this window keep their cards, drawn as outlines with the state **Closed** and the
-time since they last ran. Click one to open the session; it turns back into a normal card once the session runs.
+time since they last ran. A session that was still working or waiting on you when the window or the computer
+went down reads **Interrupted** instead, so you know its last task did not finish; a turn you stopped yourself
+does not count. Click one to open the session; it turns back into a normal card once the session runs.
 It opens where you keep Claude Code, by the official setting **Claude Code: Preferred Location**. If that setting
 says editor tab while the window has no session tab, the extension asks first whether to open it in the side bar;
 choosing the side bar changes that setting, and nothing else ever does.

@@ -67,6 +67,8 @@ export interface TranscriptSummary {
   lastText?: string; lastTextAt?: number; lastAssistantAt?: number; lastEntryAt?: number;
   activity?: string;
   turnEnded: boolean;
+  /** The user stopped the last turn (Esc): it is not over, but nothing was cut off. Left out otherwise. */
+  stoppedByUser?: true;
   pendingTool?: { id: string; name: string; label: string };
   taskCalls: TaskCall[];
   /**
@@ -150,6 +152,16 @@ function activityLabel(tool: string, input: unknown): string {
  * itself (caveats, command output, injected wake-ups), count too: any of them starts a new turn, so
  * an ended turn is over (`turnEnded` matters only while the session is busy).
  */
+/** The marker Claude Code writes as the user's entry when the user stops a turn: `[Request interrupted by user…]`. */
+const USER_STOP = /^\[Request interrupted by user[^\]]*\]$/;
+
+function isUserStop(message: Json): boolean {
+  const content = message.content;
+  const texts = typeof content === 'string' ? [content]
+    : Array.isArray(content) ? content.flatMap((block) => (isObject(block) && block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])) : [];
+  return texts.length > 0 && texts.every((text) => USER_STOP.test(text.trim()));
+}
+
 function hasPromptContent(message: Json): boolean {
   const content = message.content;
   if (typeof content === 'string') return content.trim() !== '';
@@ -177,6 +189,7 @@ export class TranscriptAccumulator {
   private activity?: string;
   private lastAssistantEnded = false;
   private promptSinceAssistant = false;
+  private stoppedByUser = false;
   /** Tool calls without a result yet, in call order. */
   private readonly unanswered = new Map<string, { id: string; name: string; label: string }>();
   private taskCalls: TaskCall[] = [];
@@ -273,6 +286,7 @@ export class TranscriptAccumulator {
     const stopReason = str(message, 'stop_reason');
     this.lastAssistantEnded = stopReason !== undefined && ENDED_STOP_REASONS.has(stopReason);
     this.promptSinceAssistant = false;
+    this.stoppedByUser = false;
 
     const usage = message.usage;
     if (isObject(usage)) {
@@ -342,6 +356,8 @@ export class TranscriptAccumulator {
     const content = message.content;
     const prompt = hasPromptContent(message);
     if (prompt) this.promptSinceAssistant = true;
+    // What Claude Code writes when the user stops a turn; any other prompt starts a new one.
+    if (prompt) this.stoppedByUser = isUserStop(message);
     const results = Array.isArray(content) ? content.filter(isToolResult) : [];
     if (typeof content === 'string' && isNotification(content)) this.endJobs(content, at);
     // Ended commands are the results of the last request: the user's next prompt starts a new one.
@@ -478,6 +494,7 @@ export class TranscriptAccumulator {
       lastAssistantAt: this.lastAssistantAt, lastEntryAt: this.lastEntryAt,
       activity: this.activity,
       turnEnded: this.lastAssistantEnded && !this.promptSinceAssistant,
+      stoppedByUser: this.stoppedByUser || undefined,
       pendingTool: pendingTool && { ...pendingTool },
       // Copies: a call's result is filled in later and must not change a summary already handed out.
       taskCalls: this.taskCalls.map((call) => ({ ...call })),

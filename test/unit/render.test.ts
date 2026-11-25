@@ -165,6 +165,15 @@ describe('renderApp', () => {
     expect(posted).toEqual([{ type: 'dismiss', id: 'claude-code:w' }]);
   });
 
+  it('says a closed session was interrupted when its turn was cut off, and keeps it removable', () => {
+    renderApp(root, model([rec('c', { state: 'closed', interrupted: true })]), post);
+    expect(text(card('c').querySelector('.chip-label'))).toBe('Interrupted');
+    expect(card('c').dataset.state).toBe('closed');
+    expect(card('c').querySelector<HTMLButtonElement>('button.dismiss')?.hidden).toBe(false);
+    renderApp(root, model([rec('c', { state: 'closed', interrupted: true })], { strings: getStrings('tr'), locale: 'tr' }), post);
+    expect(text(card('c').querySelector('.chip-label'))).toBe('Yarıda kesildi');
+  });
+
   it('draws a closed session as a card that can be removed, and still opens on a click', () => {
     const records = [rec('c', { state: 'closed', stateSince: NOW - 2 * 3_600_000, lastOutput: 'The cart total is fixed.' }), rec('w')];
     renderApp(root, model(records), post);

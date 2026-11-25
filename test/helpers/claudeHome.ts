@@ -74,6 +74,14 @@ export function userPrompt(text: string, at: number): object {
   };
 }
 
+/** What Claude Code writes when the user stops a turn (Esc), or a tool call with `forToolUse`. */
+export function userStopped(at: number, forToolUse = false): object {
+  return {
+    type: 'user', ...envelope(at),
+    message: { role: 'user', content: [{ type: 'text', text: forToolUse ? '[Request interrupted by user for tool use]' : '[Request interrupted by user]' }] },
+  };
+}
+
 export function toolResult(toolUseId: string, at: number): object {
   return {
     type: 'user', ...envelope(at),

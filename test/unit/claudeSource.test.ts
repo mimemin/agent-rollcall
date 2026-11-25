@@ -7,7 +7,7 @@ import { ClaudeCodeSource, type ClaudeSourceOptions } from '../../src/sources/cl
 import { TranscriptReader, type TranscriptSummary } from '../../src/sources/claude/transcript';
 import {
   AGENT_DONE_NOTE, AGENT_STILL_WORKING_NOTE, agentResumed, agentStopped,
-  aiTitle, assistantText, assistantToolUse, backgroundEnded, backgroundStarted, makeClaudeHome, toolResult, userPrompt, worktreeState,
+  aiTitle, assistantText, assistantToolUse, backgroundEnded, backgroundStarted, makeClaudeHome, toolResult, userPrompt, userStopped, worktreeState,
   type FakeSession,
 } from '../helpers/claudeHome';
 import { failNext, restoreFs } from '../helpers/failingFs';
@@ -1039,6 +1039,25 @@ describe('closed sessions', () => {
     expect(closed?.loading).toBeUndefined();
     expect(closed?.stateDetail).toBeUndefined();
     expect(s.getRecords().find((r) => r.sessionId === id(2))?.state).toBe('working');
+  });
+
+  it('says a closed session was cut off when its turn was still open, and not when it ended or the user stopped it', async () => {
+    const h = await home([
+      session(1, { status: 'busy' }, [bashTool(at(4))]),
+      session(2, { status: 'idle' }, [endTurn(5)]),
+      session(3, { status: 'busy' }, [bashTool(at(4)), userStopped(at(5), true)]),
+      session(4, { status: 'busy' }, [bashTool(at(4))]),
+    ]);
+    const s = source(h, { isAlive: (pid) => pid === 4104, closed: () => [remembered(1), remembered(2), remembered(3)] });
+
+    await s.refresh();
+
+    const byId = (n: number) => s.getRecords().find((r) => r.sessionId === id(n));
+    expect(byId(1)).toMatchObject({ state: 'closed', interrupted: true });
+    expect(byId(2)?.interrupted).toBeUndefined();
+    expect(byId(3)?.interrupted).toBeUndefined();
+    expect(byId(4)).toMatchObject({ state: 'working' });
+    expect(byId(4)?.interrupted).toBeUndefined();
   });
 
   it('lists a remembered session as live once its process runs', async () => {
