@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MAX_JOBS, MAX_LAST_TEXT, TASK_TOOL_NAMES, TranscriptReader } from '../../src/sources/claude/transcript';
 import {
-  aiTitle, assistantText, assistantToolUse, backgroundEnded, backgroundStarted, taskNotification, toolResult, userPrompt,
-  worktreeState, AGENT_DONE_NOTE, AGENT_STILL_WORKING_NOTE, agentNotification, agentResumed, agentStopped,
+  aiTitle, apiRequest, assistantText, assistantToolUse, backgroundEnded, backgroundStarted, taskNotification, toolResult, userPrompt,
+  modelSwitch, worktreeState, AGENT_DONE_NOTE, AGENT_STILL_WORKING_NOTE, agentNotification, agentResumed, agentStopped,
 } from '../helpers/claudeHome';
 import { failNext, restoreFs } from '../helpers/failingFs';
 
@@ -53,6 +53,53 @@ describe('TranscriptReader', () => {
 
     expect(s.tokens).toEqual({ input: 11, output: 6, cacheRead: 101, cacheWrite: 3 });
     expect(s.contextSize).toBe(3);
+  });
+
+  it('follows a model switch from the request that uses it, before the answer comes', async () => {
+    const { reader } = await readerFor([
+      userPrompt('Validate the order form', at(1)),
+      assistantText('m1', 'Looking.', at(2), { model: 'claude-old', effort: 'low' }),
+      apiRequest(SESSION, 'claude-new', 'high', at(3)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.model).toBe('claude-new');
+    expect(s.effort).toBe('high');
+  });
+
+  it('follows the model /model switched to, and keeps the effort of a request that names none', async () => {
+    const { reader } = await readerFor([
+      assistantText('m1', 'Looking.', at(2), { model: 'claude-old', effort: 'low' }),
+      modelSwitch('claude-new', at(3)),
+    ]);
+    expect((await reader.refresh()).model).toBe('claude-new');
+
+    const { reader: next } = await readerFor([
+      assistantText('m1', 'Looking.', at(2), { model: 'claude-old', effort: 'low' }),
+      apiRequest(SESSION, 'claude-new', undefined, at(3)),
+    ]);
+    expect(await next.refresh()).toMatchObject({ model: 'claude-new', effort: 'low' });
+  });
+
+  it('takes the latest of the request and the answer, so a request written long ago does not win', async () => {
+    const { reader } = await readerFor([
+      apiRequest(SESSION, 'claude-old', 'low', at(1)),
+      assistantText('m1', 'Looking.', at(2), { model: 'claude-old', effort: 'low' }),
+      modelSwitch('claude-new', at(3)),
+      assistantText('m2', 'Validating.', at(4), { model: 'claude-new', effort: 'high' }),
+    ]);
+
+    expect(await reader.refresh()).toMatchObject({ model: 'claude-new', effort: 'high' });
+  });
+
+  it('keeps the model through an answer Claude Code made up itself, as after an API error', async () => {
+    const { reader } = await readerFor([
+      assistantText('m1', 'Looking.', at(2), { model: 'claude-x', effort: 'high' }),
+      assistantText('m2', 'API Error: overloaded', at(3), { model: '<synthetic>' }),
+    ]);
+
+    expect(await reader.refresh()).toMatchObject({ model: 'claude-x', effort: 'high' });
   });
 
   it('reports title, model, effort and branch from the latest entries', async () => {

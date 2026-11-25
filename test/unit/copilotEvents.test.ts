@@ -76,6 +76,17 @@ describe('CopilotAccumulator', () => {
     expect(s.turnOpen).toBe(false);
   });
 
+  it('does not take a subagent\'s model as the session\'s', () => {
+    const lines = [sessionStart(), modelChange(1, 'gpt-6-sol', 'high')];
+    expect(fold([...lines, modelChange(2, 'gpt-6-mini', 'xhigh', { agentId: 'a1' })])).toMatchObject({ model: 'gpt-6-sol', effort: 'high' });
+  });
+
+  it('drops the effort when the session switches to a model without one', () => {
+    const s = fold([sessionStart(), modelChange(1, 'gpt-6-sol', null)]);
+    expect(s.model).toBe('gpt-6-sol');
+    expect(s.effort).toBeUndefined();
+  });
+
   it('follows a model change, and a shutdown then a resume', () => {
     expect(fold([sessionStart(), modelChange(1, 'gpt-6-sol', 'high')])).toMatchObject({ model: 'gpt-6-sol', effort: 'high' });
     expect(fold([...finishedTurn(), shutdown(6)]).shutDown).toBe(true);

@@ -211,3 +211,19 @@ export function backgroundStarted(toolUseId: string, at: number, taskId = 'b1'):
 export function backgroundEnded(sessionId: string, toolUseId: string, status: string | undefined, at: number, taskId = 'b1'): object {
   return { type: 'queue-operation', operation: 'enqueue', timestamp: iso(at), sessionId, content: taskNotification(toolUseId, status, taskId) };
 }
+
+/** What Claude Code writes when it sends a request, before the answer: the model and the effort it asked with. */
+export function apiRequest(sessionId: string, model: string, effort: string | undefined, at: number): object {
+  return {
+    type: 'api-request', sessionId, id: nextUuid(), timestamp: iso(at), version: VERSION, querySource: 'sdk',
+    params: { model, max_tokens: 64_000, output_config: effort === undefined ? {} : { effort } },
+  };
+}
+
+/** What `/model` leaves in the transcript once the switch is in effect. */
+export function modelSwitch(model: string, at: number): object {
+  return {
+    type: 'attachment', ...envelope(at),
+    attachment: { type: 'model', identity: { modelId: model, marketingName: 'Some Model', knowledgeCutoff: 'June 2026' }, text: 'The model is now Some Model.' },
+  };
+}

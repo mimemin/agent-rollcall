@@ -97,7 +97,11 @@ What the states would rest on (`data` fields):
   (tokens per model, files modified).
 - **`session.usage_record`**: `usage.inputTokens`, `usage.cacheReadTokens`,
   `usage.cacheWriteTokens`, output and cost fields, `usage.model`.
-- **`session.model_change`**: `previousModel`, `newModel`, `reasoningEffort`.
+- **`session.model_change`**: `previousModel`, `newModel`, `reasoningEffort`,
+  `source` (`sdk` for the user's pick in the Chat view, `startup`, `agent`).
+  A subagent's own model is written into its parent's file with `agentId` and
+  `source` `agent` (24 of 64 on 2026-11-25), and is not the session's.
+  `reasoningEffort` is `null` for a model that takes none.
 - **`subagent.started`**: `agentName`, `agentDisplayName`, `agentType`,
   `toolCallId`, `model`; **`subagent.completed`**: the same plus
   `durationMs`, `totalTokens`, `totalToolCalls`. A subagent's own lines carry

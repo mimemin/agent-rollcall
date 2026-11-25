@@ -10,6 +10,17 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-11-25
+
+Not published.
+
+### Fixed
+
+- A Claude Code card follows a model or effort switch at the next request the session sends, mid-turn included,
+  instead of at the next answer; an API error no longer shows `<synthetic>` as the model.
+- A Copilot card no longer shows a subagent's model and effort as the session's, and drops the effort when the
+  session switches to a model that takes none.
+
 ## [0.6.3] - 2026-11-25
 
 Not published.

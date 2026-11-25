@@ -20,7 +20,11 @@ export const AGENT_TOOL_NAMES: readonly string[] = ['Agent', 'Task'];
 
 const ENDED_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'stop_sequence']);
 /** The entry types `TranscriptAccumulator.add` reads; every other type is skipped (`scripts/check-formats.mjs` lists them). */
-export const KNOWN_ENTRY_TYPES: readonly string[] = ['ai-title', 'assistant', 'user', 'queue-operation', 'worktree-state'];
+export const KNOWN_ENTRY_TYPES: readonly string[] = [
+  'ai-title', 'api-request', 'assistant', 'attachment', 'user', 'queue-operation', 'worktree-state',
+];
+/** The model Claude Code names on an answer it made up itself (an API error, an interrupted turn): not a model. */
+const MADE_UP_MODEL = /^<.*>$/;
 
 /** At most this many background commands are held per session; ended ones are dropped first. */
 export const MAX_JOBS = 30;
@@ -205,6 +209,22 @@ export class TranscriptAccumulator {
       case 'assistant':
         this.addAssistant(entry, at);
         return;
+      case 'api-request': {
+        // Written as a request is sent, before its answer: a model switch shows here first, mid-turn included.
+        const params = entry.params;
+        if (!isObject(params)) return;
+        const config = params.output_config;
+        this.setModel(str(params, 'model'), isObject(config) ? str(config, 'effort') : undefined);
+        return;
+      }
+      case 'attachment': {
+        // `/model` leaves the model it switched to, with the next prompt.
+        const attachment = entry.attachment;
+        if (isObject(attachment) && attachment.type === 'model' && isObject(attachment.identity)) {
+          this.setModel(str(attachment.identity, 'modelId'), undefined);
+        }
+        return;
+      }
       case 'user':
         this.addUser(entry, at);
         return;
@@ -231,13 +251,22 @@ export class TranscriptAccumulator {
     }
   }
 
+  /**
+   * The model and effort of the latest entry that names them: an answer, a request, or the record of a switch. A
+   * made-up answer's placeholder changes neither; an entry that names no effort keeps the one known.
+   */
+  private setModel(model: string | undefined, effort: string | undefined): void {
+    if (model !== undefined && MADE_UP_MODEL.test(model)) return;
+    this.model = bounded(model) ?? this.model;
+    this.effort = bounded(effort) ?? this.effort;
+  }
+
   private addAssistant(entry: Json, at: number | undefined): void {
     const message = entry.message;
     if (!isObject(message)) return;
     if (at !== undefined) this.lastAssistantAt = at;
 
-    this.model = bounded(str(message, 'model')) ?? this.model;
-    this.effort = bounded(str(entry, 'effort')) ?? this.effort;
+    this.setModel(str(message, 'model'), str(entry, 'effort'));
     this.branch = bounded(str(entry, 'gitBranch')) ?? this.branch;
     this.cwd = bounded(str(entry, 'cwd')) ?? this.cwd;
 

@@ -119,8 +119,12 @@ export class CopilotAccumulator implements LineAccumulator<CopilotSummary> {
         return;
       case 'abort': return this.close(at);
       case 'session.model_change':
+        // A subagent's own model (source "agent") is written into its parent's file: not the session's.
+        if (subagent) return;
         this.s.model = clean(str(data.newModel), MAX_FIELD) ?? this.s.model;
-        this.s.effort = clean(str(data.reasoningEffort), MAX_FIELD) ?? this.s.effort;
+        // Null when the new model takes no effort: the old one no longer applies.
+        if (data.reasoningEffort === null) this.s.effort = undefined;
+        else this.s.effort = clean(str(data.reasoningEffort), MAX_FIELD) ?? this.s.effort;
         return;
       case 'session.usage_record': return this.usage(data.usage);
       case 'user.message': return subagent ? undefined : this.userMessage(data, at);

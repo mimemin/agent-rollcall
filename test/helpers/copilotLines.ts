@@ -33,7 +33,8 @@ export const usage = (second: number, inputTokens: number, cacheReadTokens: numb
   line(second, 'session.usage_record', { usage: { model: 'gpt-6-luna', inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens } });
 export const abort = (second: number) => line(second, 'abort', { reason: 'user_initiated' });
 export const shutdown = (second: number) => line(second, 'session.shutdown', { shutdownType: 'routine' });
-export const modelChange = (second: number, newModel: string, reasoningEffort: string) => line(second, 'session.model_change', { newModel, reasoningEffort });
+export const modelChange = (second: number, newModel: string, reasoningEffort: string | null, extra: Data = {}) =>
+  line(second, 'session.model_change', { newModel, reasoningEffort }, extra);
 
 /** A session whose one turn ran a tool and ended with a question. */
 export const finishedTurn = (): object[] => [

@@ -98,6 +98,17 @@ Verified:
   count each `message.id` once.
 - `message.model` (string), `message.stop_reason`: `end_turn` or `tool_use`.
   Every block entry of one response carries that response's stop reason.
+- **The model in use** (checked 2026-11-25 over 145 transcripts). An answer
+  Claude Code made up itself (an API error, an interrupted turn) has
+  `message.model` `<synthetic>` and no `effort`: 106 such entries, not a model.
+  `api-request` entries, written as each request is sent, carry `params.model`
+  and `params.output_config.effort`; the first answer comes 8.6 s later on
+  average, much later after a long think. `/model` leaves an `attachment` of
+  type `model` (`identity.modelId`) with the next prompt. The reader takes
+  the model and effort of the latest of these three, so a switch shows at the
+  next request. One transcript stopped writing `api-request` for a while: an
+  old request does not win over a later answer. Nothing is written at the
+  moment of the switch itself.
 - `message.usage`: `input_tokens`, `output_tokens`,
   `cache_creation_input_tokens`, `cache_read_input_tokens` (numbers). 2.1.322
   also writes `output_tokens_details`, `server_tool_use`, `service_tier`,
