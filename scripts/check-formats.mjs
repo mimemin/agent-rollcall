@@ -216,12 +216,12 @@ function defaultAgentHostDb() {
   return join(config, 'Code', 'User', 'globalStorage', 'agent-host.db');
 }
 
-/** How many Chat view sessions VS Code's record names. A record this build cannot read is a shape not known. */
+/** How many Chat view sessions VS Code's record names, and gives a title. A record this build cannot read is a shape not known. */
 async function hostRecordLine(report, sessions, database) {
   const label = 'Chat view sessions in VS Code\'s own record';
   if (database === undefined) return `${label}: not checked (pass --agent-host-db <file>)`;
   if (!existsSync(database)) return `${label}: database not found`;
-  const { CHATS_OF_SESSION, UNREAD_CHATS, findHostSession, openWithNodeSqlite } = await load('src/tools/copilot/agentHost.ts');
+  const { CHATS_OF_SESSION, SESSION_TITLES, UNREAD_CHATS, findHostSession, openWithNodeSqlite, sessionTitles } = await load('src/tools/copilot/agentHost.ts');
   let db;
   try {
     db = openWithNodeSqlite(database);
@@ -231,6 +231,7 @@ async function hostRecordLine(report, sessions, database) {
   try {
     db.rows(`${CHATS_OF_SESSION} LIMIT 0`, '%');
     db.rows(`${UNREAD_CHATS} LIMIT 0`);
+    db.rows(`${SESSION_TITLES} LIMIT 0`);
   } catch {
     count(report.unknown, 'agent-host-record');
     return `${label}: not in the shape this build reads`;
@@ -238,7 +239,9 @@ async function hostRecordLine(report, sessions, database) {
     db.close();
   }
   const named = sessions.filter((id) => findHostSession([database], id) !== undefined).length;
-  return `${label}: ${named} of ${sessions.length} named`;
+  const titles = sessionTitles([database]);
+  const titled = sessions.filter((id) => titles.has(id)).length;
+  return `${label}: ${named} of ${sessions.length} named, ${titled} with a title`;
 }
 
 async function checkCopilot(home, hostDatabase) {

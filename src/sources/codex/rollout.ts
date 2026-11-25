@@ -65,6 +65,12 @@ function clean(text: string | undefined, max: number): string | undefined {
   return value === '' ? undefined : clampText(value, max);
 }
 
+/** The first line of the first message, as a title: cut at its end, so that it reads from its start. */
+function titleLine(text: string | undefined): string | undefined {
+  const value = text === undefined ? '' : stripControl(text).trim().split('\n')[0]?.trim() ?? '';
+  return value === '' ? undefined : clampStart(value, MAX_TITLE);
+}
+
 function timeOf(entry: Record<string, unknown>): number | undefined {
   const at = Date.parse(str(entry.timestamp) ?? '');
   return Number.isNaN(at) ? undefined : at;
@@ -240,7 +246,7 @@ export class RolloutAccumulator implements LineAccumulator<RolloutSummary> {
           if (text !== undefined) this.setText(text, at);
         } else if (p.role === 'user' && this.s.firstUserText === undefined) {
           const text = messageText(p.content, 'input_text');
-          if (text !== undefined && isTypedByUser(p, text)) this.s.firstUserText = clean(text.split('\n')[0], MAX_TITLE);
+          if (text !== undefined && isTypedByUser(p, text)) this.s.firstUserText = titleLine(text);
         }
         return;
       }

@@ -3,7 +3,8 @@ import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  agentHostDbPaths, findHostSession, findSdkSession, hostSessionLink, UNREAD_MAX_AGE_MS, UnreadRecord, unreadSessions, type HostDatabase,
+  agentHostDbPaths, findHostSession, findSdkSession, HostRecord, hostSessionLink, sessionTitles, UNREAD_MAX_AGE_MS, unreadSessions,
+  type HostDatabase,
 } from '../../src/tools/copilot/agentHost';
 import { chatOf, hasSqlite, makeAgentHostDb } from '../helpers/agentHostDb';
 
@@ -100,7 +101,7 @@ describe('findHostSession', () => {
     const { database: path } = makeAgentHostDb([], { wal: true });
     const writer = new (process.getBuiltinModule('node:sqlite').DatabaseSync)(path);
     try {
-      writer.prepare('INSERT INTO chats_v2 VALUES (?, ?, ?, 0, 0, 0)').run('late', OWNER, data(ON_DISK));
+      writer.prepare('INSERT INTO chats_v2 VALUES (?, ?, NULL, ?, 0, 0, 0)').run('late', OWNER, data(ON_DISK));
       expect(readdirSync(dirname(path)).sort()).toEqual(['agent-host.db', 'agent-host.db-shm', 'agent-host.db-wal']);
       expect(findHostSession([path], ON_DISK)).toBe(OWNER);
     } finally {
@@ -160,28 +161,80 @@ describe('unreadSessions', () => {
   });
 });
 
-describe('UnreadRecord', () => {
-  /** A record over a database that answers `ids`, with a clock and a file stamp the test moves. */
+describe('sessionTitles', () => {
+  const titled = (sdkSessionId: string, summary: unknown) => ({ data: data(sdkSessionId), payload: JSON.stringify({ data: { summary } }) });
+
+  it('names the title VS Code gives each session on disk, tidied, and leaves out what is not a title', () => {
+    const rows = [
+      titled(ON_DISK, '  Cart total\u202e fix '), titled('disk-session-2', ''), titled('disk-session-3', 42),
+      { data: data('disk-session-4'), payload: 'not json' }, { data: '{}', payload: JSON.stringify({ data: { summary: 'No runtime' } }) },
+      titled('x%', 'Bad id'), null,
+    ];
+    expect([...sessionTitles(['a.db'], () => database(rows))]).toEqual([[ON_DISK, 'Cart total fix']]);
+  });
+
+  it('cuts a long title at its end, so that it reads from its start', () => {
+    const title = sessionTitles(['a.db'], () => database([titled(ON_DISK, 'Checkout '.repeat(40))])).get(ON_DISK);
+    expect(title).toMatch(/^Checkout Checkout .*…$/);
+    expect(title?.length).toBeLessThanOrEqual(120);
+  });
+
+  it('takes the first database that names a session, and reads on past one that cannot be read', () => {
+    const open = (path: string) => {
+      if (path === 'missing.db') throw new Error('unable to open');
+      return database([titled(ON_DISK, path === 'profile.db' ? 'From the profile' : 'From the default')]);
+    };
+    expect(sessionTitles(['missing.db', 'profile.db', 'default.db'], open).get(ON_DISK)).toBe('From the profile');
+  });
+
+  it.skipIf(!hasSqlite)('reads the title from the session record of the chat, not from a chat started inside it or a deleted one', () => {
+    const { database: path } = makeAgentHostDb([
+      chatOf(ON_DISK, 'h1', { title: 'Webshop checkout review' }),
+      chatOf('disk-session-2', 'h2', { parent: 'chat-0', title: 'A tool call' }),
+      chatOf('disk-session-3', 'h3', { tombstoned: true, title: 'Deleted' }),
+      chatOf('disk-session-4', 'h4'),
+    ]);
+    expect([...sessionTitles([path])]).toEqual([[ON_DISK, 'Webshop checkout review']]);
+  });
+
+  it('names none when the record has no sessions table or cannot be read', () => {
+    expect(sessionTitles(['a.db'], () => database([], { rows: () => { throw new Error('no such table: sessions_v2'); } })).size).toBe(0);
+  });
+});
+
+describe('HostRecord', () => {
+  /** A record over a database that answers `ids` as unread and `title` for each, with a clock and a file stamp the test moves. */
   function record() {
-    const state = { ids: [ON_DISK], stamp: 'a', now: 1000 };
-    const open = vi.fn(() => database(state.ids.map((id) => ({ data: data(id) }))));
-    return { state, open, unread: new UnreadRecord(['a.db'], open, () => state.stamp, () => state.now) };
+    const state = { ids: [ON_DISK], stamp: 'a', now: 1000, title: 'Cart fix' };
+    const open = vi.fn(() => database(state.ids.map((id) => ({ data: data(id), payload: JSON.stringify({ data: { summary: state.title } }) }))));
+    return { state, open, host: new HostRecord(['a.db'], open, () => state.stamp, () => state.now) };
   }
 
   it('asks the database again only when its files changed, when told to, or after a while', () => {
-    const { state, open, unread } = record();
-    expect(unread.read(false)).toEqual([ON_DISK]);
-    expect(unread.read(false)).toEqual([ON_DISK]);
+    const { state, open, host } = record();
+    expect(host.unread(false)).toEqual([ON_DISK]);
+    expect(host.unread(false)).toEqual([ON_DISK]);
     expect(open).toHaveBeenCalledTimes(1);
     state.ids = [];
-    expect(unread.read(false)).toEqual([ON_DISK]);
+    expect(host.unread(false)).toEqual([ON_DISK]);
     state.stamp = 'b';
-    expect(unread.read(false)).toEqual([]);
+    expect(host.unread(false)).toEqual([]);
     state.ids = [ON_DISK];
-    expect(unread.read(true)).toEqual([ON_DISK]);
+    expect(host.unread(true)).toEqual([ON_DISK]);
     state.ids = [];
     state.now += UNREAD_MAX_AGE_MS;
-    expect(unread.read(false)).toEqual([]);
+    expect(host.unread(false)).toEqual([]);
     expect(open).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps the titles of the same read, and reads them afresh when the database changed', () => {
+    const { state, open, host } = record();
+    expect(host.titles().get(ON_DISK)).toBe('Cart fix');
+    expect(host.unread(false)).toEqual([ON_DISK]);
+    expect(open).toHaveBeenCalledTimes(1);
+    state.title = 'Cart total fix';
+    expect(host.titles().get(ON_DISK)).toBe('Cart fix');
+    state.stamp = 'b';
+    expect(host.titles().get(ON_DISK)).toBe('Cart total fix');
   });
 });

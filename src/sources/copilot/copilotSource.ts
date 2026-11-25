@@ -39,6 +39,11 @@ export interface CopilotSourceOptions {
    * cheap; `fresh` is true on the pass a live session ended, when an old answer would drop its card for a moment.
    */
   unread?(fresh: boolean): readonly string[];
+  /**
+   * The title VS Code shows for each session, by its id; none when left out. A Chat view session's files keep only
+   * its first message as its name. Asked at every pass, so it must be cheap.
+   */
+  titles?(): ReadonlyMap<string, string>;
   /** 0 disables the timer and the watcher (tests call refresh()). */
   pollMs?: number;
 }
@@ -79,6 +84,12 @@ function safeMark(read: (() => number | undefined) | undefined): number | undefi
 const tidy = (text: string | undefined, max: number): string | undefined => {
   const value = text === undefined ? '' : stripControl(text).trim();
   return value === '' ? undefined : clampText(value, max);
+};
+
+/** A title on one line, cut at its end so that it reads from its start; undefined when blank. */
+const tidyTitle = (text: string | undefined): string | undefined => {
+  const value = text === undefined ? '' : stripControl(text).replace(/\s+/g, ' ').trim();
+  return value === '' ? undefined : clampStart(value, MAX_TITLE);
 };
 
 export class CopilotSource implements SessionSource {
@@ -284,14 +295,24 @@ export class CopilotSource implements SessionSource {
     }
   }
 
+  /** The titles VS Code shows; none when its record cannot be read. */
+  private hostTitles(): ReadonlyMap<string, string> {
+    try {
+      return this.options.titles?.() ?? new Map();
+    } catch {
+      return new Map();
+    }
+  }
+
   private publish(listed: string[], now: number, held: ReadonlySet<string>, unread: ReadonlySet<string>): void {
+    const titles = this.hostTitles();
     const records = listed.flatMap((id) => {
       const session = this.sessions.get(id);
       const summary = session?.summary;
       if (session === undefined || summary === undefined) return [];
       this.format.sawVersion(summary.version);
       for (const kind of summary.formatNotes ?? []) this.format.add(kind);
-      return this.assemble(id, summary, session.workspace, now, held.has(id), unread.has(id)) ?? [];
+      return this.assemble(id, summary, session.workspace, now, held.has(id), unread.has(id), titles.get(id)) ?? [];
     });
     // A new note fires the listeners too, with the records unchanged.
     const serialised = JSON.stringify(records) + this.format.key();
@@ -310,8 +331,11 @@ export class CopilotSource implements SessionSource {
   /**
    * The record for one session; undefined for one not listed (empty, of another client, left behind, or ended with
    * nothing left to read). `held`: a running process holds its lock. `unread`: VS Code shows it as unread.
+   * `hostTitle`: the title VS Code shows for it.
    */
-  private assemble(sessionId: string, s: CopilotSummary, w: WorkspaceInfo, now: number, held: boolean, unread: boolean): SessionRecord | undefined {
+  private assemble(
+    sessionId: string, s: CopilotSummary, w: WorkspaceInfo, now: number, held: boolean, unread: boolean, hostTitle: string | undefined,
+  ): SessionRecord | undefined {
     if (!s.started || w.client === undefined) return undefined;
     const chat = w.client === CHAT_CLIENT;
     // An ended session is listed only for an answer of a Chat view session that VS Code still shows as unread.
@@ -352,7 +376,7 @@ export class CopilotSource implements SessionSource {
       // An ended session has waited since its answer, not since it was shut down.
       stateSince: running || s.waiting ? s.turnChangedAt : ended ? s.lastTextAt : Math.max(s.turnChangedAt ?? 0, s.lastTextAt ?? 0) || undefined,
       startedAt: s.startedAt,
-      title: tidy(w.name, MAX_TITLE) ?? s.firstUserText ?? sessionId.slice(0, 8),
+      title: tidyTitle(hostTitle) ?? tidyTitle(w.name) ?? s.firstUserText ?? sessionId.slice(0, 8),
       cwd,
       branch: s.branch ?? tidy(w.branch, MAX_FIELD),
       model: s.model,

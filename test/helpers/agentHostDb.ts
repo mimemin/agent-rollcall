@@ -1,4 +1,4 @@
-// A stand-in for VS Code's agent-host database: the one table the extension reads, with invented rows.
+// A stand-in for VS Code's agent-host database: the two tables the extension reads, with invented rows.
 import { mkdtempSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,8 +7,13 @@ import { onTestFinished } from 'vitest';
 /** Whether this Node has SQLite built in; without it the tests that need a real database are skipped. */
 export const hasSqlite = process.getBuiltinModule?.('node:sqlite') !== undefined;
 
-/** One chat as VS Code records it. A chat is read, kept and present unless a row says otherwise. */
-export interface ChatRow { owner: string; providerData: string; unread?: boolean; archived?: boolean; tombstoned?: boolean }
+/**
+ * One chat as VS Code records it. A chat is read, kept and present unless a row says otherwise. `parent`: a chat
+ * started from another one's tool call. `title`: the title VS Code gives the chat's session, kept with the session.
+ */
+export interface ChatRow {
+  owner: string; providerData: string; unread?: boolean; archived?: boolean; tombstoned?: boolean; parent?: string; title?: string;
+}
 
 /** The chat of the session `sdkSessionId` on disk, run by the host session `hostId`. */
 export const chatOf = (sdkSessionId: string, hostId = 'host-session-1', over: Partial<ChatRow> = {}): ChatRow => ({
@@ -30,9 +35,14 @@ export function makeAgentHostDb(rows: readonly ChatRow[], { wal = false } = {}):
   const db = new sqlite.DatabaseSync(database);
   try {
     if (wal) db.exec('PRAGMA journal_mode=WAL');
-    db.exec('CREATE TABLE chats_v2 (chat_uri TEXT PRIMARY KEY, owner_session_uri TEXT, provider_data TEXT, is_read INTEGER, archived INTEGER, tombstoned INTEGER)');
-    const insert = db.prepare('INSERT INTO chats_v2 VALUES (?, ?, ?, ?, ?, ?)');
-    rows.forEach((row, index) => insert.run(`chat-${index}`, row.owner, row.providerData, flag(row.unread !== true), flag(row.archived), flag(row.tombstoned)));
+    db.exec('CREATE TABLE chats_v2 (chat_uri TEXT PRIMARY KEY, owner_session_uri TEXT, parent_chat TEXT, provider_data TEXT, is_read INTEGER, archived INTEGER, tombstoned INTEGER)');
+    db.exec('CREATE TABLE sessions_v2 (session_uri TEXT PRIMARY KEY, payload TEXT)');
+    const insert = db.prepare('INSERT INTO chats_v2 VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const session = db.prepare('INSERT OR REPLACE INTO sessions_v2 VALUES (?, ?)');
+    rows.forEach((row, index) => {
+      insert.run(`chat-${index}`, row.owner, row.parent ?? null, row.providerData, flag(row.unread !== true), flag(row.archived), flag(row.tombstoned));
+      if (row.title !== undefined) session.run(row.owner, JSON.stringify({ data: { summary: row.title, titleSource: 'auto' }, payloadVersion: 1 }));
+    });
   } finally {
     db.close();
   }

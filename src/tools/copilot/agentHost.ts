@@ -5,6 +5,7 @@
 // opens the session the user has; the id on disk opens a second copy of it, of another kind
 // (docs/design/copilot-internals.md, "Opening a session").
 import { basename, dirname, join } from 'node:path';
+import { clampStart, stripControl } from '../../model/format';
 import { SESSION_ID } from '../../sources/copilot/paths';
 import { closeQuietly, fileStamps, openWithNodeSqlite, type HostDatabase, type OpenDatabase } from '../vscodeDb';
 
@@ -22,8 +23,15 @@ export const CHATS_OF_SESSION = 'SELECT owner_session_uri AS owner, provider_dat
 export const CHATS_OF_OWNER = 'SELECT provider_data AS data FROM chats_v2 WHERE owner_session_uri = ? AND tombstoned = 0';
 /** The chats VS Code shows as unread: not read, not archived, not deleted. */
 export const UNREAD_CHATS = 'SELECT provider_data AS data FROM chats_v2 WHERE is_read = 0 AND archived = 0 AND tombstoned = 0';
-/** The longest the unread sessions are kept without asking the database again. */
+/**
+ * Each session's own chat with the record of its host session, which holds the title VS Code shows for it
+ * (`payload.data.summary`). A chat started from another chat's tool call has a parent and no session of its own.
+ */
+export const SESSION_TITLES = 'SELECT c.provider_data AS data, s.payload AS payload FROM chats_v2 c JOIN sessions_v2 s ON s.session_uri = c.owner_session_uri WHERE c.tombstoned = 0 AND c.parent_chat IS NULL';
+/** The longest the unread sessions and the titles are kept without asking the database again. */
 export const UNREAD_MAX_AGE_MS = 30_000;
+/** The longest title kept, as for a title from the session's own files. */
+const MAX_TITLE = 120;
 
 /**
  * The link for a host session `<provider>:/<id>`: `agent-host-session://<provider>/<id>`. Undefined for any other
@@ -111,33 +119,76 @@ export function findSdkSession(paths: readonly string[], owner: string, open: Op
   return undefined;
 }
 
+/** The title in a session record's payload, on one line and without control characters; undefined when blank or of another shape. */
+function titleOf(row: unknown): string | undefined {
+  const payload = (row as { payload?: unknown } | null)?.payload;
+  if (typeof payload !== 'string') return undefined;
+  try {
+    const summary = (JSON.parse(payload) as { data?: { summary?: unknown } } | null)?.data?.summary;
+    if (typeof summary !== 'string') return undefined;
+    const title = stripControl(summary).replace(/\s+/g, ' ').trim();
+    return title === '' ? undefined : clampStart(title, MAX_TITLE);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The ids on disk of the sessions whose chat VS Code shows as unread, from every database at `paths` that can be
  * read, as the lookup of one session asks them all; none when none can. VS Code marks a chat unread when its
  * answer came while the chat was not on screen, and read when the user opens it.
  */
 export function unreadSessions(paths: readonly string[], open: OpenDatabase = openWithNodeSqlite): string[] {
-  const ids = new Set<string>();
+  return [...readHostRecord(paths, open).unread];
+}
+
+/**
+ * The title VS Code shows for each session on disk, by its id, from the first database at `paths` that names it.
+ * VS Code makes the title from the conversation (`titleSource` "auto") or takes the one the user gave; the
+ * session's own files have only the first message. None when no database can be read.
+ */
+export function sessionTitles(paths: readonly string[], open: OpenDatabase = openWithNodeSqlite): Map<string, string> {
+  return readHostRecord(paths, open).titles;
+}
+
+/** Both reads, each database opened once. A query that fails (an older VS Code has no sessions table) leaves the other's answer. */
+function readHostRecord(paths: readonly string[], open: OpenDatabase): { unread: Set<string>; titles: Map<string, string> } {
+  const unread = new Set<string>();
+  const titles = new Map<string, string>();
   for (const path of paths) {
     let db: HostDatabase | undefined;
     try {
       db = open(path);
-      for (const id of db.rows(UNREAD_CHATS).map(sdkSessionOf)) if (id !== undefined && SESSION_ID.test(id)) ids.add(id);
     } catch {
-      // Not there, not this shape, or busy: the next place.
-    } finally {
-      closeQuietly(db);
+      continue; // Not there or busy: the next place.
     }
+    try {
+      for (const id of db.rows(UNREAD_CHATS).map(sdkSessionOf)) if (id !== undefined && SESSION_ID.test(id)) unread.add(id);
+    } catch {
+      // Not this shape: no unread sessions from here.
+    }
+    try {
+      for (const row of db.rows(SESSION_TITLES)) {
+        const id = sdkSessionOf(row);
+        const title = titleOf(row);
+        if (id !== undefined && title !== undefined && SESSION_ID.test(id) && !titles.has(id)) titles.set(id, title);
+      }
+    } catch {
+      // Not this shape: no titles from here.
+    }
+    closeQuietly(db);
   }
-  return [...ids];
+  return { unread, titles };
 }
 
 /**
- * The unread sessions, asked of the database only when its files changed, when the caller needs them fresh, or
- * after `UNREAD_MAX_AGE_MS`: the list is wanted at every pass of the reader, and the database is VS Code's.
+ * What the reader takes from VS Code's record at every pass: the unread sessions and the titles. Asked of the
+ * database only when its files changed, when the caller needs it fresh, or after `UNREAD_MAX_AGE_MS`, since the
+ * database is VS Code's.
  */
-export class UnreadRecord {
+export class HostRecord {
   private ids: readonly string[] = [];
+  private names: ReadonlyMap<string, string> = new Map();
   private stamp: string | undefined;
   private readAt = Number.NEGATIVE_INFINITY;
 
@@ -148,14 +199,27 @@ export class UnreadRecord {
     private readonly now: () => number = Date.now,
   ) {}
 
-  read(fresh: boolean): readonly string[] {
+  /** The sessions VS Code shows as unread; `fresh` asks the database whatever the stamp says. */
+  unread(fresh: boolean): readonly string[] {
+    this.refresh(fresh);
+    return this.ids;
+  }
+
+  /** The title VS Code shows for each session on disk. */
+  titles(): ReadonlyMap<string, string> {
+    this.refresh(false);
+    return this.names;
+  }
+
+  private refresh(fresh: boolean): void {
     const now = this.now();
     const stamp = this.stampOf(this.paths);
     if (fresh || stamp !== this.stamp || now - this.readAt >= UNREAD_MAX_AGE_MS) {
-      this.ids = unreadSessions(this.paths, this.open);
+      const read = readHostRecord(this.paths, this.open);
+      this.ids = [...read.unread];
+      this.names = read.titles;
       this.stamp = stamp;
       this.readAt = now;
     }
-    return this.ids;
   }
 }

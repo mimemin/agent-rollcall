@@ -105,7 +105,7 @@ describe('scripts/check-formats.mjs', () => {
     expect(out).not.toContain(SESSION);
   });
 
-  it.skipIf(!hasSqlite)('counts the Chat view sessions VS Code\'s own record names, and fails on a record of another shape', async () => {
+  it.skipIf(!hasSqlite)('counts the Chat view sessions VS Code\'s own record names and titles, and fails on a record of another shape', async () => {
     const claude = await claudeHome([userPrompt('Review it.', at(1)), assistantText('m1', 'Reviewed.', at(3))]);
     const codex = await tempDir();
     const copilot = await tempDir();
@@ -113,7 +113,7 @@ describe('scripts/check-formats.mjs', () => {
     await mkdir(folder, { recursive: true });
     await writeFile(join(folder, 'workspace.yaml'), 'client_name: vscode-agent-host\nname: Secret title\n');
     await writeFile(join(folder, 'events.jsonl'), toJsonl([sessionStart(), userMessage(1, 'Secret message')]));
-    const known = makeAgentHostDb([{ owner: 'copilotcli:/host-session-1', providerData: JSON.stringify({ sdkSessionId: SESSION }) }]);
+    const known = makeAgentHostDb([{ owner: 'copilotcli:/host-session-1', providerData: JSON.stringify({ sdkSessionId: SESSION }), title: 'Secret host title' }]);
     const other = join(await tempDir(), 'agent-host.db');
     await writeFile(other, 'not a database of the shape this build reads');
 
@@ -123,7 +123,7 @@ describe('scripts/check-formats.mjs', () => {
 
     expect(unchecked.out).toContain('own record: not checked');
     expect(named.code).toBe(0);
-    expect(named.out).toContain('own record: 1 of 1 named');
+    expect(named.out).toContain('own record: 1 of 1 named, 1 with a title');
     expect(changed.code).toBe(1);
     expect(changed.out).toContain('agent-host-record 1');
     expect(named.out + changed.out).not.toContain('Secret');

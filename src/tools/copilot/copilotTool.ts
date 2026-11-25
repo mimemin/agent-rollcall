@@ -12,7 +12,7 @@ import { clickPending, panelSessions, type Opened } from '../openHere';
 import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool';
 import { windowStateDb, WindowStateWatch } from '../windowState';
 import { TerminalMatcher } from '../terminalMatcher';
-import { agentHostDbPaths, findHostSession, findSdkSession, hostSessionLink, UnreadRecord } from './agentHost';
+import { agentHostDbPaths, findHostSession, findSdkSession, HostRecord, hostSessionLink } from './agentHost';
 import { CHAT_VIEW_KEY, chatViewOwner } from './chatView';
 import { COPILOT_INFO } from './info';
 import {
@@ -61,8 +61,8 @@ class CopilotTool implements Tool {
   private disposed = false;
   /** The terminals of this window running `copilot`, as shell integration reported them since the extension started. */
   private readonly terminals = new TerminalMatcher<vscode.Terminal>(process.platform, isCopilotCommand);
-  /** The sessions VS Code itself shows as unread, from its own record. */
-  private readonly unread: UnreadRecord;
+  /** What VS Code itself records of its Chat view sessions: which are unread, and their titles. */
+  private readonly hostRecord: HostRecord;
   /** What VS Code saved of its Chat view: the agent-host session it shows (`<provider>:/<hostId>`). */
   private readonly windowState: WindowStateWatch<string | undefined>;
   /** The session on disk that the saved Chat view shows. */
@@ -71,7 +71,7 @@ class CopilotTool implements Tool {
   private opened: Opened | undefined;
 
   constructor(private readonly host: ToolHost) {
-    this.unread = new UnreadRecord(agentHostDbPaths(host.storage));
+    this.hostRecord = new HostRecord(agentHostDbPaths(host.storage));
     // Only the session is taken from the Chat view's saved state, which also holds the user's unsent text.
     this.windowState = new WindowStateWatch(
       windowStateDb(host.context.storageUri?.fsPath),
@@ -115,7 +115,8 @@ class CopilotTool implements Tool {
     const next = new CopilotSource({
       home: this.home,
       seenAt: (id) => this.host.seenAt(id),
-      unread: (fresh) => this.unread.read(fresh),
+      unread: (fresh) => this.hostRecord.unread(fresh),
+      titles: () => this.hostRecord.titles(),
       dismissedAt: (id) => this.host.dismissedAt(id),
     });
     this.source = next;

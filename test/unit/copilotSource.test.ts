@@ -16,7 +16,7 @@ afterEach(async () => {
   home = undefined;
 });
 
-interface Options { id?: string; client?: string | null; pid?: number | null; name?: string }
+interface Options { id?: string; client?: string | null; pid?: number | null; name?: string | null }
 
 async function session(lines: object[] | null, { id = SESSION, client = TERMINAL_CLIENT, pid = PID, name = 'Fix the cart' }: Options = {}): Promise<string> {
   home ??= await mkdtemp(join(tmpdir(), 'copilot-home-'));
@@ -28,11 +28,13 @@ async function session(lines: object[] | null, { id = SESSION, client = TERMINAL
   return folder;
 }
 
-interface SourceOptions { alive?: number[]; seen?: Record<string, number>; unread?: (fresh: boolean) => readonly string[] }
+interface SourceOptions {
+  alive?: number[]; seen?: Record<string, number>; unread?: (fresh: boolean) => readonly string[]; titles?: () => ReadonlyMap<string, string>;
+}
 
-function source(now = ms(60), { alive = [PID], seen = {}, unread }: SourceOptions = {}): CopilotSource {
+function source(now = ms(60), { alive = [PID], seen = {}, unread, titles }: SourceOptions = {}): CopilotSource {
   if (home === undefined) throw new Error('no home');
-  return new CopilotSource({ home, seenAt: (id) => seen[id], now: () => now, isAlive: (pid) => alive.includes(pid), pollMs: 0, unread });
+  return new CopilotSource({ home, seenAt: (id) => seen[id], now: () => now, isAlive: (pid) => alive.includes(pid), pollMs: 0, unread, titles });
 }
 
 /** A Chat view session that answered and was then shut down, its lock gone: what VS Code leaves of a chat the user walked away from. */
@@ -55,6 +57,28 @@ describe('CopilotSource', () => {
       tokens: { main: { input: 100, cacheRead: 800, cacheWrite: 100, output: 50 } },
       lastOutput: 'The total now includes tax. Shall I add a test?', lastOutputAt: ms(5), activeSubagents: 0, entrypoint: TERMINAL_CLIENT,
     }]);
+  });
+
+  it('takes the title VS Code shows for the session over the name its files keep, which is the first message', async () => {
+    await session(finishedTurn(), { client: CHAT_CLIENT });
+    const titles = (): ReadonlyMap<string, string> => new Map([[SESSION, 'Webshop cart review'], ['other-session', 'Not this one']]);
+    expect((await read(source(ms(60), { titles })))[0]?.title).toBe('Webshop cart review');
+  });
+
+  it('keeps the name when VS Code has no title for the session or its record cannot be read', async () => {
+    await session(finishedTurn());
+    expect((await read(source(ms(60), { titles: () => new Map() })))[0]?.title).toBe('Fix the cart');
+    expect((await read(source(ms(60), { titles: () => { throw new Error('unable to open'); } })))[0]?.title).toBe('Fix the cart');
+  });
+
+  it('cuts a long name or first message at its end, so that the title reads from its start', async () => {
+    const long = 'Prepare a structure for the checkout service '.repeat(5).trim();
+    await session(finishedTurn(), { name: long });
+    const named = (await read(source()))[0]?.title;
+    expect(named).toMatch(/^Prepare a structure for the checkout service .*…$/);
+    await session([sessionStart(), userMessage(1, long), ...finishedTurn().slice(1)], { name: null });
+    const asked = (await read(source()))[0]?.title;
+    expect(asked).toMatch(/^Prepare a structure for the checkout service .*…$/);
   });
 
   it('reads the states of a session', async () => {
