@@ -10,6 +10,16 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-11-25
+
+Not published.
+
+### Fixed
+
+- A side panel's session is marked open here only while its panel is the one shown: a Claude Code panel that the
+  Chat view (or another container) replaced no longer keeps its mark, and the other way round. A session shown from
+  a card takes the mark from the panel it replaced at once.
+
 ## [0.6.4] - 2026-11-25
 
 Not published.

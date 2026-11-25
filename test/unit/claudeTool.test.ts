@@ -10,6 +10,7 @@ import type { Tool } from '../../src/tools/tool';
 import { getStrings } from '../../src/view/strings';
 import { assistantText, makeClaudeHome, userPrompt } from '../helpers/claudeHome';
 import { hasSqlite, makeWindowState } from '../helpers/agentHostDb';
+import type { PanelView } from '../../src/tools/sidePanels';
 import { mock, resetMock, switchTab, vscode } from '../helpers/vscodeMock';
 
 vi.mock('vscode', async () => (await import('../helpers/vscodeMock')).vscode);
@@ -46,7 +47,7 @@ const record = (over: Partial<SessionRecord> = {}): SessionRecord => ({
  */
 async function created(
   name: string | null = 'webshop-01',
-  options: { pid?: number; remembered?: unknown; folders?: string[]; home?: string; windowStorage?: string } = {},
+  options: { pid?: number; remembered?: unknown; folders?: string[]; home?: string; windowStorage?: string; panels?: PanelView } = {},
 ): Promise<{ tool: Tool; workspace: Map<string, unknown>; marked: string[]; home: string }> {
   const made = await makeClaudeHome(name === null ? [] : [{
     pid: options.pid ?? process.pid, sessionId: SESSION, name, status: 'idle',
@@ -76,6 +77,7 @@ async function created(
     waitsAsideAt: () => undefined,
     markSeen: (id) => marked.push(id),
     setting: <T>(key: string) => mock.settings[`agentRollcall.${key}`] as T | undefined,
+    ...(options.panels === undefined ? {} : { panels: options.panels }),
   });
   onTestFinished(() => tool.dispose());
   return { tool, workspace, marked, home: made.home };
@@ -260,6 +262,35 @@ describe('the Claude Code tool', () => {
     await tool.open(running);
 
     expect(tool.isOpenHere(running)).toBe(true);
+  });
+
+  it.skipIf(!hasSqlite)('does not take the session of a side panel that another container hides, and takes it when that is not known', async () => {
+    let shown: boolean | undefined = false;
+    const panels = { shown: vi.fn(() => shown), noteShown: vi.fn() };
+    const { tool } = await created('webshop-01', { folders: [WEBSHOP], windowStorage: makeWindowState(sidePanel(SESSION)).workspaceStorage, panels });
+    tool.start();
+    await vi.waitFor(() => expect(tool.getRecords()).toHaveLength(1), WAIT);
+    const [running] = tool.getRecords();
+    if (running === undefined) throw new Error('no record');
+
+    expect(tool.isOpenHere(running)).toBe(false);
+    expect(panels.shown).toHaveBeenCalledWith(['workbench.view.extension.claude-sidebar-secondary']);
+    shown = undefined;
+    expect(tool.isOpenHere(running)).toBe(true);
+  });
+
+  it.skipIf(!hasSqlite)('tells the panels of the window that a card showed a session in a Claude Code panel', async () => {
+    const panels = { shown: vi.fn(() => undefined), noteShown: vi.fn() };
+    const { tool } = await created('webshop-01', { folders: [WEBSHOP], windowStorage: makeWindowState(sidePanel(OTHER_SESSION), 30).workspaceStorage, panels });
+    mock.settings['claudeCode.preferredLocation'] = 'sidebar';
+    tool.start();
+    await vi.waitFor(() => expect(tool.getRecords()).toHaveLength(1), WAIT);
+    const [running] = tool.getRecords();
+    if (running === undefined) throw new Error('no record');
+
+    await tool.open(running);
+
+    expect(panels.noteShown).toHaveBeenCalledWith(['workbench.view.extension.claude-sidebar', 'workbench.view.extension.claude-sidebar-secondary']);
   });
 
   /** The tool on a window saved 30 s ago with another session in the side panel, and its one running record. */

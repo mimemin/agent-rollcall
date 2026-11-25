@@ -15,6 +15,8 @@ import { TerminalMatcher } from './terminals';
 
 /** The setting that names the Codex home; a change starts the tool again. */
 const HOME_SETTING = 'codexHome';
+/** The view containers of the Codex extension's side bar views (its `viewsContainers`). */
+const CODEX_CONTAINERS: readonly string[] = ['workbench.view.extension.codexViewContainer', 'workbench.view.extension.codexSecondaryViewContainer'];
 
 const workspaceFolderPaths = (): string[] =>
   (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath);
@@ -135,6 +137,8 @@ class CodexTool implements Tool {
       const terminal = this.terminalOf(record);
       return terminal !== undefined && terminal === vscode.window.activeTerminal;
     }
+    // A side bar that another container hides holds its session out of view.
+    if (this.host.panels?.shown(CODEX_CONTAINERS) === false) return false;
     const folders = workspaceFolderPaths();
     const installed = extensionInstalled();
     const ours = (r: SessionRecord): boolean =>
@@ -144,6 +148,8 @@ class CodexTool implements Tool {
 
   open(record: SessionRecord): Promise<void> {
     const strings = getStrings(vscode.env.language);
+    // A session that is not a terminal's opens in Codex's side bar, in front of what that part showed.
+    if (!isTerminalSession(record) && this.checkCanOpen(record, strings).canOpen) this.host.panels?.noteShown(CODEX_CONTAINERS);
     return openRecord(record, {
       markSeen: (id) => this.host.markSeen(id),
       check: (r) => this.checkCanOpen(r, strings),

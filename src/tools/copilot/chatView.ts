@@ -5,6 +5,9 @@
 // that state is read: it also holds the user's unsent text.
 
 /** The key of the Chat view's saved state in the window's state. */
+/** The view container of the Chat view, VS Code's own. */
+export const CHAT_VIEW_CONTAINER = 'workbench.panel.chat';
+
 export const CHAT_VIEW_KEY = 'memento/interactive-session-view-copilot';
 
 const HOST_SCHEME = /^agent-host-([a-z][a-z0-9-]*)$/;

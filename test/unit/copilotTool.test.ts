@@ -10,6 +10,7 @@ import { CHAT_VIEW_FOCUS_COMMAND, PICK_SESSION_COMMAND } from '../../src/tools/c
 import type { Tool } from '../../src/tools/tool';
 import { getStrings } from '../../src/view/strings';
 import { chatOf, hasSqlite, makeAgentHostDb, makeWindowState } from '../helpers/agentHostDb';
+import type { PanelView } from '../../src/tools/sidePanels';
 import { finishedTurn, shutdown, toJsonl } from '../helpers/copilotLines';
 import { mock, resetMock, vscode } from '../helpers/vscodeMock';
 
@@ -23,7 +24,7 @@ const record: SessionRecord = {
 };
 
 /** The tool, with the extension's storage folder at `storage`: VS Code's agent-host database is looked for beside it. */
-function tool(storage = '', settings: Record<string, unknown> = {}, workspaceStorage?: string): Tool {
+function tool(storage = '', settings: Record<string, unknown> = {}, workspaceStorage?: string, panels?: PanelView): Tool {
   const created = COPILOT_FACTORY.create({
     context: (workspaceStorage === undefined ? {} : { storageUri: { fsPath: workspaceStorage } }) as never,
     storage,
@@ -32,6 +33,7 @@ function tool(storage = '', settings: Record<string, unknown> = {}, workspaceSto
     waitsAsideAt: () => undefined,
     markSeen: () => undefined,
     setting: <T>(key: string) => settings[key] as T | undefined,
+    ...(panels === undefined ? {} : { panels }),
   });
   onTestFinished(() => created.dispose());
   return created;
@@ -117,6 +119,30 @@ describe('opening a Chat view session of Copilot', () => {
     expect(copilot.isOpenHere(other)).toBe(false);
     mock.folders = [['C:', 'work', 'elsewhere'].join(String.fromCharCode(92))];
     expect(copilot.isOpenHere(record)).toBe(false);
+  });
+
+  it.skipIf(!hasSqlite)('does not take the Chat view session while another container hides the Chat view', () => {
+    const { storage } = makeAgentHostDb([chatOf(ON_DISK)]);
+    let shown: boolean | undefined = false;
+    const panels = { shown: vi.fn(() => shown), noteShown: vi.fn() };
+    const copilot = tool(storage, emptyHome(), makeWindowState(chatView('host-session-1')).workspaceStorage, panels);
+    copilot.start();
+
+    expect(copilot.isOpenHere(record)).toBe(false);
+    expect(panels.shown).toHaveBeenCalledWith(['workbench.panel.chat']);
+    shown = undefined;
+    expect(copilot.isOpenHere(record)).toBe(true);
+  });
+
+  it.skipIf(!hasSqlite)('tells the panels of the window that a card showed a session in the Chat view', async () => {
+    const { storage } = makeAgentHostDb([chatOf(ON_DISK)]);
+    const panels = { shown: vi.fn(() => undefined), noteShown: vi.fn() };
+    const copilot = tool(storage, emptyHome(), makeWindowState(chatView('host-session-1'), 30).workspaceStorage, panels);
+    copilot.start();
+
+    await copilot.open(record);
+
+    expect(panels.noteShown).toHaveBeenCalledWith(['workbench.panel.chat']);
   });
 
   it.skipIf(!hasSqlite)('takes the session opened from a card for the open one until VS Code saves the Chat view again', async () => {

@@ -5,8 +5,10 @@ import { isCard, keepUnshownSources, mergeCardOrder, sortRecords } from './model
 import { UserStateStore } from './state/userState';
 import { TOOL_FACTORIES } from './tools';
 import type { Disposable } from './sources/sessionSource';
+import { SidePanels } from './tools/sidePanels';
 import type { Tool, ToolFactory, ToolHost } from './tools/tool';
 import { ToolSet } from './tools/toolSet';
+import { windowStateDb } from './tools/windowState';
 import { SessionsViewProvider } from './view/sessionsViewProvider';
 import { buildStatus, OPEN_PANEL_COMMAND, toTooltip } from './view/statusBar';
 import { getStrings } from './view/strings';
@@ -42,6 +44,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   await mkdir(storage, { recursive: true }).catch(() => undefined);
 
   const store = new UserStateStore(join(storage, 'state.json'));
+  // A save of the window that changes which panel is shown changes the "open here" marks of every tool.
+  const panels = new SidePanels(windowStateDb(context.storageUri?.fsPath), () => redraw());
   const host: ToolHost = {
     context,
     storage,
@@ -50,6 +54,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     waitsAsideAt: (id) => store.waitsAsideAt(id),
     markSeen: (id) => void store.markSeen(id, Date.now()),
     setting: <T>(key: string) => settings().get<T>(key),
+    panels,
   };
 
   // A tool subscribes to VS Code events when it is created, so a tool that is off does not exist.
@@ -198,6 +203,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   applyEnabled();
   updateStatus();
   statusItem.show();
+  panels.start();
 
   function onToolChange(): void {
     // Only the tools with a session that runs are pruned. An empty read forgets nothing: sessions that cannot
@@ -296,6 +302,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     statusDisposable,
     log,
     store,
+    panels,
     toolsDisposable,
     store.onDidChange(() => {
       redraw();

@@ -15,7 +15,7 @@ import { windowStateDb, WindowStateWatch } from '../windowState';
 import { ClosedSessions } from './closedSessions';
 import { CLAUDE_INFO } from './info';
 import { checkCanOpen, OFFICIAL_EXTENSION_ID, openableRecords, openRecord, type ClaudeOpenCheck } from './openSession';
-import { claudePanelSession, CLAUDE_PANEL_KEYS } from './sidePanel';
+import { CLAUDE_PANEL_CONTAINERS, CLAUDE_PANEL_KEYS, claudePanelSessions, type PanelSession } from './sidePanel';
 import { createTabSeenWatcher, isSessionTab, recordsInFront } from './tabSeen';
 
 /** The workspace storage key of the sessions this window had open (ids and times only). */
@@ -67,7 +67,7 @@ class ClaudeTool implements Tool {
   /** Set by `dispose()`: from then on nothing is read and nothing fires. */
   private disposed = false;
   /** What VS Code saved of the official extension's side panels: the session each one holds. */
-  private readonly windowState: WindowStateWatch<string[]>;
+  private readonly windowState: WindowStateWatch<PanelSession[]>;
   /** The session last shown from a card in the side panel, while it still decides. */
   private opened: Opened | undefined;
   /** The ids of the records whose session tab is in front of an editor group; worked out once per change. */
@@ -78,7 +78,7 @@ class ClaudeTool implements Tool {
     this.windowState = new WindowStateWatch(
       windowStateDb(host.context.storageUri?.fsPath),
       CLAUDE_PANEL_KEYS,
-      (values) => CLAUDE_PANEL_KEYS.flatMap((key) => claudePanelSession(values.get(key)) ?? []),
+      claudePanelSessions,
       (valueChanged) => this.onWindowState(valueChanged),
     );
     // Per window: a reload ends the sessions, and their cards come back as closed ones from this list.
@@ -184,7 +184,9 @@ class ClaudeTool implements Tool {
     if (!this.check(record).canOpen) return false;
     if (this.frontIds().has(record.id)) return true;
     const state = this.windowState.snapshot();
-    return panelSessions(state.value ?? [], state.writtenAt, this.opened).includes(record.sessionId);
+    // A panel that another container hides holds its session out of view.
+    const shown = (state.value ?? []).filter((panel) => this.host.panels?.shown([panel.container]) !== false);
+    return panelSessions(shown.map((panel) => panel.sessionId), state.writtenAt, this.opened).includes(record.sessionId);
   }
 
   /** Marks the session seen, then opens it when this window can, or says why it cannot. Never starts a process. */
@@ -195,6 +197,8 @@ class ClaudeTool implements Tool {
     // Without a title no tab can be told apart, and the click is not taken.
     if (shown && prefersSidebar() && record.title !== undefined && !this.hasSessionTabTitled(record.title)) {
       this.opened = { sessionId: record.sessionId, at: Date.now() };
+      // Which of the two panels it went to is not known.
+      this.host.panels?.noteShown(Object.values(CLAUDE_PANEL_CONTAINERS));
     }
     this.fire();
   }

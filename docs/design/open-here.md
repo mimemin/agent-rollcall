@@ -13,10 +13,11 @@ asked for both the side panel and the editor tab to be covered.
 
 The session is on screen in this window, or in the place this window keeps it: the
 tab in front of an editor group, the terminal in front, or the session a side panel
-holds. Up to one session per place is marked, so a window with the three tools side
-by side in one side panel can show three marks. The tool's logo on the card tells
-them apart. VS Code does not tell an extension which side panel view is the visible
-one (a context key, which only VS Code reads).
+holds, while that panel is the one its part of the window shows. Up to one session
+per place is marked, so a window with a tool in each side bar and one in the panel
+can show three marks. The tool's logo on the card tells them apart. VS Code does not
+tell an extension which side panel view is the visible one (a context key, which
+only VS Code reads); it saves it with the window (below).
 
 **Design call.** The mark is shown only when it is known. A wrong mark is worse
 than none.
@@ -88,6 +89,38 @@ A read that fails (the file being written) keeps what was known and is tried aga
 at the next look. A save redraws the view only when the session it names changed,
 or when it ends a click; a tab event only when the session tabs in front changed.
 
+## Which panel is shown
+
+**Owner finding (2026-11-19).** With a Claude Code session open in the secondary
+side bar and the Copilot Chat view then shown in its place, the Claude Code card
+kept its mark: the saved state of a panel says what it holds, not that it is in
+view. A side panel session now counts only while its panel is shown (2026-11-25).
+
+The window has three parts that hold view containers. For each, `state.vscdb` keeps
+the containers it holds, the one it shows and whether it is hidden:
+
+| Part | Containers | Shown | Hidden |
+| --- | --- | --- | --- |
+| Primary side bar | `workbench.activity.viewletsWorkspaceState` | `workbench.sidebar.activeviewletid`, left out while it shows the Explorer | `workbench.sideBar.hidden` |
+| Secondary side bar | `workbench.auxiliarybar.viewContainersWorkspaceState` | `workbench.auxiliarybar.activepanelid` | `workbench.auxiliaryBar.hidden` |
+| Panel | `workbench.panel.viewContainersWorkspaceState` | `workbench.panelpart.activepanelid` | `workbench.panel.hidden` |
+
+The containers are JSON lists of `{ id, visible }`, so a container the user moved
+is found in the part it was moved to. The tools' containers, from their
+`viewsContainers`: Claude Code `workbench.view.extension.claude-sidebar` and
+`…claude-sidebar-secondary` (one per panel view, each with its own saved session),
+Codex `workbench.view.extension.codexViewContainer` and
+`…codexSecondaryViewContainer`, the Chat view `workbench.panel.chat`.
+
+One reader, shared by the tools (`sidePanels.ts`), keeps these ids and nothing
+else. A container is shown when its part is not hidden and shows it. Not known (no
+file, a container in no saved part, a part whose shown container is not saved)
+counts as shown, as before. A click on a card that showed a session in a side panel
+shows that tool's containers and hides the other containers of their parts, until a
+save made more than 5 seconds after it: so the mark moves to the clicked tool at
+once. A click on a Claude Code card notes both of its containers, as which panel it
+went to is not known.
+
 ## Why not other signals
 
 - **Live processes.** One window had six Claude Code sessions alive at once: the
@@ -101,7 +134,10 @@ or when it ends a click; a tab event only when the session tabs in front changed
 
 - Up to a minute behind after a switch made inside Claude Code's or Copilot's own
   panel. From a card, at once.
-- A side panel that is closed still holds its session, and its card keeps the mark.
+- A side panel that is closed still holds its session; its card loses the mark at
+  the next save, up to a minute later, when the switch was made by hand.
+- A click on a Claude Code card can take the mark from another tool's side bar
+  session in either part that holds a Claude Code container, until the next save.
 - A Copilot chat open in an editor tab is not seen: to an extension a chat tab does
   not say which session it holds.
 - Codex is marked only while exactly one live side panel session was started at

@@ -5,6 +5,7 @@ import type { SessionRecord } from '../model/sessionRecord';
 import type { FormatStatus } from '../sources/formatNotes';
 import type { Disposable } from '../sources/sessionSource';
 import type { Strings } from '../view/strings';
+import type { PanelView } from './sidePanels';
 import type { ToolInfo } from './toolInfo';
 
 /**
@@ -75,6 +76,11 @@ export interface ToolHost {
   markSeen(recordId: string): void;
   /** `agentRollcall.<key>`. */
   setting<T>(key: string): T | undefined;
+  /**
+   * Which side panel containers this window shows, shared by the tools; left out where it cannot be known, and then
+   * a side panel session counts as shown.
+   */
+  panels?: PanelView;
 }
 
 export interface ToolFactory {

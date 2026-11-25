@@ -13,7 +13,7 @@ import type { OpenCheck, Tool, ToolFactory, ToolHost, ToolStatus } from '../tool
 import { windowStateDb, WindowStateWatch } from '../windowState';
 import { TerminalMatcher } from '../terminalMatcher';
 import { agentHostDbPaths, findHostSession, findSdkSession, HostRecord, hostSessionLink } from './agentHost';
-import { CHAT_VIEW_KEY, chatViewOwner } from './chatView';
+import { CHAT_VIEW_CONTAINER, CHAT_VIEW_KEY, chatViewOwner } from './chatView';
 import { COPILOT_INFO } from './info';
 import {
   CHAT_VIEW_FOCUS_COMMAND, checkCanOpen, COPILOT_EXTENSION_ID, describeCheck, isTerminalSession, openChatSession, openRecord,
@@ -181,7 +181,8 @@ class CopilotTool implements Tool {
       return terminal !== undefined && terminal === vscode.window.activeTerminal;
     }
     if (!checkCanOpen(record, workspaceFolderPaths(), extensionInstalled(), process.platform).canOpen) return false;
-    const saved = this.viewSession === undefined ? [] : [this.viewSession];
+    // A Chat view that another container hides holds its session out of view.
+    const saved = this.viewSession === undefined || this.host.panels?.shown([CHAT_VIEW_CONTAINER]) === false ? [] : [this.viewSession];
     return panelSessions(saved, this.windowState.snapshot().writtenAt, this.opened).includes(record.sessionId);
   }
 
@@ -201,7 +202,10 @@ class CopilotTool implements Tool {
           await openLink(link);
           // Shown in the Chat view, the session is there before VS Code saves the view's state again. A session that
           // has a chat tab is shown in its tab, which is not seen.
-          if (surelyNoChatTab(session.title)) this.opened = { sessionId: session.sessionId, at: Date.now() };
+          if (surelyNoChatTab(session.title)) {
+            this.opened = { sessionId: session.sessionId, at: Date.now() };
+            this.host.panels?.noteShown([CHAT_VIEW_CONTAINER]);
+          }
         },
       }),
       showTerminal: (r) => {
