@@ -1,7 +1,7 @@
 # "Open here": which session this window has open
 
-The Sessions view lists the sessions of every window. The title of the session this
-window has open now is written in the theme's link colour, on a card and on an idle
+The Sessions view lists this window's sessions, and the other windows' on request. The
+title of the session this window has open now is written in the theme's link colour, on a card and on an idle
 row, and the other titles step back a little. This note records what the mark rests
 on, as found on Windows with VS Code 1.147.0 on 2026-11-19.
 

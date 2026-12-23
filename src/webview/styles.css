@@ -66,6 +66,30 @@ body {
   color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
 }
 
+/* The sessions of other windows, counted in one line under the cards. */
+.others {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  font-size: var(--meta-size);
+  color: var(--vscode-descriptionForeground);
+}
+
+.others-toggle {
+  padding: 2px 4px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vscode-textLink-foreground);
+  font: inherit;
+  cursor: pointer;
+}
+
+.others-toggle:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
 /* ---- Cards -------------------------------------------------------------------------------- */
 
 .cards {
@@ -106,7 +130,8 @@ body {
 .dismiss:focus-visible,
 .preview:focus-visible,
 .preview-close:focus-visible,
-.preview-action:focus-visible {
+.preview-action:focus-visible,
+.others-toggle:focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: 1px;
 }

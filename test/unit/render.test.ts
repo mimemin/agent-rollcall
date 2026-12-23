@@ -897,3 +897,65 @@ describe('the message on a card, fitted to its lines', () => {
     expect(card('a').querySelector('.output')?.classList.contains('head')).toBe(false);
   });
 });
+
+describe('the line about other windows', () => {
+  const line = (): HTMLElement | null => root.querySelector<HTMLElement>('.others');
+  const button = (): HTMLButtonElement => root.querySelector<HTMLButtonElement>('.others-toggle')!;
+  const words = (): string => text(root.querySelector('.others-text'));
+  const draw = (records: ViewRecord[], over: Partial<ViewModel> = {}): void => renderApp(root, model(records, over), post);
+  const others = (over: Partial<NonNullable<ViewModel['others']>> = {}) => ({ count: 6, needsYou: 1, shown: false, ...over });
+
+  it('is not there when no other window has a session', () => {
+    draw([rec('a')]);
+    expect(line()?.hidden).toBe(true);
+  });
+
+  it('counts the other windows\' sessions and those that need you, and asks to show them', () => {
+    draw([rec('a')], { others: others() });
+
+    expect(line()?.hidden).toBe(false);
+    expect(words()).toBe('6 sessions in other windows · 1 needs you');
+    expect(button().textContent).toBe('Show');
+    button().click();
+    expect(posted).toEqual([{ type: 'showOthers', value: true }]);
+  });
+
+  it('leaves the second part out when nobody there needs you, and says one in the singular', () => {
+    draw([rec('a')], { others: others({ count: 1, needsYou: 0 }) });
+    expect(words()).toBe('1 session in another window');
+  });
+
+  it('asks to go back while they are shown, in the same button', () => {
+    draw([rec('a')], { others: others() });
+    const before = button();
+    before.focus();
+
+    draw([rec('a'), rec('b')], { others: others({ shown: true }) });
+
+    expect(button()).toBe(before);
+    expect(document.activeElement).toBe(before);
+    expect(words()).toBe('Showing the sessions of every window');
+    expect(button().textContent).toBe('This window only');
+    button().click();
+    expect(posted).toEqual([{ type: 'showOthers', value: false }]);
+  });
+
+  it('stands after the cards and before the idle line', () => {
+    draw([rec('a')], { others: others() });
+    const view = root.querySelector('.view')!;
+    const names = [...view.children].map((c) => c.classList[0]);
+    expect(names.indexOf('others')).toBe(names.indexOf('cards') + 1);
+    expect(names.indexOf('idle')).toBe(names.indexOf('others') + 1);
+  });
+
+  it('waits for the first read', () => {
+    draw([], { others: others(), loaded: false });
+    expect(line()?.hidden).toBe(true);
+  });
+
+  it('says this window has no session, whatever was found on the machine', () => {
+    draw([], { others: others(), homeFound: false });
+    expect(text(root.querySelector('.empty'))).toBe('No live sessions in this window.');
+    expect(line()?.hidden).toBe(false);
+  });
+});

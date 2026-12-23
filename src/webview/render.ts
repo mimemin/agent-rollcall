@@ -2,7 +2,7 @@
 // The same root is updated in place by every later call; see `keyed.ts`.
 import { formatAge } from '../model/format';
 import { isCard } from '../model/order';
-import { fill, stringsLanguage } from '../view/strings';
+import { fill, fillCount, stringsLanguage } from '../view/strings';
 import { CardView } from './card';
 import { el, showText } from './dom';
 import { IdleStrip, type UiStateStore } from './idle';
@@ -20,6 +20,11 @@ class AppView {
   private readonly empty = el('p', 'empty');
   private readonly cardList = el('div', 'cards');
   private readonly cards = new Map<string, CardView>();
+  /** What the window does not list: the sessions of other windows, and the button that lists them too. */
+  private readonly others = el('div', 'others');
+  private readonly othersText = el('span', 'others-text');
+  private readonly othersToggle = el('button', 'others-toggle');
+  private othersShown = false;
   private readonly idle: IdleStrip;
 
   constructor(post: (m: WebviewMessage) => void, ui: UiStateStore | undefined) {
@@ -27,7 +32,10 @@ class AppView {
     this.empty.setAttribute('role', 'status');
     this.notice.setAttribute('role', 'status');
     this.idle = new IdleStrip(ui, (id) => this.post({ type: 'open', id }));
-    this.element.append(this.notice, this.empty, this.cardList, this.idle.element);
+    this.othersToggle.type = 'button';
+    this.othersToggle.addEventListener('click', () => this.post({ type: 'showOthers', value: !this.othersShown }));
+    this.others.append(this.othersText, this.othersToggle);
+    this.element.append(this.notice, this.empty, this.cardList, this.others, this.idle.element);
   }
 
   render(model: ViewModel): void {
@@ -49,8 +57,21 @@ class AppView {
     };
     syncList(this.cardList, this.cards, active, (r) => new CardView(r.id, handlers), (card, r) => card.update(r, model));
     this.idle.update(idle, model);
+    this.drawOthers(model);
     // A new card was updated before it was in the page, where its message could not be measured.
     for (const card of this.cards.values()) card.fitMessage();
+  }
+
+  private drawOthers(model: ViewModel): void {
+    const others = model.loaded ? model.others : undefined;
+    this.others.hidden = others === undefined;
+    if (others === undefined) return;
+    this.othersShown = others.shown;
+    const { strings } = model;
+    const count = fillCount(strings, 'others.count', others.count);
+    showText(this.othersText, others.shown ? strings['others.shown']
+      : others.needsYou > 0 ? `${count} · ${fillCount(strings, 'summary.needsYou', others.needsYou)}` : count);
+    showText(this.othersToggle, strings[others.shown ? 'others.hide' : 'others.show']);
   }
 }
 
@@ -64,6 +85,8 @@ function emptyText(model: ViewModel, activeCount: number): string | undefined {
   if (!model.loaded) return model.strings['card.loading'];
   if (activeCount > 0) return undefined;
   if (model.records.length > 0) return model.strings['empty.noActive'];
+  // Sessions there are, in other windows: what was found on the machine is not in question.
+  if (model.others !== undefined && !model.others.shown) return model.strings['empty.noneHere'];
   if (model.lookedFor.length === 0) return model.strings['empty.noTools'];
   if (model.homeFound) return model.strings['empty.none'];
   const names = new Intl.ListFormat(stringsLanguage(model.locale), { style: 'long', type: 'disjunction' }).format(model.lookedFor);

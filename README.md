@@ -1,6 +1,6 @@
 # Agent Rollcall
 
-See every live Claude Code, Codex and GitHub Copilot session on your machine as a card in VS Code's bottom panel: what each one is doing, and which ones are waiting for you.
+See your live Claude Code, Codex and GitHub Copilot sessions as cards in VS Code's bottom panel: what each one is doing, and which ones are waiting for you. Each window lists its own.
 
 [![CI](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml/badge.svg)](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/mimemin/agent-rollcall?include_prereleases&sort=semver)](https://github.com/mimemin/agent-rollcall/releases)
@@ -8,7 +8,7 @@ See every live Claude Code, Codex and GitHub Copilot session on your machine as 
 
 If you run several AI coding sessions at once, you usually have to open each one to learn whether it is still
 working, waiting for a permission, or done. Agent Rollcall reads the files Claude Code, OpenAI Codex and GitHub Copilot keep on
-your machine and shows every session in one view, without opening any of them. Cards stay where you put them; activity never
+your machine and shows the window's sessions in one view, without opening any of them. Cards stay where you put them; activity never
 reorders them.
 
 ![The Sessions panel with sample data: six invented sessions, one in each state, and a collapsed idle line](docs/images/hero.png)
@@ -17,7 +17,7 @@ reorders them.
 from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
 will replace it.*
 
-> **Status: pre-release.** No version has been published yet. The current build is 0.6.7
+> **Status: pre-release.** No version has been published yet. The current build is 0.7.0
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
 > VS Code on Windows. Codex and GitHub Copilot support were built and tried on macOS; nobody else has tried them,
 > and they have not run on Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic,
@@ -121,8 +121,16 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
 - **Open the view.** The **Sessions** view lives in the bottom panel, beside Terminal and Problems. Run
   **Agent Rollcall: Show Sessions** from the Command Palette, or click the status bar item. The view never opens or
   focuses itself. You can drag it elsewhere; it adapts to its size.
-- **Status bar.** The item reads **Sessions: N**, where N counts the active sessions: every session that is not
-  *Idle*. It takes the warning colour while a session is *Waiting for you*. Its hover lists the active sessions,
+- **This window's sessions.** The view lists the sessions of the folders the window has open. A session is listed
+  by the folder it was started in (a session that moved into a git worktree stays with its window), and always when
+  the window can open it, when its folder is not known, or when the card is a closed one. While other windows have
+  sessions, one line under the cards counts them and those that need you; **Show** lists every window's sessions
+  until you press **This window only**. A window with no folder lists everything, and
+  `agentRollcall.sessionsFrom` set to `allWindows` lists everything in every window. Two windows on the same folder
+  list each other's sessions, a window on a parent folder lists those of the folders below it, and a session in a
+  folder no window has open is only counted in that line.
+- **Status bar.** The item reads **Sessions: N**, where N counts this window's active sessions: every one that is
+  not *Idle*. It takes the warning colour while a session is *Waiting for you*. Its hover lists the active sessions,
   the ones that need you first, and has a link that opens the panel; it works while the panel is closed. Each
   session is one item: its state, its title, and what it waits for or the end of its last message. A working
   session's item stops at the title; what it is doing is on its card. The view's tab carries a badge with the
@@ -155,8 +163,8 @@ The UI is in English, or in Turkish when VS Code's display language is Turkish.
 
 **Go to session** works only for a session that the official Claude Code extension (`anthropic.claude-code`) runs
 and whose folder is open in the current VS Code window. A session that has moved into a git worktree counts by the
-folder it was started in, so it still opens from the window that started it. Sessions in another VS Code window,
-or started from a terminal, are listed but not opened; clicking one tells you why.
+folder it was started in, so it still opens from the window that started it. Sessions of another VS Code window
+(listed after **Show**), or started from a terminal, are not opened; clicking one tells you why.
 
 **Codex.** A session of the `codex` terminal UI opens its terminal when that terminal is in this window and
 Agent Rollcall saw `codex` start there: VS Code's shell integration reports which terminal ran `codex`, in which
@@ -185,6 +193,7 @@ extension then asks you before it opens a session that is held elsewhere.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `agentRollcall.viewMode` | `auto` | `auto`, `cards` or `rows`. |
+| `agentRollcall.sessionsFrom` | `thisWindow` | Which sessions a window lists: its own, with one line for the others, or with `allWindows` every session on this machine. |
 | `agentRollcall.claudeHome` | empty | Folder that holds Claude Code's data. Empty means `CLAUDE_CONFIG_DIR` when it is set, else `~/.claude`. User settings only: a workspace cannot set it. |
 | `agentRollcall.claudeCode.enabled` | `true` | Show Claude Code sessions. When it is off, Claude Code's files are not read. |
 | `agentRollcall.codexHome` | empty | Folder that holds Codex's data. Empty means `CODEX_HOME` when it is set, else `~/.codex`. User settings only. |
@@ -280,8 +289,9 @@ unverified about them, are described in [docs/design/claude-code-internals.md](d
 - **Undocumented files.** These formats are Claude Code internals, not a public interface. A Claude Code update can
   rename, move or drop any field. When that happens the affected field shows as unknown, or a card shows less, until
   Agent Rollcall is updated. A file it cannot read affects only its own card.
-- **Which sessions are listed.** Every live interactive Claude Code session on the machine, from any VS Code window
-  or terminal. Headless and scripted runs are not listed.
+- **Which sessions are listed.** Every live interactive Claude Code session of the window's folders, from VS Code
+  or a terminal; the sessions of other folders are counted, and listed on request. Headless and scripted runs are
+  not listed. Paths are compared as written: a junction, symlink or mapped drive to the same folder does not match.
 - **Live or not.** A session counts as live while some process holds its pid. If a registry file lingers after its
   process exited and the system has given that pid to another program, the stale session stays listed.
 - **Seen by tab.** Switching to a session's tab marks it seen only when the tab's title matches exactly one session's

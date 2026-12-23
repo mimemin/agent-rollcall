@@ -479,6 +479,9 @@ windows: a change made in one window shows in the others within a few seconds
 
 ### 5.14 Which sessions are listed — Design call
 
+*Changed by the owner on 2026-12-23: a window lists its own sessions and counts the others
+([2026-12-23-window-scope-design.md](2026-12-23-window-scope-design.md)).*
+
 Every live registry entry of `kind: "interactive"` on this machine, whichever
 VS Code window or terminal it runs in: the point is one screen for everything.
 Other kinds (headless or scripted runs) are hidden in version 1. The view badge

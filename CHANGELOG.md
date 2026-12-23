@@ -10,6 +10,19 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
+Not published.
+
+### Changed
+
+- A window lists only its own sessions: those of the folders it has open, in the panel, the view's badge and the
+  status bar item. One line under the cards says how many sessions other windows have, and how many of them need
+  you; **Show** lists them too. Set `agentRollcall.sessionsFrom` to `allWindows` for the earlier behaviour. A
+  window with no folder lists everything.
+- A Codex session continued from another folder, and a GitHub Copilot session resumed from one, are listed by the
+  window of that folder.
+
 ## [0.6.7] - 2026-11-25
 
 Not published.
