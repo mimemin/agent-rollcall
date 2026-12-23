@@ -5,9 +5,9 @@ See your live Claude Code, Codex and GitHub Copilot sessions as cards in VS Code
 [![Latest release](https://img.shields.io/github/v/release/mimemin/agent-rollcall?include_prereleases&sort=semver)](https://github.com/mimemin/agent-rollcall/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-![The Sessions panel with invented data: cards of Claude Code, Codex and Copilot sessions, and the folded lines for other windows, closed sessions and idle ones](docs/images/hero.png)
+![The Sessions panel with invented data: this window's cards of Claude Code and Codex sessions, those of other windows under a heading for each folder, and the folded lines for closed and idle sessions](docs/images/hero.png)
 
-*Invented sample data, rendered outside VS Code with stand-in Dark Modern colours.*
+*Invented sample data, rendered outside VS Code with stand-in dark theme colours. Here **Show** is on, so the other windows' sessions follow this window's.*
 
 ## Why
 

@@ -219,7 +219,7 @@ unverified about them, are described in [docs/design/claude-code-internals.md](d
 
 | | Status |
 | --- | --- |
-| Claude Code | File formats observed in Claude Code 2.1.319 and 2.1.322. |
+| Claude Code | File formats observed in Claude Code 2.1.318 to 2.1.357. |
 | Official Claude Code extension | `anthropic.claude-code` 2.1.322; how it opens a session was read from its code, not run. |
 | OpenAI Codex | File formats observed in the Codex CLI 0.169.0 and the Codex extension `openai.chatgpt` 26.1111.21308, on macOS. |
 | GitHub Copilot | File formats observed in agent versions 1.0.108 to 1.0.114 (VS Code 1.146 and 1.147), on macOS and Windows. |
