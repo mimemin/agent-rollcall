@@ -4,11 +4,9 @@ import type { SessionRecord } from '../model/sessionRecord';
 import type { WindowGroup } from '../webview/protocol';
 import { comparable } from './folders';
 
-const heading = (group: WindowGroup): string => (group.repo === undefined ? group.folder : `${group.repo} / ${group.folder}`);
-
 /**
- * `records` grouped by the folder each runs in (else started in), the groups in the order of their
- * headings. `repoOf` gives the name of a folder's repository where it is known; a repository named like
+ * `records` grouped by the folder each runs in (else started in), the groups in the order of the folders'
+ * names, which are known at once: a repository's name arriving later moves nothing. `repoOf` gives the name of a folder's repository where it is known; a repository named like
  * its folder is left out. A record with no folder is in no group.
  */
 export function groupByFolder(
@@ -30,5 +28,5 @@ export function groupByFolder(
     }
     group.ids.push(record.id);
   }
-  return [...groups.values()].sort((a, b) => heading(a).localeCompare(heading(b)));
+  return [...groups.values()].sort((a, b) => a.folder.localeCompare(b.folder) || a.key.localeCompare(b.key));
 }

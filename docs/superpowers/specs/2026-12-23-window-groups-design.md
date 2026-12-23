@@ -22,13 +22,16 @@ repository would merge), or both (picked).
 ## The design
 
 - A group is one folder: `latestCwd ?? originCwd ?? cwd`, compared as `isInside` does.
-  Groups are ordered by their heading; cards keep the shared order inside a group.
+  Groups are ordered by the folder's name, so that a repository name read later moves
+  nothing (changed after the review); cards keep the shared order inside a group.
 - The heading names the repository, then the folder. The repository is left out when it
   is not known or is the folder's own name (letter case ignored).
 - The repository name is the last part of the `origin` remote's address, else the name of
   the main checkout's folder. It is read from `.git` files only: no process, no network.
   Only the name is kept; the address, which may carry a password, is never stored or
-  shown. A folder whose repository is not read yet shows its folder name alone.
+  shown. A folder whose repository is not read yet shows its folder name alone. Folders
+  are read one at a time, a folder on another machine (a UNC path) not at all, and one
+  that gave no name is read again at the next **Show**.
 - The idle list is grouped the same way, under its own headings.
 - A card is dragged only within its group.
 - Grouping shows only while **Show** is on. With `sessionsFrom: allWindows` the list is as

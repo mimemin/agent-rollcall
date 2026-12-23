@@ -15,6 +15,12 @@ describe('the groups of other windows\' sessions', () => {
     expect(groups).toMatchObject([{ folder: 'alpha', ids: ['2'] }, { folder: 'zeta', ids: ['1', '3'] }]);
   });
 
+  it('does not move a group when its repository\'s name arrives', () => {
+    const records = [rec('1', { cwd: '/w/alpha' }), rec('2', { cwd: '/w/beta' })];
+    const late = groupByFolder(records, 'linux', (folder) => (folder === '/w/beta' ? 'aaa' : undefined));
+    expect(late.map((g) => g.folder)).toEqual(['alpha', 'beta']);
+  });
+
   it('keeps two folders of one name apart', () => {
     const groups = groupByFolder([rec('1', { cwd: '/a/api' }), rec('2', { cwd: '/b/api' })], 'linux', none);
     expect(groups.map((g) => [g.folder, g.ids])).toEqual([['api', ['1']], ['api', ['2']]]);

@@ -29,6 +29,8 @@ class Part {
   update(name: string | undefined, kind: string): void {
     this.element.hidden = name === undefined;
     showText(this.name, name);
+    // A name cut short in a narrow panel is read on hover.
+    this.name.title = name ?? '';
     this.icon.setAttribute('aria-label', kind);
     if (this.label.textContent !== kind) this.label.textContent = kind;
   }

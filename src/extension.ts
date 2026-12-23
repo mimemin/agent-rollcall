@@ -337,6 +337,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         return;
       case 'showOthers':
         showingOthers = message.value;
+        // A folder whose repository could not be read may answer now.
+        if (showingOthers) repoNames.retry();
         provider.update();
         return;
     }

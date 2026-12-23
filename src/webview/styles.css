@@ -119,6 +119,11 @@ body {
   min-width: 0;
 }
 
+/* In a narrow panel the repository gives way first: the folder says which window to go to. */
+.group-repo {
+  flex-shrink: 1000;
+}
+
 .group-folder {
   color: var(--vscode-foreground);
   font-weight: 600;
