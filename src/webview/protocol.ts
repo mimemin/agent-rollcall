@@ -32,6 +32,11 @@ export interface ViewModel {
   loaded: boolean;
   /** Sentences shown above the cards, in the user's language: a tool whose files held a shape this build does not know. */
   notices: string[];
+  /**
+   * The sessions of other windows: how many, how many of them need the user, and whether `records` lists
+   * them too. Left out when there are none.
+   */
+  others?: { count: number; needsYou: number; shown: boolean };
 }
 
 export type HostMessage = { type: 'model'; model: ViewModel };
@@ -40,7 +45,9 @@ export type WebviewMessage =
   | { type: 'ready' } | { type: 'open'; id: string } | { type: 'markSeen'; id: string }
   | { type: 'copyName'; id: string } | { type: 'reorder'; ids: string[] }
   /** Forget a closed session (its card is removed for good), or set a seen, unanswered question aside (the session goes idle). */
-  | { type: 'dismiss'; id: string };
+  | { type: 'dismiss'; id: string }
+  /** List the sessions of other windows too, or this window's only again. */
+  | { type: 'showOthers'; value: boolean };
 
 /** Longest record id accepted from the webview; real ones are `<source>:` plus the tool's session id. */
 const MAX_ID = 300;
@@ -64,6 +71,8 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'copyName':
     case 'dismiss':
       return isId(m.id) ? { type: m.type, id: m.id } : undefined;
+    case 'showOthers':
+      return typeof m.value === 'boolean' ? { type: 'showOthers', value: m.value } : undefined;
     case 'reorder':
       return Array.isArray(m.ids) && m.ids.length <= MAX_IDS && m.ids.every(isId)
         ? { type: 'reorder', ids: [...m.ids] }

@@ -25,6 +25,12 @@ const EN = {
   'field.unknown': 'unknown',
   'empty.none': 'No live sessions.',
   'empty.noActive': 'No active sessions.',
+  'empty.noneHere': 'No live sessions in this window.',
+  'others.count': '{0} sessions in other windows',
+  'others.count.one': '1 session in another window',
+  'others.show': 'Show',
+  'others.shown': 'Showing the sessions of every window',
+  'others.hide': 'This window only',
   'empty.noHome': '{0} data was not found on this machine.',
   'empty.noTools': 'Every tool is switched off in the Agent Rollcall settings.',
   'notice.format': '{0} writes something this build does not know; some states may be off.',
@@ -109,6 +115,12 @@ const TR: Strings = {
   'field.unknown': 'bilinmiyor',
   'empty.none': 'Açık oturum yok.',
   'empty.noActive': 'Etkin oturum yok.',
+  'empty.noneHere': 'Bu pencerede açık oturum yok.',
+  'others.count': 'Diğer pencerelerde {0} oturum',
+  'others.count.one': 'Diğer pencerelerde 1 oturum',
+  'others.show': 'Göster',
+  'others.shown': 'Bütün pencerelerin oturumları gösteriliyor',
+  'others.hide': 'Yalnız bu pencere',
   'empty.noHome': 'Bu makinede {0} verisi bulunamadı.',
   'empty.noTools': 'Agent Rollcall ayarlarında bütün araçlar kapalı.',
   'notice.format': 'Bu sürüm, {0} tarafından yazılan bir şeyi tanımıyor; bazı durumlar yanlış olabilir.',
@@ -184,6 +196,6 @@ export function fill(template: string, ...values: (string | number)[]): string {
 }
 
 /** The text for `count` things: the `.one` form for exactly 1, the `{0}` form for every other count. */
-export function fillCount(strings: Strings, key: 'subagents.count' | 'idle.count' | 'summary.needsYou', count: number): string {
+export function fillCount(strings: Strings, key: 'subagents.count' | 'idle.count' | 'summary.needsYou' | 'others.count', count: number): string {
   return count === 1 ? strings[`${key}.one`] : fill(strings[key], count);
 }

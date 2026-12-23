@@ -2,17 +2,19 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { isCard, keepUnshownSources, mergeCardOrder, sortRecords } from './model/order';
+import type { SessionRecord } from './model/sessionRecord';
 import { UserStateStore } from './state/userState';
 import { TOOL_FACTORIES } from './tools';
 import type { Disposable } from './sources/sessionSource';
 import { SidePanels } from './tools/sidePanels';
 import type { Tool, ToolFactory, ToolHost } from './tools/tool';
 import { ToolSet } from './tools/toolSet';
+import { readSessionsFrom, splitByWindow } from './tools/windowScope';
 import { windowStateDb } from './tools/windowState';
 import { SessionsViewProvider } from './view/sessionsViewProvider';
 import { buildStatus, OPEN_PANEL_COMMAND, toTooltip } from './view/statusBar';
-import { getStrings } from './view/strings';
-import { buildViewModel, readViewMode } from './view/viewModel';
+import { getStrings, type Strings } from './view/strings';
+import { buildViewModel, needsYouCount, readViewMode } from './view/viewModel';
 import { VIEW_MODES, type ViewMode, type WebviewMessage } from './webview/protocol';
 
 const SECTION = 'agentRollcall';
@@ -21,6 +23,10 @@ const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfig
 
 /** The tool's on/off setting, under `agentRollcall`. */
 const enabledKey = (factory: ToolFactory): string => `${factory.settingsKey}.enabled`;
+
+/** The folders on disk this window has open. */
+const windowFolders = (): string[] =>
+  (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath);
 
 /** A tool is on unless its setting is exactly false. */
 const isEnabled = (factory: ToolFactory): boolean => settings().get(enabledKey(factory)) !== false;
@@ -129,12 +135,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     },
   };
 
+  /** Whether the panel lists the other windows' sessions too, at the user's request. Not saved. */
+  let showingOthers = false;
+
+  /**
+   * Every record, and the split into this window's and the others'. Only what is drawn goes by it: the
+   * card order, the marks and the tools keep every record.
+   */
+  const scope = (strings: Strings): { all: SessionRecord[]; mine: SessionRecord[]; others: SessionRecord[] } => {
+    const all = set.records();
+    if (readSessionsFrom(settings().get('sessionsFrom')) === 'allWindows') return { all, mine: all, others: [] };
+    const openable = (record: SessionRecord): boolean => set.checkCanOpen(record, strings).canOpen;
+    return { all, ...splitByWindow(all, windowFolders(), openable, process.platform) };
+  };
+
   const provider = new SessionsViewProvider(context.extensionUri, {
     model: () => {
       // Once per model: every record's open check reads the same strings.
       const strings = getStrings(vscode.env.language);
+      const { all, mine, others } = scope(strings);
+      const shown = showingOthers && others.length > 0;
       return buildViewModel({
-        records: set.records(),
+        records: shown ? all : mine,
+        others: others.length === 0 ? undefined : { count: others.length, needsYou: needsYouCount(others), shown },
         order: store.order(),
         viewMode: settings().get('viewMode'),
         previewDelayMs: settings().get('previewDelayMs'),
@@ -142,7 +165,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         now: Date.now(),
         homeFound: set.homeFound(),
         lookedFor: set.names(),
-        loaded: set.loaded(),
+        // Another window's record is no sign that this window's sessions have been read.
+        loaded: shown || mine.length > 0 || set.settled(),
         formatIssues: set.formatIssues(),
         check: (record) => set.checkCanOpen(record, strings),
         here: (record) => set.isOpenHere(record),
@@ -181,7 +205,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const updateStatus = (): void => {
     if (statusDisposed) return;
     const strings = getStrings(vscode.env.language);
-    const status = buildStatus(set.records(), strings, store.order(), set.loaded());
+    const { mine } = scope(strings);
+    const status = buildStatus(mine, strings, store.order(), mine.length > 0 || set.settled());
     statusItem.text = status.text;
     statusItem.accessibilityInformation = { label: status.aria };
     statusItem.backgroundColor = status.anyWaiting ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
@@ -293,6 +318,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       case 'reorder':
         reorder(message.ids);
         return;
+      case 'showOthers':
+        showingOthers = message.value;
+        provider.update();
+        return;
     }
   }
 
@@ -313,13 +342,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       /** Whether the change touches `key`, a bare key under the extension's section. */
       const affects = (key: string): boolean => event.affectsConfiguration(`${SECTION}.${key}`);
       if (affects('viewMode')) publishViewMode();
+      if (affects('sessionsFrom')) showingOthers = false;
       // A tool switched on or off takes effect now, without a reload of the window.
       const switched = TOOL_FACTORIES.some((factory) => affects(enabledKey(factory)));
       const created = switched ? applyEnabled() : [];
       // A tool just created read its settings when it started.
       const restarted = set.tools.filter((tool) => !created.includes(tool) && safely(() => tool.affectedBy(affects), false));
       startTools(restarted);
-      if (switched) {
+      if (switched || affects('sessionsFrom')) {
         redraw();
       } else if (restarted.length === 0 && (affects('viewMode') || affects('previewDelayMs'))) {
         provider.update();

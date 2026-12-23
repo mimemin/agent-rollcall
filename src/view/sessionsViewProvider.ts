@@ -44,7 +44,8 @@ export class SessionsViewProvider implements vscode.WebviewViewProvider, vscode.
     const view = this.view;
     if (view === undefined) return;
     const model = this.host.model();
-    const waiting = needsYouCount(model.records);
+    // Another window's sessions, listed on request, are not this window's to count.
+    const waiting = needsYouCount(model.records) - (model.others?.shown === true ? model.others.needsYou : 0);
     // A webview view's badge can only be set once VS Code has resolved the view, that is once the user
     // has opened the panel in this window. Until then the status bar item is the signal; the view is
     // never opened to make the badge appear.

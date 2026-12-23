@@ -8,6 +8,7 @@
   "command.toggleViewMode.fromCards.title": "Satırlar Görünümüne Geç (Şu An: Kartlar)",
   "command.toggleViewMode.fromRows.title": "Otomatik Görünüme Geç (Şu An: Satırlar)",
   "config.viewMode.description": "Oturumlar görünümünün düzeni: auto kartları gösterir ve panel kısaldığında tek satırlık listeye geçer; cards ve rows tek bir düzende kalır.",
+  "config.sessionsFrom.description": "Bir pencerenin hangi oturumları listeleyeceği: thisWindow, pencerede açık klasörlerin oturumlarını listeler, diğerlerini tek satırda sayar; allWindows bu makinedeki bütün oturumları listeler.",
   "config.claudeHome.description": "Claude Code verilerinin bulunduğu klasör. Otomatik bulunması için boş bırakın.",
   "config.claudeCode.enabled.description": "Claude Code oturumlarını göster.",
   "config.codexHome.description": "Codex verilerinin bulunduğu klasör. Boş bırakılırsa CODEX_HOME, o da yoksa ana klasördeki .codex kullanılır.",

@@ -44,3 +44,12 @@ describe('the dismiss message', () => {
     expect(parseWebviewMessage({ type: 'dismiss', id: 7 })).toBeUndefined();
   });
 });
+
+describe('the show-others message', () => {
+  it('takes a boolean and nothing else', () => {
+    expect(parseWebviewMessage({ type: 'showOthers', value: true, extra: 1 })).toEqual({ type: 'showOthers', value: true });
+    expect(parseWebviewMessage({ type: 'showOthers', value: false })).toEqual({ type: 'showOthers', value: false });
+    expect(parseWebviewMessage({ type: 'showOthers' })).toBeUndefined();
+    expect(parseWebviewMessage({ type: 'showOthers', value: 'yes' })).toBeUndefined();
+  });
+});

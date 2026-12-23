@@ -57,6 +57,11 @@ export class ToolSet {
     return this.tools.some((tool) => recordsOf(tool).length > 0) || this.tools.every((tool) => statusOf(tool).loaded);
   }
 
+  /** Whether every tool finished its first read; true with no tools. */
+  settled(): boolean {
+    return this.tools.every((tool) => statusOf(tool).loaded);
+  }
+
   /** Whether any tool found its data folder. */
   homeFound(): boolean {
     return this.tools.some((tool) => statusOf(tool).homeFound);

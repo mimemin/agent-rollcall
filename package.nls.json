@@ -8,6 +8,7 @@
   "command.toggleViewMode.fromCards.title": "Switch to Rows View (Now: Cards)",
   "command.toggleViewMode.fromRows.title": "Switch to Auto View (Now: Rows)",
   "config.viewMode.description": "How the Sessions view lays out sessions: auto shows cards and switches to one-line rows when the panel is short; cards and rows keep one layout.",
+  "config.sessionsFrom.description": "Which sessions a window lists: thisWindow lists the sessions of the folders it has open and counts the others in one line; allWindows lists every session on this machine.",
   "config.claudeHome.description": "Folder that holds Claude Code's data. Leave empty to find it automatically.",
   "config.claudeCode.enabled.description": "Show Claude Code sessions.",
   "config.codexHome.description": "Folder that holds Codex's data. Leave empty to use CODEX_HOME, or .codex in your home folder.",

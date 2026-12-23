@@ -39,7 +39,7 @@ async function activated(
     /** Settings besides the Claude home and the preview delay. */
     settings?: Record<string, unknown>;
   } = {},
-): Promise<{ posted: unknown[]; send(message: unknown): void; workspace: Map<string, unknown> }> {
+): Promise<{ posted: unknown[]; send(message: unknown): void; workspace: Map<string, unknown>; view: { badge?: unknown } }> {
   const made = await makeClaudeHome([...(name === null ? [] : [{
     pid: options.pid ?? process.pid, sessionId: SESSION, name, status: 'idle' as const,
     transcript: [userPrompt('Fix the cart total.', at(1)), assistantText('m1', options.lastText ?? 'The cart total is fixed.', at(2))],
@@ -75,7 +75,7 @@ async function activated(
 
   const { view, posted, send } = fakeWebviewView();
   mock.providers.get('agentRollcall.sessions')?.resolveWebviewView(view);
-  return { posted, send, workspace };
+  return { posted, send, workspace, view: view as { badge?: unknown } };
 }
 
 const models = (posted: unknown[]): HostMessage['model'][] =>
@@ -285,8 +285,82 @@ describe('sessions of the last run', () => {
   it('does not remember a session this window cannot open', async () => {
     const { posted, workspace } = await activated('webshop-01', { folders: [folder('other')] });
 
-    await vi.waitFor(() => expect(models(posted).at(-1)?.records).toHaveLength(1), WAIT);
+    await vi.waitFor(() => expect(models(posted).at(-1)?.others?.count).toBe(1), WAIT);
+    expect(models(posted).at(-1)?.records).toEqual([]);
     expect(workspace.get('closedSessions') ?? []).toEqual([]);
+  });
+});
+
+describe('sessions of other windows', () => {
+  const windowsPath = (...parts: string[]): string => ['C:', ...parts].join(String.fromCharCode(92));
+  const ELSEWHERE = '00000000-0000-4000-8000-000000000002';
+  /** The registry has one file per process, so the second session is held by another live one. */
+  const other: FakeSession = {
+    pid: process.ppid, sessionId: ELSEWHERE, name: 'api-01', status: 'idle', cwd: windowsPath('work', 'api'),
+    transcript: [userPrompt('Add the endpoint.', at(1)), assistantText('m1', 'It is added.', at(2))],
+  };
+  const twoWindows = (options: { order?: string[]; settings?: Record<string, unknown> } = {}) =>
+    activated('webshop-01', { folders: [windowsPath('work', 'webshop')], more: [other], order: [], ...options });
+  const last = (posted: unknown[]): HostMessage['model'] | undefined => models(posted).at(-1);
+  const listed = (posted: unknown[]): string[] => (last(posted)?.records.map((r) => r.sessionId) ?? []).sort();
+  const settled = async (posted: unknown[]): Promise<void> => {
+    await vi.waitFor(() => expect(last(posted)).toMatchObject({ loaded: true, others: { count: 1, needsYou: 1 } }), WAIT);
+    await vi.waitFor(() => expect(last(posted)?.records.some((r) => r.loading === true)).toBe(false), WAIT);
+  };
+
+  it('are counted, not listed', async () => {
+    const { posted } = await twoWindows();
+
+    await settled(posted);
+
+    expect(listed(posted)).toEqual([SESSION]);
+    expect(last(posted)?.others).toEqual({ count: 1, needsYou: 1, shown: false });
+    expect(mock.statusItem?.text).toContain(': 1');
+  });
+
+  it('are listed on request, and stay out of the badge and the status bar', async () => {
+    const { posted, send, view } = await twoWindows();
+    await settled(posted);
+    const status = mock.statusItem?.text;
+
+    send({ type: 'showOthers', value: true });
+
+    await vi.waitFor(() => expect(listed(posted)).toEqual([SESSION, ELSEWHERE]), WAIT);
+    expect(last(posted)?.others).toEqual({ count: 1, needsYou: 1, shown: true });
+    expect(mock.statusItem?.text).toBe(status);
+    expect(view.badge).toMatchObject({ value: 1 });
+
+    send({ type: 'showOthers', value: false });
+
+    await vi.waitFor(() => expect(listed(posted)).toEqual([SESSION]), WAIT);
+  });
+
+  it('are listed with this window\'s when the setting says so, without a reload', async () => {
+    const { posted, send } = await twoWindows();
+    await settled(posted);
+    send({ type: 'showOthers', value: true });
+
+    changeSetting('agentRollcall.sessionsFrom', 'allWindows');
+
+    await vi.waitFor(() => expect(last(posted)?.others).toBeUndefined(), WAIT);
+    expect(listed(posted)).toEqual([SESSION, ELSEWHERE]);
+    expect(mock.statusItem?.text).toContain(': 2');
+
+    changeSetting('agentRollcall.sessionsFrom', 'thisWindow');
+
+    await vi.waitFor(() => expect(last(posted)?.others?.shown).toBe(false), WAIT);
+    expect(listed(posted)).toEqual([SESSION]);
+  });
+
+  it('keep their place in the card order through a drag', async () => {
+    const setOrder = vi.spyOn(UserStateStore.prototype, 'setOrder');
+    const id = (sessionId: string): string => `claude-code:${sessionId}`;
+    const { posted, send } = await twoWindows({ order: [id(ELSEWHERE), id(SESSION)] });
+    await settled(posted);
+
+    send({ type: 'reorder', ids: [id(SESSION)] });
+
+    await vi.waitFor(() => expect(setOrder).toHaveBeenCalledWith([id(ELSEWHERE), id(SESSION)]), WAIT);
   });
 });
 

@@ -24,6 +24,8 @@ export interface ViewModelInputs {
   loaded: boolean;
   /** The tools whose files held a shape this build does not know, with the newest version seen. */
   formatIssues: { name: string; version?: string }[];
+  /** The sessions of other windows, when there are any. */
+  others?: ViewModel['others'];
   /** Whether this window can open the record, and if not why, in the user's language. */
   check(record: SessionRecord): OpenCheck;
   /** Whether this window has the record's session open now, as far as that is known. */
@@ -66,5 +68,6 @@ export function buildViewModel(inputs: ViewModelInputs): ViewModel {
     loaded: inputs.loaded,
     notices: inputs.formatIssues.map((issue) =>
       fill(strings['notice.format'], issue.version === undefined ? issue.name : `${issue.name} ${issue.version}`)),
+    ...(inputs.others === undefined ? {} : { others: inputs.others }),
   };
 }

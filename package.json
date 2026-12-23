@@ -152,6 +152,15 @@
           "default": "auto",
           "description": "%config.viewMode.description%"
         },
+        "agentRollcall.sessionsFrom": {
+          "type": "string",
+          "enum": [
+            "thisWindow",
+            "allWindows"
+          ],
+          "default": "thisWindow",
+          "description": "%config.sessionsFrom.description%"
+        },
         "agentRollcall.claudeHome": {
           "type": "string",
           "default": "",

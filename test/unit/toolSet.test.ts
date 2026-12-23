@@ -146,3 +146,15 @@ describe('the set of enabled tools', () => {
     expect(set.isOpenHere(rec('nobody:here'))).toBe(false);
   });
 });
+
+describe('whether the tools have settled', () => {
+  it('has not while one is reading, though another has records', () => {
+    const set = new ToolSet([fakeTool('a', [rec('a:1')]), fakeTool('b', [], { homeFound: true, loaded: false })]);
+    expect(set.settled()).toBe(false);
+  });
+
+  it('has once every tool finished its first read, and with no tools', () => {
+    expect(new ToolSet([fakeTool('a', [])]).settled()).toBe(true);
+    expect(new ToolSet([]).settled()).toBe(true);
+  });
+});
