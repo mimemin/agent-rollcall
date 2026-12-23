@@ -44,6 +44,8 @@ export interface SessionRecord {
   cwd?: string;
   /** The folder the session was started in, while it works in a git worktree it has moved into; left out otherwise. */
   originCwd?: string;
+  /** The folder of the newest turn, where a reader records one apart from the start folder. */
+  latestCwd?: string;
   branch?: string;
   model?: string;
   effort?: string;

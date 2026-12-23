@@ -50,7 +50,7 @@ export interface CopilotSummary {
 
 /** The event types `CopilotAccumulator.add` reads; the rest is skipped. */
 export const KNOWN_EVENT_TYPES: readonly string[] = [
-  'session.start', 'session.shutdown', 'session.model_change', 'session.usage_record', 'abort',
+  'session.start', 'session.resume', 'session.shutdown', 'session.model_change', 'session.usage_record', 'abort',
   'user.message', 'assistant.turn_start', 'assistant.turn_end', 'assistant.message',
   'tool.execution_start', 'tool.execution_complete', 'permission.requested', 'permission.completed',
 ];
@@ -115,6 +115,8 @@ export class CopilotAccumulator implements LineAccumulator<CopilotSummary> {
     const subagent = str(entry.agentId) !== undefined || str(data.parentToolCallId) !== undefined;
     switch (type) {
       case 'session.start': return this.start(data, at);
+      // A resume says where the session runs from now on.
+      case 'session.resume': return this.folder(data);
       case 'session.shutdown': {
         const midTurn = this.s.turnOpen;
         this.close(at);
@@ -190,6 +192,11 @@ export class CopilotAccumulator implements LineAccumulator<CopilotSummary> {
     this.s.startedAt ??= time(d.startTime) ?? at;
     this.s.model = clean(str(d.selectedModel), MAX_FIELD) ?? this.s.model;
     this.s.effort = clean(str(d.reasoningEffort), MAX_FIELD) ?? this.s.effort;
+    this.folder(d);
+  }
+
+  /** The folder and branch a `context` names; what it leaves out stays. */
+  private folder(d: Record<string, unknown>): void {
     const context = isRecord(d.context) ? d.context : {};
     const cwd = str(context.cwd);
     if (cwd !== undefined) this.s.cwd = clampStart(stripControl(cwd), MAX_PATH);

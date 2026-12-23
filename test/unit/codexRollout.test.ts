@@ -18,7 +18,7 @@ describe('RolloutAccumulator', () => {
   it('reads a finished turn', () => {
     const s = summarise(finishedTurn());
     expect(s).toEqual({
-      threadId: THREAD, originator: 'codex-tui', cwd: CWD, branch: 'cart-fix', startedAt: ms(0),
+      threadId: THREAD, originator: 'codex-tui', cwd: CWD, latestCwd: CWD, branch: 'cart-fix', startedAt: ms(0),
       model: 'gpt-6-luna', effort: 'medium', firstUserText: 'Fix the cart total',
       turnRunning: false, turnChangedAt: ms(5),
       lastText: 'The cart total now includes tax. Shall I add a test?', lastTextAt: ms(5),
@@ -155,5 +155,21 @@ describe('RolloutReader', () => {
     const s = await reader.refresh();
     expect(s.turnRunning).toBe(false);
     expect(s.lastText).toBe('Done.');
+  });
+});
+
+describe('the folder a thread runs in now', () => {
+  const turnIn = (second: number, cwd?: string) => {
+    const line = turnContext(second);
+    return { ...line, payload: { ...line.payload, cwd } };
+  };
+
+  it('is the latest turn\'s folder, kept apart from the folder the thread started in', () => {
+    const s = summarise([meta(), turnIn(1, '/w/one'), turnIn(2, '/w/two')]);
+    expect(s).toMatchObject({ cwd: CWD, latestCwd: '/w/two' });
+  });
+
+  it('stays when a later turn names none', () => {
+    expect(summarise([meta(), turnIn(1, '/w/one'), turnIn(2)]).latestCwd).toBe('/w/one');
   });
 });

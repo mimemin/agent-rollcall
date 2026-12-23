@@ -134,3 +134,21 @@ describe('Copilot paths', () => {
     expect(parseWorkspace('name: |\n  text\nclient_name:\n')).toEqual({});
   });
 });
+
+describe('a resumed session', () => {
+  const resume = (cwd?: string) => ({
+    type: 'session.resume', id: 'r1', parentId: null, timestamp: new Date(ms(7)).toISOString(),
+    data: { context: cwd === undefined ? {} : { cwd } },
+  });
+
+  it('takes the folder of the resume', () => {
+    expect(fold([sessionStart(), resume('/w/two')]).cwd).toBe('/w/two');
+  });
+
+  it('keeps the folder when the resume names none, and changes no turn', () => {
+    const before = fold(finishedTurn());
+    const after = fold([...finishedTurn(), resume()]);
+    expect(after.cwd).toBe(CWD);
+    expect(after).toMatchObject({ turnOpen: before.turnOpen, turnChangedAt: before.turnChangedAt, shutDown: before.shutDown });
+  });
+});

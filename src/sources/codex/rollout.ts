@@ -24,6 +24,8 @@ export interface RolloutSummary {
   /** `codex-tui` (terminal), `codex_vscode` (the VS Code extension), …: how the session was started. */
   originator?: string;
   cwd?: string;
+  /** The folder of the newest turn: a thread continued from elsewhere runs there, not in `cwd`. */
+  latestCwd?: string;
   branch?: string;
   startedAt?: number;
   model?: string;
@@ -174,6 +176,8 @@ export class RolloutAccumulator implements LineAccumulator<RolloutSummary> {
         this.s.model = clean(str(payload.model), MAX_FIELD) ?? this.s.model;
         // Null when the user never chose one: the model's default, which the file does not name.
         this.s.effort = clean(str(payload.effort), MAX_FIELD);
+        const cwd = str(payload.cwd);
+        if (cwd !== undefined) this.s.latestCwd = clampStart(stripControl(cwd), MAX_PATH);
         return;
       }
       case 'event_msg':

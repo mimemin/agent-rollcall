@@ -343,6 +343,7 @@ export class CodexSource implements SessionSource {
       startedAt: s.startedAt,
       title: this.titleMap.get(threadId) ?? s.firstUserText ?? threadId.slice(0, 8),
       cwd: s.cwd,
+      latestCwd: s.latestCwd,
       branch: s.branch,
       model: s.model,
       effort: s.effort,

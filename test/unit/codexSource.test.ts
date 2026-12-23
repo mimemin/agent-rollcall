@@ -51,7 +51,7 @@ describe('CodexSource', () => {
 
     expect(src.getRecords()).toEqual([{
       id: `codex:${THREAD}`, source: 'codex', sessionId: THREAD, state: 'yourTurn', endsWithQuestion: true,
-      stateSince: ms(5), startedAt: ms(0), title: 'Fix the cart total', cwd: '/Users/dev/webshop', branch: 'cart-fix',
+      stateSince: ms(5), startedAt: ms(0), title: 'Fix the cart total', cwd: '/Users/dev/webshop', latestCwd: '/Users/dev/webshop', branch: 'cart-fix',
       model: 'gpt-6-luna', effort: 'medium',
       tokens: { main: { input: 500, cacheRead: 1600, cacheWrite: 0, output: 90 }, contextSize: 1100 },
       lastOutput: 'The cart total now includes tax. Shall I add a test?', lastOutputAt: ms(5),
