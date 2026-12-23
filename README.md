@@ -2,6 +2,8 @@
 
 See your live Claude Code, Codex and GitHub Copilot sessions as cards in VS Code's bottom panel: what each one is doing, and which ones are waiting for you. Each window lists its own.
 
+[![CI](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml/badge.svg)](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/mimemin/agent-rollcall?include_prereleases&sort=semver)](https://github.com/mimemin/agent-rollcall/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ![The Sessions panel with invented data: this window's cards of Claude Code and Codex sessions, those of other windows under a heading for each folder, and the folded lines for closed and idle sessions](docs/images/hero.png)

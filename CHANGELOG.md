@@ -351,7 +351,8 @@ Not published. The first build.
 - Settings `agentRollcall.viewMode`, `agentRollcall.claudeHome` and `agentRollcall.previewDelayMs`.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
-[Unreleased]: https://github.com/mimemin/agent-rollcall/commits/HEAD
+[Unreleased]: https://github.com/mimemin/agent-rollcall/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.8.0
 [0.6.2]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#062---2026-11-19
 [0.6.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#061---2026-11-19
 [0.6.0]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#060---2026-11-19
