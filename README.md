@@ -2,7 +2,6 @@
 
 See your live Claude Code, Codex and GitHub Copilot sessions as cards in VS Code's bottom panel: what each one is doing, and which ones are waiting for you. Each window lists its own.
 
-[![Latest release](https://img.shields.io/github/v/release/mimemin/agent-rollcall?include_prereleases&sort=semver)](https://github.com/mimemin/agent-rollcall/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ![The Sessions panel with invented data: this window's cards of Claude Code and Codex sessions, those of other windows under a heading for each folder, and the folded lines for closed and idle sessions](docs/images/hero.png)
@@ -40,17 +39,15 @@ The panel is in English, or in Turkish when VS Code's display language is Turkis
 
 ## Install
 
-No version is published yet, so build the package from a clone. You need VS Code 1.95 or later and Node.js 22.
+Install **Agent Rollcall** from the
+[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=mimemin.agent-rollcall), search for it
+in VS Code's Extensions view, or run:
 
 ```sh
-npm ci
-npm run package
-code --install-extension agent-rollcall-<version>.vsix
+code --install-extension mimemin.agent-rollcall
 ```
 
-Instead of the last command you can use the Extensions view: **… → Install from VSIX…**.
-
-Published versions will be on the [Releases](https://github.com/mimemin/agent-rollcall/releases) page.
+It needs VS Code 1.95 or later. To build the package yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Getting started
 
@@ -121,7 +118,7 @@ Every file it reads and writes is listed in [docs/privacy.md](docs/privacy.md).
 
 ## Status
 
-**Pre-release.** The current build is 0.8.0 ([what changed](CHANGELOG.md)). It is covered by automated tests, and its
+**Early version.** This is 0.8.0 ([what changed](CHANGELOG.md)). It is covered by automated tests, and its
 author uses it every day in VS Code on Windows.
 
 - **Checked on Windows:** Claude Code, and GitHub Copilot's Chat view sessions.

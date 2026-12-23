@@ -5,14 +5,14 @@ All notable changes to Agent Rollcall are recorded in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-No version has been published yet. The versions below are builds the author installed from a package file and used;
-a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTING.md#releasing)).
+0.8.0 is the first published version. The versions before it are builds the author installed from a package file and
+used.
 
 ## [Unreleased]
 
 ## [0.8.0] - 2026-12-23
 
-Not published.
+The first published version, on the Visual Studio Marketplace.
 
 ### Changed
 
