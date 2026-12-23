@@ -1072,3 +1072,51 @@ describe('closed sessions', () => {
     expect(root.querySelector<HTMLElement>('.foot')?.hidden).toBe(false);
   });
 });
+
+describe('closed sessions, while they load and as they leave', () => {
+  const closed = (id: string, over: Partial<ViewRecord> = {}): ViewRecord => rec(id, { state: 'closed', ...over });
+  const toggle = (): HTMLButtonElement => root.querySelector<HTMLButtonElement>('.closed-toggle')!;
+  const rows = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.closed-row')];
+  const removeAll = (): HTMLButtonElement => root.querySelector<HTMLButtonElement>('.closed-remove-all')!;
+  const draw = (records: ViewRecord[]): void => renderApp(root, model(records), post);
+
+  it('are neither a row nor a card until their transcript says which they are', () => {
+    draw([closed('c', { loading: true }), closed('d')]);
+    expect(rows().map((r) => r.dataset.id)).toEqual(['claude-code:d']);
+    expect(text(root.querySelector('.closed-count'))).toBe('1 closed session');
+    expect(cards()).toHaveLength(0);
+    removeAll().click();
+    expect(posted).toEqual([{ type: 'dismiss', id: 'claude-code:d' }]);
+
+    draw([closed('c', { interrupted: true }), closed('d')]);
+
+    expect(card('c')).toBeDefined();
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('name each × and say which session it removes', () => {
+    draw([closed('c')]);
+    toggle().click();
+    const remove = rows()[0]!.querySelector('button.dismiss')!;
+    expect(remove.getAttribute('aria-label')).toBe('Remove from the list');
+    expect(document.getElementById(remove.getAttribute('aria-describedby')!)?.textContent).toBe('webshop c');
+  });
+
+  it('mark the one open here', () => {
+    draw([closed('c', { here: true }), closed('d')]);
+    expect(rows().map((r) => r.classList.contains('open-here'))).toEqual([true, false]);
+  });
+
+  it('hand the focus on when the last one goes', () => {
+    draw([closed('c'), rec('w'), rec('i', { state: 'idle' })]);
+    removeAll().focus();
+    draw([rec('w'), rec('i', { state: 'idle' })]);
+    expect(document.activeElement).toBe(root.querySelector('.idle-toggle'));
+
+    draw([closed('c'), rec('w')]);
+    toggle().click();
+    rows()[0]!.querySelector<HTMLButtonElement>('button.dismiss')!.focus();
+    draw([rec('w')]);
+    expect(document.activeElement).toBe(card('w'));
+  });
+});

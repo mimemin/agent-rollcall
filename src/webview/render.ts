@@ -77,11 +77,19 @@ class AppView {
         }
       });
     this.idle.update(idle, model);
-    this.closed.update(records.filter(isFolded), model);
+    const inClosed = this.closed.element.contains(document.activeElement);
+    // A session still being read may turn out to be interrupted: it is listed once that is known.
+    this.closed.update(records.filter((r) => isFolded(r) && r.loading !== true), model);
     this.drawOthers(model);
     this.foot.hidden = this.others.hidden && this.closed.element.hidden && this.idle.element.hidden;
     // A new card was updated before it was in the page, where its message could not be measured.
     for (const view of this.cards.values()) if (view instanceof CardView) view.fitMessage();
+    // The line of closed sessions went away with the focus in it: the idle line takes it, else the first card.
+    if (inClosed && this.closed.element.hidden) {
+      const next = this.idle.element.hidden ? this.cardList.querySelector<HTMLElement>('[data-card]')
+        : this.idle.element.querySelector<HTMLElement>('.idle-toggle');
+      next?.focus({ preventScroll: true });
+    }
   }
 
   private drawOthers(model: ViewModel): void {

@@ -2,7 +2,7 @@
 // while does not open onto a row of old cards. A row opens its session as its card did, × forgets that one and
 // "Remove all" forgets every one. A session cut off in the middle of its work is not here: it stays a card.
 import { fillCount } from '../view/strings';
-import { logoBefore, setAge, titleText } from './card';
+import { logoBefore, setAge, showHere, titleText } from './card';
 import { el, onActivate, setAttr, showText, uniqueId } from './dom';
 import type { UiStateStore } from './idle';
 import { syncList } from './keyed';
@@ -14,6 +14,7 @@ export const isFolded = (record: ViewRecord): boolean => record.state === 'close
 class ClosedRow {
   readonly element = el('div', 'closed-row');
   private readonly title = el('span', 'closed-title');
+  private readonly here = el('span', 'here');
   private readonly age = el('span', 'age');
   private readonly remove = el('button', 'dismiss');
   private logo?: SVGSVGElement;
@@ -24,19 +25,23 @@ class ClosedRow {
     this.element.setAttribute('role', 'group');
     this.title.id = uniqueId('closed-title');
     this.element.setAttribute('aria-labelledby', this.title.id);
+    this.here.id = uniqueId('closed-here');
+    // Every × reads alike: each says which session it removes.
+    this.remove.setAttribute('aria-describedby', this.title.id);
     this.remove.type = 'button';
     this.remove.textContent = '×';
     this.remove.addEventListener('click', () => handlers.dismiss(this.id));
-    this.element.append(this.title, this.age, this.remove);
+    this.element.append(this.title, this.here, this.age, this.remove);
     onActivate(this.element, () => handlers.open(this.id));
   }
 
   update(record: ViewRecord, model: ViewModel): void {
     showText(this.title, titleText(record, model.strings));
+    showHere(this.here, this.element, record, model.strings);
     this.logo ??= logoBefore(this.age, record.source, this.element);
     setAge(this.age, record.stateSince, model.now, model.locale);
-    setAttr(this.remove, 'aria-label', model.strings['card.dismiss']);
-    setAttr(this.remove, 'title', model.strings['card.dismiss']);
+    setAttr(this.remove, 'aria-label', model.strings['closed.remove']);
+    setAttr(this.remove, 'title', model.strings['closed.remove']);
   }
 }
 

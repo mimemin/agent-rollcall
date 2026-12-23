@@ -285,6 +285,7 @@ body {
 }
 
 .card.open-here > .title:not(.unknown),
+.closed-row.open-here > .closed-title,
 .idle-row.open-here > .idle-title {
   opacity: 1;
   color: var(--vscode-textLink-foreground);
@@ -700,16 +701,25 @@ body.vscode-high-contrast-light .tool-logo path {
 .closed-list,
 .idle-list {
   display: grid;
+  /* The column is the list's width, so a long title is cut and what follows it stays in view. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1px;
   max-height: 50cqh;
   overflow-y: auto;
   padding: 0 0 2px 18px;
 }
 
-/* The logo sits 4px from the age, as in a card's corner; the title keeps 12px from whatever follows it. */
-/* With both lists open the cards keep part of the panel. */
 .closed-list {
   max-height: 30cqh;
+}
+
+/* With both lists open the cards keep part of the panel. */
+.foot:has(.closed-list:not([hidden])):has(.idle-list:not([hidden])) .closed-list {
+  max-height: 15cqh;
+}
+
+.foot:has(.closed-list:not([hidden])):has(.idle-list:not([hidden])) .idle-list {
+  max-height: 25cqh;
 }
 
 .closed-remove-all {
@@ -727,6 +737,7 @@ body.vscode-high-contrast-light .tool-logo path {
   background: var(--vscode-toolbar-hoverBackground);
 }
 
+/* The logo sits 4px from the age, as in a card's corner; the title keeps 12px from whatever follows it. */
 .closed-row,
 .idle-row {
   display: flex;

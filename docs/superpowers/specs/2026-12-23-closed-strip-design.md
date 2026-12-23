@@ -28,7 +28,8 @@ B: forget them after one day instead of seven. C: do not show them at all.
 - Whether the line is open is remembered like the idle line's.
 - Closed sessions still are not counted in the badge or the status bar, still leave
   after seven days, and keep their slot in the card order.
-- A closed row has no hover preview.
+- A closed row has no hover preview. A session still being read is not listed yet, since
+  it may turn out to be interrupted (added after the review).
 
 ## Also in this round
 

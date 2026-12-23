@@ -35,6 +35,7 @@ const PINNED: [string, string, string][] = [
   ['closed.count', '{0} closed sessions', '{0} kapalı oturum'],
   ['closed.count.one', '1 closed session', '1 kapalı oturum'],
   ['closed.removeAll', 'Remove all', 'Tümünü kaldır'],
+  ['closed.remove', 'Remove from the list', 'Listeden kaldır'],
   ['group.folder', 'Folder', 'Klasör'],
   ['empty.noHome', '{0} data was not found on this machine.', 'Bu makinede {0} verisi bulunamadı.'],
   ['empty.noTools', 'Every tool is switched off in the Agent Rollcall settings.', 'Agent Rollcall ayarlarında bütün araçlar kapalı.'],
