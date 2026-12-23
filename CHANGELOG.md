@@ -10,6 +10,16 @@ a version is published when its tag is pushed (see [CONTRIBUTING.md](CONTRIBUTIN
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-23
+
+Not published.
+
+### Changed
+
+- After **Show**, this window's cards stay first and the other windows' sessions stand under one heading per
+  folder, in the card list and in the idle list. A heading names the repository and the folder, each behind its
+  own icon; the repository is left out when it is the folder's own name. A card is dragged only within its group.
+
 ## [0.7.0] - 2026-12-23
 
 Not published.

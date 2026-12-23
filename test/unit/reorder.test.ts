@@ -217,3 +217,31 @@ describe('attachReorder', () => {
     expect(posted).toEqual([]);
   });
 });
+
+describe('grouped cards', () => {
+  const draw = (): void => renderApp(root, {
+    ...model([rec('a'), rec('b'), rec('c'), rec('d')]),
+    others: { count: 2, needsYou: 0, shown: true, groups: [{ key: '/w/api', folder: 'api', ids: ids('c', 'd') }] },
+  }, post);
+
+  it('move only within their group, and post that group\'s order', () => {
+    draw();
+    altKey(card('b'), 'ArrowRight');
+    altKey(card('c'), 'ArrowLeft');
+    expect(posted).toEqual([]);
+
+    altKey(card('d'), 'ArrowLeft');
+
+    expect(posted).toEqual([{ type: 'reorder', ids: ids('d', 'c') }]);
+    expect(shownOrder()).toEqual(['a', 'b', 'd', 'c']);
+  });
+
+  it('are not dropped into another group', () => {
+    draw();
+    drag('dragstart', card('a'));
+    drag('dragover', card('c'));
+    drag('drop', card('c'));
+    expect(posted).toEqual([]);
+    expect(shownOrder()).toEqual(['a', 'b', 'c', 'd']);
+  });
+});

@@ -964,3 +964,45 @@ describe('the line about other windows', () => {
     expect(line()?.hidden).toBe(false);
   });
 });
+
+describe('other windows\' sessions, grouped', () => {
+  const groups = [
+    { key: '/w/pas', folder: 'pas', repo: 'identity', ids: ['claude-code:b', 'claude-code:c', 'claude-code:j'] },
+    { key: '/w/shop', folder: 'shop', ids: ['claude-code:d'] },
+  ];
+  const records = [rec('b'), rec('a'), rec('d'), rec('c'), rec('i', { state: 'idle' }), rec('j', { state: 'idle' })];
+  const draw = (shown = true): void => renderApp(root, model(records, {
+    others: { count: 4, needsYou: 0, shown, ...(shown ? { groups } : {}) },
+  }), post);
+  /** The card list as words: a heading's text in brackets, a card's session id. */
+  const listed = (container: string): string[] => [...root.querySelector(container)!.children].map((child) => {
+    const el = child as HTMLElement;
+    return el.classList.contains('group') ? `[${[...el.querySelectorAll('.group-name, .group-count')]
+      .filter((part) => !part.parentElement!.hidden).map((part) => part.textContent).join(' ')}]` : el.dataset.id!.split(':')[1]!;
+  });
+
+  it('puts this window\'s cards first and each other folder under its heading', () => {
+    draw();
+    expect(listed('.cards')).toEqual(['a', '[identity pas · 2]', 'b', 'c', '[shop · 1]', 'd']);
+    expect(listed('.idle-list')).toEqual(['i', '[identity pas · 1]', 'j']);
+  });
+
+  it('marks the repository and the folder each with its own named icon', () => {
+    draw();
+    const head = root.querySelector('.cards .group')!;
+    expect(head.getAttribute('role')).toBe('heading');
+    expect(head.querySelector('.group-repo svg')?.getAttribute('aria-label')).toBe('Repository');
+    expect(head.querySelector('.group-folder svg')?.getAttribute('aria-label')).toBe('Folder');
+    const plain = root.querySelectorAll('.cards .group')[1]!;
+    expect(plain.querySelector<HTMLElement>('.group-repo')?.hidden).toBe(true);
+  });
+
+  it('leaves no heading and keeps the cards\' nodes once the grouping ends', () => {
+    draw();
+    const before = card('b');
+    draw(false);
+    expect(root.querySelectorAll('.group')).toHaveLength(0);
+    expect(card('b')).toBe(before);
+    expect(before.dataset.group).toBeUndefined();
+  });
+});

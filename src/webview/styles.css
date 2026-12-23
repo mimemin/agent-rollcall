@@ -93,6 +93,57 @@ body {
   background: var(--vscode-toolbar-hoverBackground);
 }
 
+/* The heading over one other window's folder, across the whole card list or idle list. */
+.group {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 4px;
+  font-size: var(--meta-size);
+  color: var(--vscode-descriptionForeground);
+}
+
+.group::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--vscode-panel-border);
+}
+
+.group-repo,
+.group-folder {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.group-folder {
+  color: var(--vscode-foreground);
+  font-weight: 600;
+}
+
+.group-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-count {
+  white-space: nowrap;
+}
+
+.group-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
 /* ---- Cards -------------------------------------------------------------------------------- */
 
 .cards {

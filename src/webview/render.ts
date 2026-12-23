@@ -5,6 +5,7 @@ import { isCard } from '../model/order';
 import { fill, fillCount, stringsLanguage } from '../view/strings';
 import { CardView } from './card';
 import { el, showText } from './dom';
+import { GroupHead, listed, setGroup } from './groupHead';
 import { IdleStrip, type UiStateStore } from './idle';
 import { syncList } from './keyed';
 import type { ViewModel, WebviewMessage } from './protocol';
@@ -19,7 +20,7 @@ class AppView {
   private readonly notice = el('p', 'notice');
   private readonly empty = el('p', 'empty');
   private readonly cardList = el('div', 'cards');
-  private readonly cards = new Map<string, CardView>();
+  private readonly cards = new Map<string, CardView | GroupHead>();
   /** What the window does not list: the sessions of other windows, and the button that lists them too. */
   private readonly others = el('div', 'others');
   private readonly othersText = el('span', 'others-text');
@@ -58,12 +59,22 @@ class AppView {
       open: (id: string) => this.post({ type: 'open', id }),
       dismiss: (id: string) => this.post({ type: 'dismiss', id }),
     };
-    syncList(this.cardList, this.cards, active, (r) => new CardView(r.id, handlers), (card, r) => card.update(r, model));
+    const groups = model.others?.shown === true ? model.others.groups : undefined;
+    syncList(this.cardList, this.cards, listed(active, groups),
+      (item) => (item.head === undefined ? new CardView(item.id, handlers) : new GroupHead(item.id)),
+      (view, item) => {
+        if (item.head !== undefined) {
+          if (view instanceof GroupHead) view.update(item.head, item.count, model.strings);
+        } else if (view instanceof CardView) {
+          view.update(item.record, model);
+          setGroup(view.element, item.group);
+        }
+      });
     this.idle.update(idle, model);
     this.drawOthers(model);
     this.foot.hidden = this.others.hidden && this.idle.element.hidden;
     // A new card was updated before it was in the page, where its message could not be measured.
-    for (const card of this.cards.values()) card.fitMessage();
+    for (const view of this.cards.values()) if (view instanceof CardView) view.fitMessage();
   }
 
   private drawOthers(model: ViewModel): void {

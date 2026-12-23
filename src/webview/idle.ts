@@ -4,6 +4,7 @@
 import { fillCount } from '../view/strings';
 import { logoBefore, setAge, showHere, titleText } from './card';
 import { el, onActivate, showText, uniqueId } from './dom';
+import { GroupHead, listed } from './groupHead';
 import { syncList } from './keyed';
 import type { ViewModel, ViewRecord } from './protocol';
 
@@ -59,7 +60,7 @@ export class IdleStrip {
   /** On the folded strip: one of its sessions is the one open here. */
   private readonly here = el('span', 'here');
   private readonly list = el('div', 'idle-list');
-  private readonly rows = new Map<string, IdleRow>();
+  private readonly rows = new Map<string, IdleRow | GroupHead>();
   private open: boolean;
 
   constructor(private readonly ui: UiStateStore | undefined, private readonly openSession: (id: string) => void) {
@@ -84,7 +85,13 @@ export class IdleStrip {
     this.element.hidden = records.length === 0;
     showText(this.count, fillCount(model.strings, 'idle.count', records.length));
     showHere(this.here, this.toggle, { here: records.some((r) => r.here === true) ? true : undefined }, model.strings);
-    syncList(this.list, this.rows, records, (r) => new IdleRow(r.id, this.openSession), (row, r) => row.update(r, model));
+    syncList(this.list, this.rows, listed(records, model.others?.shown === true ? model.others.groups : undefined),
+      (item) => (item.head === undefined ? new IdleRow(item.id, this.openSession) : new GroupHead(item.id)),
+      (view, item) => {
+        if (item.head !== undefined) {
+          if (view instanceof GroupHead) view.update(item.head, item.count, model.strings);
+        } else if (view instanceof IdleRow) view.update(item.record, model);
+      });
   }
 
   private applyOpen(): void {

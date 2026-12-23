@@ -2,7 +2,7 @@
 import { posix, win32 } from 'node:path';
 
 /** `path` normalised for comparison: forward slashes, no dot segments, no trailing slash, lower case on win32. */
-function comparable(path: string, platform: NodeJS.Platform): string {
+export function comparable(path: string, platform: NodeJS.Platform): string {
   const windows = platform === 'win32';
   const normal = (windows ? win32.normalize(path) : posix.normalize(path)).replace(/\\/g, '/').replace(/\/+$/, '');
   return windows ? normal.toLowerCase() : normal;

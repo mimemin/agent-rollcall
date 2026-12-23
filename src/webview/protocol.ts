@@ -15,6 +15,18 @@ export interface ViewRecord extends SessionRecord {
   here?: true;
 }
 
+/** The sessions of one folder of another window, under one heading. */
+export interface WindowGroup {
+  /** The folder's path as compared: two folders of one name stay apart. */
+  key: string;
+  /** The folder's name. */
+  folder: string;
+  /** Its repository's name, when known and not the folder's own. */
+  repo?: string;
+  /** The ids of the records of this group. */
+  ids: string[];
+}
+
 export interface ViewModel {
   /** In the order to draw them: the host has sorted them already. */
   records: ViewRecord[];
@@ -36,7 +48,7 @@ export interface ViewModel {
    * The sessions of other windows: how many, how many of them need the user, and whether `records` lists
    * them too. Left out when there are none.
    */
-  others?: { count: number; needsYou: number; shown: boolean };
+  others?: { count: number; needsYou: number; shown: boolean; groups?: WindowGroup[] };
 }
 
 export type HostMessage = { type: 'model'; model: ViewModel };

@@ -9,6 +9,8 @@ import type { Disposable } from './sources/sessionSource';
 import { SidePanels } from './tools/sidePanels';
 import type { Tool, ToolFactory, ToolHost } from './tools/tool';
 import { ToolSet } from './tools/toolSet';
+import { RepoNames } from './tools/repoName';
+import { groupByFolder } from './tools/windowGroups';
 import { readSessionsFrom, splitByWindow } from './tools/windowScope';
 import { windowStateDb } from './tools/windowState';
 import { SessionsViewProvider } from './view/sessionsViewProvider';
@@ -158,6 +160,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     return { all, ...splitByWindow(all, folders, openable, process.platform, homed) };
   };
 
+  /** The repository names of other windows' folders, read when their sessions are first shown. */
+  const repoNames = new RepoNames(() => provider.update());
+
   const provider = new SessionsViewProvider(context.extensionUri, {
     model: () => {
       // Once per model: every record's open check reads the same strings.
@@ -166,7 +171,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const shown = showingOthers && others.length > 0;
       return buildViewModel({
         records: shown ? all : mine,
-        others: others.length === 0 ? undefined : { count: others.length, needsYou: needsYouCount(others), shown },
+        others: others.length === 0 ? undefined : {
+          count: others.length, needsYou: needsYouCount(others), shown,
+          ...(shown ? { groups: groupByFolder(others, process.platform, (folder) => repoNames.get(folder)) } : {}),
+        },
         order: store.order(),
         viewMode: settings().get('viewMode'),
         previewDelayMs: settings().get('previewDelayMs'),

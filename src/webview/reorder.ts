@@ -18,12 +18,16 @@ function cardOf(root: HTMLElement, target: EventTarget | null): HTMLElement | un
 /** The cards in the order they are shown; every card lives in the same list. */
 const cardsIn = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(CARD)];
 
+/** The cards `card` can move among: those under its heading, or those under none. */
+const peersOf = (root: HTMLElement, card: HTMLElement): HTMLElement[] =>
+  cardsIn(root).filter((other) => other.dataset.group === card.dataset.group);
+
 const idsOf = (cards: HTMLElement[]): string[] => cards.flatMap((card) => (card.dataset.id ? [card.dataset.id] : []));
 
 /**
  * Lets the user reorder the cards under `root` and posts `{ type: 'reorder', ids }` with the new
- * order of the cards. A drop on the dragged card itself, or a drag that ends anywhere but on another
- * card, posts nothing. Listeners sit on `root`, so cards added by later models take part.
+ * order of the cards of the moved card's group (all of them when the list is not grouped). A drop on the
+ * dragged card itself, or a drag that ends anywhere but on another card of its group, posts nothing. Listeners sit on `root`, so cards added by later models take part.
  */
 export function attachReorder(root: HTMLElement, post: (m: WebviewMessage) => void): void {
   /** The id of the card being dragged; looked up again on drop, as a model may replace the list meanwhile. */
@@ -45,9 +49,9 @@ export function attachReorder(root: HTMLElement, post: (m: WebviewMessage) => vo
     draggedId = undefined;
   };
 
-  /** Moves `card` to `index` among the cards, keeps its focus and posts the new order. */
+  /** Moves `card` to `index` among its peers, keeps its focus and posts their new order. */
   const moveTo = (card: HTMLElement, index: number): void => {
-    const cards = cardsIn(root);
+    const cards = peersOf(root, card);
     const from = cards.indexOf(card);
     if (from < 0 || index === from || index < 0 || index >= cards.length) return;
     const focused = document.activeElement === card;
@@ -56,7 +60,7 @@ export function attachReorder(root: HTMLElement, post: (m: WebviewMessage) => vo
     if (before === undefined) others[others.length - 1]?.after(card);
     else before.before(card);
     if (focused && document.activeElement !== card) card.focus({ preventScroll: true });
-    post({ type: 'reorder', ids: idsOf(cardsIn(root)) });
+    post({ type: 'reorder', ids: idsOf(peersOf(root, card)) });
   };
 
   root.addEventListener('dragstart', (event: DragEvent) => {
@@ -74,7 +78,9 @@ export function attachReorder(root: HTMLElement, post: (m: WebviewMessage) => vo
   const dropCard = (event: DragEvent): HTMLElement | undefined => {
     if (draggedId === undefined) return undefined;
     const card = cardOf(root, event.target);
-    return card !== undefined && card.dataset.id !== draggedId && dragged() !== undefined ? card : undefined;
+    const moving = dragged();
+    if (card === undefined || moving === undefined || card === moving) return undefined;
+    return card.dataset.group === moving.dataset.group ? card : undefined;
   };
 
   const over = (event: DragEvent): void => {
@@ -100,7 +106,7 @@ export function attachReorder(root: HTMLElement, post: (m: WebviewMessage) => vo
     }
     event.preventDefault();
     // The dragged card takes the place of the card it is dropped on.
-    const cards = cardsIn(root);
+    const cards = peersOf(root, moving);
     moveTo(moving, cards.indexOf(card));
     finish();
   });
@@ -115,7 +121,6 @@ export function attachReorder(root: HTMLElement, post: (m: WebviewMessage) => vo
     // Handled here: the workbench must not also take Alt+Arrow as "go back" or "go forward".
     event.preventDefault();
     event.stopPropagation();
-    const cards = cardsIn(root);
-    moveTo(card, cards.indexOf(card) + step);
+    moveTo(card, peersOf(root, card).indexOf(card) + step);
   });
 }

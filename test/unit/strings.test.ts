@@ -31,6 +31,8 @@ const PINNED: [string, string, string][] = [
   ['others.show', 'Show', 'Göster'],
   ['others.shown', 'Showing the sessions of every window', 'Bütün pencerelerin oturumları gösteriliyor'],
   ['others.hide', 'This window only', 'Yalnız bu pencere'],
+  ['group.repo', 'Repository', 'Repo'],
+  ['group.folder', 'Folder', 'Klasör'],
   ['empty.noHome', '{0} data was not found on this machine.', 'Bu makinede {0} verisi bulunamadı.'],
   ['empty.noTools', 'Every tool is switched off in the Agent Rollcall settings.', 'Agent Rollcall ayarlarında bütün araçlar kapalı.'],
   ['summary.needsYou', '{0} need you', '{0} oturum sizi bekliyor'],

@@ -17,7 +17,7 @@ reorders them.
 from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
 will replace it.*
 
-> **Status: pre-release.** No version has been published yet. The current build is 0.7.0
+> **Status: pre-release.** No version has been published yet. The current build is 0.8.0
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
 > VS Code on Windows. Codex and GitHub Copilot support were built and tried on macOS; nobody else has tried them,
 > and they have not run on Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic,
@@ -126,7 +126,9 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
   the window can open it, when its folder is not known, or when the card is a closed one; a session once seen in the
   window's folders stays until those folders change. While other windows have sessions, one line at the foot of the
   panel counts them and those that need you; **Show** lists every window's sessions
-  until you press **This window only**. A window with no folder lists everything, and
+  until you press **This window only**: this window's cards first, then one group per folder of the others, under a
+  heading with the folder's repository (from its `origin` remote) and name. A card is dragged within its group. A
+  window with no folder lists everything, and
   `agentRollcall.sessionsFrom` set to `allWindows` lists everything in every window. Two windows on the same folder
   list each other's sessions, a window on a parent folder lists those of the folders below it, and a session in a
   folder no window has open is only counted in that line.
@@ -240,6 +242,9 @@ Agent Rollcall reads local files and shows them. Nothing else.
 - **Read only, GitHub Copilot.** From the Copilot folder (`~/.copilot` by default) it lists `session-state/` and the
   session folders in it, and reads `events.jsonl` and `workspace.yaml` of the live sessions. It never writes anything
   in that folder, and never opens Copilot's databases, logs or configuration.
+- **Read only, repository names.** When you press **Show**, it reads the `.git` folder or file of each other
+  window's session folders, or of the folders above them, to name the repository: `config`, and for a worktree
+  `commondir`. Only the last part of the `origin` address is kept, in memory; the address is never stored or shown.
 - **A changed file format is said, not hidden.** The files these tools write are undocumented and move under
   their updates. When a reader meets a shape it does not know where a state depends on it, the view shows one line
   above the cards naming the tool and its version, and the **Agent Rollcall** output channel (View → Output) gets
