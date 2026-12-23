@@ -19,8 +19,9 @@ will replace it.*
 
 > **Status: pre-release.** No version has been published yet. The current build is 0.8.0
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
-> VS Code on Windows. Codex and GitHub Copilot support were built and tried on macOS; nobody else has tried them,
-> and they have not run on Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic,
+> VS Code on Windows. Codex and GitHub Copilot support were built on macOS. On Windows, Copilot's Chat view sessions
+> have been checked; Codex, and `copilot` in a terminal, have not been checked through there. Nobody else has tried
+> either, and they have not run on Linux. Agent Rollcall is an independent project. It is not made by, endorsed by or affiliated with Anthropic,
 > OpenAI or GitHub; see
 > [Trademarks](#trademarks).
 
@@ -90,7 +91,7 @@ A field that cannot be read shows as unknown or is left out. Nothing is estimate
 | Tool | What its card shows | What it does not show |
 | --- | --- | --- |
 | **Claude Code** (terminal and the official VS Code extension) | Everything above. | — |
-| **OpenAI Codex** (the `codex` terminal UI and the Codex VS Code extension `openai.chatgpt`) | Working, Waiting for you (a command waiting for your approval), Your turn, Unanswered question and Idle; title, last message, the command it runs, the plan as progress when Codex keeps one, branch, folder, model · effort and tokens. | Peer names and subagents (Codex has none in its files), background commands, and Closed cards: a Codex session that ends leaves the panel. |
+| **OpenAI Codex** (the `codex` terminal UI and the Codex VS Code extension `openai.chatgpt`) | Working, Waiting for you (a command waiting for your approval), Your turn, Unanswered question and Idle; title, last message, the command it runs, the plan as progress when Codex keeps one, branch, folder, model · effort and tokens. | Peer names and subagents (Codex has none in its files), background commands, and closed sessions: a Codex session that ends leaves the panel, and only one cut off by a reload or a shutdown comes back, as **Interrupted**. |
 | **GitHub Copilot** (`copilot` in a terminal and "Copilot CLI" sessions in VS Code's Chat view) | Working, Waiting for you (a permission request or a question from the agent), Your turn, Unanswered question and Idle; title, last message, the tool it runs, branch and folder, model and effort, tokens. | Subagents, context size and plan progress. Inline completions and other chat session types are not listed. |
 
 Codex marks a session as live with a lock file while it keeps the session loaded. Two consequences:
@@ -280,10 +281,11 @@ Agent Rollcall reads local files and shows them. Nothing else.
 | Claude Code | File formats observed in Claude Code 2.1.319 and 2.1.322. |
 | Official Claude Code extension | `anthropic.claude-code` 2.1.322; how it opens a session was read from its code, not run. |
 | OpenAI Codex | File formats observed in the Codex CLI 0.169.0 and the Codex extension `openai.chatgpt` 26.1111.21308, on macOS. |
+| GitHub Copilot | File formats observed in agent versions 1.0.108 to 1.0.114 (VS Code 1.146 and 1.147), on macOS and Windows. |
 | VS Code | 1.95 or later, desktop. |
-| Windows | Developed and unit-tested on Windows 11, where its author uses it every day. |
-| macOS | The unit tests pass, and Codex support was built and tried in a VS Code window on macOS (Apple silicon). |
-| Linux | Expected to work (paths come from the home folder, no shell is used), but untested in a window. CI runs the unit tests on Ubuntu as well as Windows. |
+| Windows | Developed and unit-tested on Windows 11, where its author uses it every day. GitHub Copilot's Chat view sessions were checked there; Codex, and `copilot` in a terminal, were not checked through. |
+| macOS | The unit tests pass, and Codex and GitHub Copilot support were built and tried in a VS Code window on macOS (Apple silicon). |
+| Linux | Expected to work (paths come from the home folder, no shell is used), but untested in a window. The CI workflow is set up to run the unit tests on Ubuntu as well as Windows. |
 
 The extension runs on your local machine. In a remote window (SSH, WSL, a container) it reads the local Claude Code
 folder, and remote sessions cannot be opened from it. This has not been tested.
@@ -319,8 +321,8 @@ unverified about them, are described in [docs/design/claude-code-internals.md](d
 ## Roadmap
 
 Each tool is read by its own "source" that turns its files into session records; the panel, the status bar and
-the stored state know no tool by name. Claude Code and Codex are implemented. GitHub Copilot is next, once Codex
-support has been accepted on Windows.
+the stored state know no tool by name. Claude Code, Codex and GitHub Copilot are implemented. Still to be checked
+through on Windows: Codex, and `copilot` in a terminal.
 
 ## Contributing
 
