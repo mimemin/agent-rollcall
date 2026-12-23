@@ -120,7 +120,7 @@ Every file it reads and writes is listed in [docs/privacy.md](docs/privacy.md).
 
 ## Status
 
-**Early version.** This is 0.8.0 ([what changed](CHANGELOG.md)). It is covered by automated tests, and its
+**Early version.** This is 0.8.1 ([what changed](CHANGELOG.md)). It is covered by automated tests, and its
 author uses it every day in VS Code on Windows.
 
 - **Checked on Windows:** Claude Code, and GitHub Copilot's Chat view sessions.

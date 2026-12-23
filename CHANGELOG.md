@@ -10,6 +10,14 @@ used.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-23
+
+No change to the extension itself.
+
+### Changed
+
+- The page in the Marketplace and on GitHub shows the current README, with its release and build badges.
+
 ## [0.8.0] - 2026-12-23
 
 The first published version, on the Visual Studio Marketplace.
@@ -351,7 +359,8 @@ Not published. The first build.
 - Settings `agentRollcall.viewMode`, `agentRollcall.claudeHome` and `agentRollcall.previewDelayMs`.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
-[Unreleased]: https://github.com/mimemin/agent-rollcall/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/mimemin/agent-rollcall/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.8.1
 [0.8.0]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.8.0
 [0.6.2]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#062---2026-11-19
 [0.6.1]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#061---2026-11-19
