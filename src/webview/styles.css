@@ -33,8 +33,13 @@ body {
   scroll-padding-bottom: 2.5em;
 }
 
-.app:has(.others:not([hidden])) {
+.app:has(.others:not([hidden])),
+.app:has(.closed:not([hidden])) {
   scroll-padding-bottom: 4.5em;
+}
+
+.app:has(.others:not([hidden])):has(.closed:not([hidden])) {
+  scroll-padding-bottom: 6.5em;
 }
 
 .view {
@@ -185,6 +190,9 @@ body {
 .card:focus-visible,
 .idle-row:focus-visible,
 .idle-toggle:focus-visible,
+.closed-row:focus-visible,
+.closed-toggle:focus-visible,
+.closed-remove-all:focus-visible,
 .copy:focus-visible,
 .dismiss:focus-visible,
 .preview:focus-visible,
@@ -643,13 +651,21 @@ body.vscode-high-contrast-light .tool-logo path {
   color: var(--vscode-descriptionForeground);
 }
 
-/* The idle strip's list opens upward. */
+/* The lists of the closed and the idle sessions open upward. */
+.closed,
 .idle {
   /* The line is first in the document and drawn last: the list grows above it. */
   display: flex;
   flex-direction: column-reverse;
 }
 
+.closed-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.closed-toggle,
 .idle-toggle {
   align-self: flex-start;
   display: inline-flex;
@@ -664,6 +680,7 @@ body.vscode-high-contrast-light .tool-logo path {
   cursor: pointer;
 }
 
+.closed-toggle:hover,
 .idle-toggle:hover {
   background: var(--vscode-toolbar-hoverBackground);
   color: var(--vscode-foreground);
@@ -674,11 +691,13 @@ body.vscode-high-contrast-light .tool-logo path {
 }
 
 /* Open, the twisty points up, at the list. */
+.closed-toggle[aria-expanded="true"] .twisty,
 .idle-toggle[aria-expanded="true"] .twisty {
   transform: rotate(-90deg);
 }
 
 /* Never more than half the panel: a long list scrolls by itself and the cards stay in view. */
+.closed-list,
 .idle-list {
   display: grid;
   gap: 1px;
@@ -688,6 +707,27 @@ body.vscode-high-contrast-light .tool-logo path {
 }
 
 /* The logo sits 4px from the age, as in a card's corner; the title keeps 12px from whatever follows it. */
+/* With both lists open the cards keep part of the panel. */
+.closed-list {
+  max-height: 30cqh;
+}
+
+.closed-remove-all {
+  margin-left: auto;
+  padding: 2px 4px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vscode-textLink-foreground);
+  font: inherit;
+  cursor: pointer;
+}
+
+.closed-remove-all:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.closed-row,
 .idle-row {
   display: flex;
   gap: 4px;
@@ -697,11 +737,13 @@ body.vscode-high-contrast-light .tool-logo path {
   cursor: pointer;
 }
 
+.closed-row:hover,
 .idle-row:hover {
   background: var(--vscode-list-hoverBackground);
   color: var(--vscode-foreground);
 }
 
+.closed-title,
 .idle-title {
   flex: 1 1 auto;
   min-width: 0;

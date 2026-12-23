@@ -9,7 +9,7 @@ import { syncList } from './keyed';
 import type { ViewModel, ViewRecord } from './protocol';
 
 /** What the webview remembers across reloads of its own page; never sent to the host. */
-export interface WebviewUiState { idleOpen: boolean }
+export interface WebviewUiState { idleOpen?: boolean; closedOpen?: boolean }
 
 /** Where that state is kept: the webview state API in the panel, a stub in tests. */
 export interface UiStateStore {
@@ -20,8 +20,12 @@ export interface UiStateStore {
 /** The remembered state when `raw` is one, else undefined. */
 export function readUiState(raw: unknown): Partial<WebviewUiState> | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
-  const open = (raw as Record<string, unknown>).idleOpen;
-  return typeof open === 'boolean' ? { idleOpen: open } : undefined;
+  const state: WebviewUiState = {};
+  for (const key of ['idleOpen', 'closedOpen'] as const) {
+    const open = (raw as Record<string, unknown>)[key];
+    if (typeof open === 'boolean') state[key] = open;
+  }
+  return Object.keys(state).length === 0 ? undefined : state;
 }
 
 class IdleRow {
@@ -75,7 +79,7 @@ export class IdleStrip {
     this.toggle.addEventListener('click', () => {
       this.open = !this.open;
       this.applyOpen();
-      this.ui?.save({ idleOpen: this.open });
+      this.ui?.save({ ...this.ui.load(), idleOpen: this.open });
     });
     this.element.append(this.toggle, this.list);
     this.applyOpen();

@@ -19,6 +19,8 @@ Not published.
 - After **Show**, this window's cards stay first and the other windows' sessions stand under one heading per
   folder, in the card list and in the idle list. A heading names the repository and the folder, each behind its
   own icon; the repository is left out when it is the folder's own name. A card is dragged only within its group.
+- A closed session is no longer a card: it is a row under one folded line at the foot, **N closed sessions**, with
+  **×** per row and **Remove all**. An **Interrupted** session stays a card.
 
 ## [0.7.0] - 2026-12-23
 

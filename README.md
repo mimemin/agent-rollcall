@@ -56,15 +56,17 @@ The six states:
 
 **After a reload or restart.** Reloading the window, or restarting VS Code, ends every session. The official
 extension brings the session tabs back, but starts a session again only when you first show its tab. Until then
-the sessions that were open in this window keep their cards, drawn as outlines with the state **Closed** and the
-time since they last ran. A session that was still working or waiting on you when the window or the computer
-went down reads **Interrupted** instead, so you know its last task did not finish; a turn you stopped yourself
-does not count. Click one to open the session; it turns back into a normal card once the session runs.
+the sessions that were open in this window are kept under one folded line at the foot, **N closed sessions**: a row
+each, with its title and the time since it last ran. A session that was still working or waiting on you when the
+window or the computer went down keeps a card instead, drawn as an outline and reading **Interrupted**, so you know
+its last task did not finish; a turn you stopped yourself does not count. Click a row or a card to open the session;
+it turns back into a normal card once the session runs.
 It opens where you keep Claude Code, by the official setting **Claude Code: Preferred Location**. If that setting
 says editor tab while the window has no session tab, the extension asks first whether to open it in the side bar;
 choosing the side bar changes that setting, and nothing else ever does.
-A closed card goes away when its session starts again, when you remove it with the **×** in its corner, or after
-seven days. Closed cards are not counted in the status bar or in the tab's badge.
+A closed session goes away when it starts again, when you remove it with its **×** or with **Remove all**, or after
+seven days; removing it does not delete the session. Closed sessions are not counted in the status bar or in the
+tab's badge.
 
 Codex and Copilot sessions that end cleanly leave the panel as before. A Codex or Copilot session of this window
 whose turn was still running, or waiting on you, when the window or the computer went down comes back the same
@@ -244,7 +246,8 @@ Agent Rollcall reads local files and shows them. Nothing else.
   in that folder, and never opens Copilot's databases, logs or configuration.
 - **Read only, repository names.** When you press **Show**, it reads the `.git` folder or file of each other
   window's session folders, or of the folders above them, to name the repository: `config`, and for a worktree
-  `commondir`. Only the last part of the `origin` address is kept, in memory; the address is never stored or shown.
+  `commondir`. Only the last part of the `origin` address is kept, in memory; the address is never stored or shown. A folder on
+  another machine (a UNC path) is not read.
 - **A changed file format is said, not hidden.** The files these tools write are undocumented and move under
   their updates. When a reader meets a shape it does not know where a state depends on it, the view shows one line
   above the cards naming the tool and its version, and the **Agent Rollcall** output channel (View → Output) gets

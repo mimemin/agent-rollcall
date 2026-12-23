@@ -479,6 +479,9 @@ windows: a change made in one window shows in the others within a few seconds
 
 ### 5.14 Which sessions are listed — Design call
 
+*A closed session is a row under one line, not a card, since 2026-12-23
+([2026-12-23-closed-strip-design.md](2026-12-23-closed-strip-design.md)).*
+
 *Changed by the owner on 2026-12-23: a window lists its own sessions and counts the others
 ([2026-12-23-window-scope-design.md](2026-12-23-window-scope-design.md)).*
 

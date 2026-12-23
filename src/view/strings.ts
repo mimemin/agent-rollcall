@@ -31,6 +31,9 @@ const EN = {
   'others.show': 'Show',
   'others.shown': 'Showing the sessions of every window',
   'others.hide': 'This window only',
+  'closed.count': '{0} closed sessions',
+  'closed.count.one': '1 closed session',
+  'closed.removeAll': 'Remove all',
   'group.repo': 'Repository',
   'group.folder': 'Folder',
   'empty.noHome': '{0} data was not found on this machine.',
@@ -123,6 +126,9 @@ const TR: Strings = {
   'others.show': 'Göster',
   'others.shown': 'Bütün pencerelerin oturumları gösteriliyor',
   'others.hide': 'Yalnız bu pencere',
+  'closed.count': '{0} kapalı oturum',
+  'closed.count.one': '1 kapalı oturum',
+  'closed.removeAll': 'Tümünü kaldır',
   'group.repo': 'Repo',
   'group.folder': 'Klasör',
   'empty.noHome': 'Bu makinede {0} verisi bulunamadı.',
@@ -200,6 +206,6 @@ export function fill(template: string, ...values: (string | number)[]): string {
 }
 
 /** The text for `count` things: the `.one` form for exactly 1, the `{0}` form for every other count. */
-export function fillCount(strings: Strings, key: 'subagents.count' | 'idle.count' | 'summary.needsYou' | 'others.count', count: number): string {
+export function fillCount(strings: Strings, key: 'subagents.count' | 'idle.count' | 'summary.needsYou' | 'others.count' | 'closed.count', count: number): string {
   return count === 1 ? strings[`${key}.one`] : fill(strings[key], count);
 }

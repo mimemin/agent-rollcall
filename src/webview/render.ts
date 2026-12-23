@@ -4,6 +4,7 @@ import { formatAge } from '../model/format';
 import { isCard } from '../model/order';
 import { fill, fillCount, stringsLanguage } from '../view/strings';
 import { CardView } from './card';
+import { ClosedStrip, isFolded } from './closedStrip';
 import { el, showText } from './dom';
 import { GroupHead, listed, setGroup } from './groupHead';
 import { IdleStrip, type UiStateStore } from './idle';
@@ -29,16 +30,21 @@ class AppView {
   /** Pinned to the bottom edge, so the line about other windows stays in view however many cards there are. */
   private readonly foot = el('div', 'foot');
   private readonly idle: IdleStrip;
+  private readonly closed: ClosedStrip;
 
   constructor(post: (m: WebviewMessage) => void, ui: UiStateStore | undefined) {
     this.post = post;
     this.empty.setAttribute('role', 'status');
     this.notice.setAttribute('role', 'status');
     this.idle = new IdleStrip(ui, (id) => this.post({ type: 'open', id }));
+    this.closed = new ClosedStrip(ui, {
+      open: (id) => this.post({ type: 'open', id }),
+      dismiss: (id) => this.post({ type: 'dismiss', id }),
+    });
     this.othersToggle.type = 'button';
     this.othersToggle.addEventListener('click', () => this.post({ type: 'showOthers', value: !this.othersShown }));
     this.others.append(this.othersText, this.othersToggle);
-    this.foot.append(this.others, this.idle.element);
+    this.foot.append(this.others, this.closed.element, this.idle.element);
     this.element.append(this.notice, this.empty, this.cardList, this.foot);
   }
 
@@ -46,7 +52,7 @@ class AppView {
     if (this.element.dataset.mode !== model.viewMode) this.element.dataset.mode = model.viewMode;
     // Until the first read, nothing but a quiet loading line: no records is not yet "no sessions".
     const records = model.loaded ? model.records : [];
-    const active = records.filter((r) => isCard(r.state));
+    const active = records.filter((r) => isCard(r.state) && !isFolded(r));
     const idle = records.filter((r) => !isCard(r.state));
 
     const notices: unknown = model.notices;
@@ -71,8 +77,9 @@ class AppView {
         }
       });
     this.idle.update(idle, model);
+    this.closed.update(records.filter(isFolded), model);
     this.drawOthers(model);
-    this.foot.hidden = this.others.hidden && this.idle.element.hidden;
+    this.foot.hidden = this.others.hidden && this.closed.element.hidden && this.idle.element.hidden;
     // A new card was updated before it was in the page, where its message could not be measured.
     for (const view of this.cards.values()) if (view instanceof CardView) view.fitMessage();
   }

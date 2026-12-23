@@ -174,20 +174,20 @@ describe('renderApp', () => {
     expect(text(card('c').querySelector('.chip-label'))).toBe('Yarıda kesildi');
   });
 
-  it('draws a closed session as a card that can be removed, and still opens on a click', () => {
-    const records = [rec('c', { state: 'closed', stateSince: NOW - 2 * 3_600_000, lastOutput: 'The cart total is fixed.' }), rec('w')];
+  it('draws an interrupted session as a card that can be removed, and still opens on a click', () => {
+    const records = [rec('c', { state: 'closed', interrupted: true, stateSince: NOW - 2 * 3_600_000, lastOutput: 'The cart total is fixed.' }), rec('w')];
     renderApp(root, model(records), post);
     const closed = card('c');
     const dismiss = closed.querySelector<HTMLButtonElement>('button.dismiss');
 
     expect(closed.dataset.state).toBe('closed');
-    expect(text(closed.querySelector('.chip-label'))).toBe('Closed');
+    expect(text(closed.querySelector('.chip-label'))).toBe('Interrupted');
     expect(text(closed.querySelector('.age'))).toBe('2h');
     expect(text(closed.querySelector('.output-text'))).toBe('The cart total is fixed.');
     expect(dismiss?.hidden).toBe(false);
     expect(dismiss?.getAttribute('aria-label')).toBe('Remove this card');
     expect(card('w').querySelector<HTMLButtonElement>('button.dismiss')?.hidden).toBe(true);
-    // Closed cards are cards: the view is not empty.
+    // It is a card: the view is not empty.
     expect(root.querySelector<HTMLElement>('.empty')?.hidden).toBe(true);
 
     dismiss?.click();
@@ -198,7 +198,7 @@ describe('renderApp', () => {
   });
 
   it('moves the focus to the next card when a closed card is removed from the keyboard', () => {
-    renderApp(root, model([rec('c', { state: 'closed' }), rec('w')]), post);
+    renderApp(root, model([rec('c', { state: 'closed', interrupted: true }), rec('w')]), post);
     const dismiss = card('c').querySelector<HTMLButtonElement>('button.dismiss');
     dismiss?.focus();
 
@@ -208,7 +208,7 @@ describe('renderApp', () => {
   });
 
   it('keeps the focus on the card when its remove control goes away under it', () => {
-    renderApp(root, model([rec('c', { state: 'closed' })]), post);
+    renderApp(root, model([rec('c', { state: 'closed', interrupted: true })]), post);
     card('c').querySelector<HTMLButtonElement>('button.dismiss')?.focus();
 
     renderApp(root, model([rec('c', { state: 'working' })]), post);
@@ -217,7 +217,7 @@ describe('renderApp', () => {
   });
 
   it('hides the remove control again when a closed session runs', () => {
-    renderApp(root, model([rec('c', { state: 'closed' })]), post);
+    renderApp(root, model([rec('c', { state: 'closed', interrupted: true })]), post);
     renderApp(root, model([rec('c', { state: 'working' })]), post);
 
     expect(card('c').querySelector<HTMLButtonElement>('button.dismiss')?.hidden).toBe(true);
@@ -799,7 +799,7 @@ describe('a question the user has seen and not answered', () => {
 
   it('names the control by what it does on each kind of card', () => {
     renderApp(root, model([rec('q', { state: 'unanswered', endsWithQuestion: true })]), post);
-    renderApp(root, model([rec('q', { state: 'closed' })]), post);
+    renderApp(root, model([rec('q', { state: 'closed', interrupted: true })]), post);
 
     expect(card('q').querySelector('button.dismiss')?.getAttribute('aria-label')).toBe('Remove this card');
   });
@@ -944,7 +944,7 @@ describe('the line about other windows', () => {
     draw([rec('a'), rec('i', { state: 'idle' })], { others: others() });
     const foot = root.querySelector<HTMLElement>('.foot')!;
     expect(foot.previousElementSibling?.classList.contains('cards')).toBe(true);
-    expect([...foot.children].map((c) => c.classList[0])).toEqual(['others', 'idle']);
+    expect([...foot.children].map((c) => c.classList[0])).toEqual(['others', 'closed', 'idle']);
     expect(foot.hidden).toBe(false);
   });
 
@@ -1004,5 +1004,71 @@ describe('other windows\' sessions, grouped', () => {
     expect(root.querySelectorAll('.group')).toHaveLength(0);
     expect(card('b')).toBe(before);
     expect(before.dataset.group).toBeUndefined();
+  });
+});
+
+describe('closed sessions', () => {
+  const closed = (id: string, over: Partial<ViewRecord> = {}): ViewRecord =>
+    rec(id, { state: 'closed', stateSince: NOW - 2 * 3_600_000, ...over });
+  const toggle = (): HTMLButtonElement => root.querySelector<HTMLButtonElement>('.closed-toggle')!;
+  const rows = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.closed-row')];
+  const strip = (): HTMLElement => root.querySelector<HTMLElement>('.closed')!;
+  const draw = (records: ViewRecord[], ui?: UiStateStore): void => renderApp(root, model(records), post, ui);
+
+  it('are one counted line, folded, and no cards', () => {
+    draw([closed('c'), closed('d'), rec('w')]);
+
+    expect(cards().map((c) => c.dataset.id)).toEqual(['claude-code:w']);
+    expect(strip().hidden).toBe(false);
+    expect(text(root.querySelector('.closed-count'))).toBe('2 closed sessions');
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(root.querySelector<HTMLElement>('.closed-list')?.hidden).toBe(true);
+  });
+
+  it('are not mistaken for the interrupted one, which stays a card', () => {
+    draw([closed('c', { interrupted: true })]);
+    expect(card('c')).toBeDefined();
+    expect(strip().hidden).toBe(true);
+  });
+
+  it('open from their row, and are forgotten one by one or all at once', () => {
+    draw([closed('c'), closed('d')]);
+    toggle().click();
+
+    expect(text(rows()[0]!.querySelector('.closed-title'))).toBe('webshop c');
+    expect(text(rows()[0]!.querySelector('.age'))).toBe('2h');
+    rows()[0]!.click();
+    rows()[1]!.querySelector<HTMLButtonElement>('button.dismiss')!.click();
+    expect(posted).toEqual([{ type: 'open', id: 'claude-code:c' }, { type: 'dismiss', id: 'claude-code:d' }]);
+
+    posted.length = 0;
+    root.querySelector<HTMLButtonElement>('.closed-remove-all')!.click();
+    expect(posted).toEqual([{ type: 'dismiss', id: 'claude-code:c' }, { type: 'dismiss', id: 'claude-code:d' }]);
+  });
+
+  it('keep the focus in the list when the row under it goes', () => {
+    draw([closed('c'), closed('d')]);
+    toggle().click();
+    rows()[0]!.querySelector<HTMLButtonElement>('button.dismiss')!.focus();
+
+    draw([closed('d')]);
+
+    expect(document.activeElement).toBe(rows()[0]);
+  });
+
+  it('remember being open, without forgetting the idle line', () => {
+    let saved: ReturnType<UiStateStore['load']> = { idleOpen: true };
+    const ui: UiStateStore = { load: () => saved, save: (state) => { saved = state; } };
+    draw([closed('c'), rec('i', { state: 'idle' })], ui);
+
+    toggle().click();
+
+    expect(saved).toEqual({ idleOpen: true, closedOpen: true });
+  });
+
+  it('leave the view saying that nothing is active', () => {
+    draw([closed('c')]);
+    expect(text(root.querySelector('.empty'))).toBe('No active sessions.');
+    expect(root.querySelector<HTMLElement>('.foot')?.hidden).toBe(false);
   });
 });

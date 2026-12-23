@@ -5,7 +5,8 @@ import type { ViewRecord, WindowGroup } from './protocol';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** Drawn for this extension on a 16 px grid, as outlines in the text's colour. */
-const REPO_ICON = 'M3.5 13V3a1.5 1.5 0 0 1 1.5-1.5h7.5v10H5a1.5 1.5 0 0 0 0 3h7.5v-3M6 4.5h4';
+const REPO_ICON = 'M2.8 3a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0M2.8 13a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0'
+  + 'M9.8 5.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0M4.5 4.7v6.6M11.5 7.2c0 2.8-2.3 3.9-5.4 4.6';
 const FOLDER_ICON = 'M1.5 3.5h4.5l1.5 2h7v7.5h-13z';
 
 /** One name with its icon; the icon says what the name is, to a screen reader and on hover. */
