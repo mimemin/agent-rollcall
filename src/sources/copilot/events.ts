@@ -195,12 +195,14 @@ export class CopilotAccumulator implements LineAccumulator<CopilotSummary> {
     this.folder(d);
   }
 
-  /** The folder and branch a `context` names; what it leaves out stays. */
+  /** The folder and branch a `context` names; what it leaves out stays, except the branch of a folder left behind. */
   private folder(d: Record<string, unknown>): void {
     const context = isRecord(d.context) ? d.context : {};
-    const cwd = str(context.cwd);
-    if (cwd !== undefined) this.s.cwd = clampStart(stripControl(cwd), MAX_PATH);
-    this.s.branch = clean(str(context.branch), MAX_FIELD) ?? this.s.branch;
+    const named = str(context.cwd);
+    const cwd = named === undefined ? this.s.cwd : clampStart(stripControl(named), MAX_PATH);
+    const moved = cwd !== this.s.cwd;
+    this.s.cwd = cwd;
+    this.s.branch = clean(str(context.branch), MAX_FIELD) ?? (moved ? undefined : this.s.branch);
   }
 
   private open(at: number | undefined): void {

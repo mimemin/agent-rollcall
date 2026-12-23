@@ -138,6 +138,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   /** Whether the panel lists the other windows' sessions too, at the user's request. Not saved. */
   let showingOthers = false;
 
+  /** The ids seen in this window's folders, and the folders they were seen in (`splitByWindow`). */
+  let homed = new Set<string>();
+  let homedIn = '';
+
   /**
    * Every record, and the split into this window's and the others'. Only what is drawn goes by it: the
    * card order, the marks and the tools keep every record.
@@ -146,7 +150,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const all = set.records();
     if (readSessionsFrom(settings().get('sessionsFrom')) === 'allWindows') return { all, mine: all, others: [] };
     const openable = (record: SessionRecord): boolean => set.checkCanOpen(record, strings).canOpen;
-    return { all, ...splitByWindow(all, windowFolders(), openable, process.platform) };
+    const folders = windowFolders();
+    if (folders.join('\n') !== homedIn) {
+      homed = new Set();
+      homedIn = folders.join('\n');
+    }
+    return { all, ...splitByWindow(all, folders, openable, process.platform, homed) };
   };
 
   const provider = new SessionsViewProvider(context.extensionUri, {

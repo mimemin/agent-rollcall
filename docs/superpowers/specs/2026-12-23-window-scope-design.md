@@ -51,6 +51,9 @@ A record is this window's when any of these holds:
 4. Its folder is not known.
 5. One of its folders is inside a folder of the window. Its folders are
    `originCwd ?? cwd`, and `latestCwd` where a reader sets it.
+6. It has been inside one while this window has had these folders: a session that
+   moves (into a worktree, or resumed elsewhere) does not leave the window that
+   listed it, also while its start folder is not read yet. Added after the review.
 
 Per tool:
 
@@ -70,7 +73,8 @@ behaviour of 0.6.x.
 
 ## The panel
 
-Under the cards, above the idle line, one line while other windows have records:
+Under the cards, above the idle line and pinned to the bottom edge with it, one
+line while other windows have records:
 
     6 sessions in other windows · 1 needs you      [Show]
 

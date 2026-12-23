@@ -145,6 +145,11 @@ describe('a resumed session', () => {
     expect(fold([sessionStart(), resume('/w/two')]).cwd).toBe('/w/two');
   });
 
+  it('takes the branch with a new folder, and keeps it where the folder stays', () => {
+    expect(fold([sessionStart(), resume('/w/two')]).branch).toBeUndefined();
+    expect(fold([sessionStart(), resume(CWD)]).branch).toBe('cart-fix');
+  });
+
   it('keeps the folder when the resume names none, and changes no turn', () => {
     const before = fold(finishedTurn());
     const after = fold([...finishedTurn(), resume()]);

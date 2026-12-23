@@ -940,12 +940,17 @@ describe('the line about other windows', () => {
     expect(posted).toEqual([{ type: 'showOthers', value: false }]);
   });
 
-  it('stands after the cards and before the idle line', () => {
-    draw([rec('a')], { others: others() });
-    const view = root.querySelector('.view')!;
-    const names = [...view.children].map((c) => c.classList[0]);
-    expect(names.indexOf('others')).toBe(names.indexOf('cards') + 1);
-    expect(names.indexOf('idle')).toBe(names.indexOf('others') + 1);
+  it('stands in the foot with the idle line, which stays in view below the cards', () => {
+    draw([rec('a'), rec('i', { state: 'idle' })], { others: others() });
+    const foot = root.querySelector<HTMLElement>('.foot')!;
+    expect(foot.previousElementSibling?.classList.contains('cards')).toBe(true);
+    expect([...foot.children].map((c) => c.classList[0])).toEqual(['others', 'idle']);
+    expect(foot.hidden).toBe(false);
+  });
+
+  it('leaves no empty foot when there is neither', () => {
+    draw([rec('a')]);
+    expect(root.querySelector<HTMLElement>('.foot')?.hidden).toBe(true);
   });
 
   it('waits for the first read', () => {

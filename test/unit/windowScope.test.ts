@@ -52,6 +52,26 @@ describe('which sessions are a window\'s', () => {
     expect(mine(rec('1', { cwd: back('c:', 'Work', 'WebShop') }), [back('C:', 'work', 'webshop')], false, 'win32')).toBe(true);
   });
 
+  it('keeps a session it has seen in its folder, wherever the session goes afterwards', () => {
+    const kept = new Set<string>();
+    const split = (record: SessionRecord) => splitByWindow([record], HERE, () => false, 'linux', kept).mine.length;
+
+    expect(split(rec('1', { cwd: '/work/webshop' }))).toBe(1);
+    expect(split(rec('1', { cwd: '/work/webshop-fix' }))).toBe(1);
+    expect(split(rec('2', { cwd: '/work/webshop-fix' }))).toBe(0);
+  });
+
+  it('does not keep a session it listed without seeing it in its folder', () => {
+    const kept = new Set<string>();
+    const split = (record: SessionRecord, openable: boolean) =>
+      splitByWindow([record], HERE, () => openable, 'linux', kept).mine.length;
+
+    expect(split(rec('1'), false)).toBe(1);
+    expect(split(rec('2', { cwd: '/elsewhere' }), true)).toBe(1);
+    expect(split(rec('1', { cwd: '/elsewhere' }), false)).toBe(0);
+    expect(split(rec('2', { cwd: '/elsewhere' }), false)).toBe(0);
+  });
+
   it('keeps the order of both halves', () => {
     const records = [rec('1', { cwd: '/x' }), rec('2', { cwd: '/work/webshop' }), rec('3', { cwd: '/y' }), rec('4')];
     const split = splitByWindow(records, HERE, () => false, 'linux');

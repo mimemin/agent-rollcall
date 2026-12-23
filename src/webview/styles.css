@@ -29,8 +29,12 @@ body {
   box-sizing: border-box;
   height: 100%;
   overflow: auto;
-  /* A card that takes the focus scrolls clear of the idle line pinned to the bottom edge. */
+  /* A card that takes the focus scrolls clear of the foot pinned to the bottom edge. */
   scroll-padding-bottom: 2.5em;
+}
+
+.app:has(.others:not([hidden])) {
+  scroll-padding-bottom: 4.5em;
 }
 
 .view {
@@ -66,14 +70,13 @@ body {
   color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
 }
 
-/* The sessions of other windows, counted in one line under the cards. */
+/* The sessions of other windows, counted in one line in the foot. */
 .others {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px 6px;
-  font-size: var(--meta-size);
-  color: var(--vscode-descriptionForeground);
+  padding: 0 4px;
 }
 
 .others-toggle {
@@ -567,15 +570,12 @@ body.vscode-high-contrast-light .tool-logo path {
   content: " — ";
 }
 
-/* ---- Idle strip: a footer pinned to the bottom edge; its list opens upward -------------------- */
+/* ---- The foot, pinned to the bottom edge: the other windows' line, then the idle strip ------- */
 
-.idle {
+.foot {
   position: sticky;
   bottom: 0;
   z-index: 1;
-  /* The line is first in the document and drawn last: the list grows above it. */
-  display: flex;
-  flex-direction: column-reverse;
   /* Pushed to the bottom of a view taller than its cards, and onto the view's own bottom padding. */
   margin-top: auto;
   margin-bottom: calc(-1 * var(--view-pad-block));
@@ -585,6 +585,13 @@ body.vscode-high-contrast-light .tool-logo path {
   background: var(--vscode-panel-background);
   font-size: var(--meta-size);
   color: var(--vscode-descriptionForeground);
+}
+
+/* The idle strip's list opens upward. */
+.idle {
+  /* The line is first in the document and drawn last: the list grows above it. */
+  display: flex;
+  flex-direction: column-reverse;
 }
 
 .idle-toggle {

@@ -1,5 +1,5 @@
 // Activation against a stand-in `vscode` module and a synthetic Claude home; never the real one.
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -39,7 +39,7 @@ async function activated(
     /** Settings besides the Claude home and the preview delay. */
     settings?: Record<string, unknown>;
   } = {},
-): Promise<{ posted: unknown[]; send(message: unknown): void; workspace: Map<string, unknown>; view: { badge?: unknown } }> {
+): Promise<{ posted: unknown[]; send(message: unknown): void; workspace: Map<string, unknown>; view: { badge?: unknown }; home: string }> {
   const made = await makeClaudeHome([...(name === null ? [] : [{
     pid: options.pid ?? process.pid, sessionId: SESSION, name, status: 'idle' as const,
     transcript: [userPrompt('Fix the cart total.', at(1)), assistantText('m1', options.lastText ?? 'The cart total is fixed.', at(2))],
@@ -75,7 +75,7 @@ async function activated(
 
   const { view, posted, send } = fakeWebviewView();
   mock.providers.get('agentRollcall.sessions')?.resolveWebviewView(view);
-  return { posted, send, workspace, view: view as { badge?: unknown } };
+  return { posted, send, workspace, view: view as { badge?: unknown }, home: made.home };
 }
 
 const models = (posted: unknown[]): HostMessage['model'][] =>
@@ -350,6 +350,19 @@ describe('sessions of other windows', () => {
 
     await vi.waitFor(() => expect(last(posted)?.others?.shown).toBe(false), WAIT);
     expect(listed(posted)).toEqual([SESSION]);
+  });
+
+  it('do not take a session that moves to a worktree outside the folder while it runs', async () => {
+    const { posted, home } = await twoWindows();
+    await settled(posted);
+    const file = join(home, 'sessions', `${process.pid}.json`);
+    const entry = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    const before = models(posted).length;
+
+    await writeFile(file, JSON.stringify({ ...entry, cwd: windowsPath('work', 'webshop-fix') }), 'utf8');
+
+    await vi.waitFor(() => expect(last(posted)?.records[0]?.cwd).toBe(windowsPath('work', 'webshop-fix')), WAIT);
+    for (const model of models(posted).slice(before)) expect(model.records.map((r) => r.sessionId)).toEqual([SESSION]);
   });
 
   it('keep their place in the card order through a drag', async () => {

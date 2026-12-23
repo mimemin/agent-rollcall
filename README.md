@@ -123,8 +123,9 @@ It needs VS Code 1.95 or later. To build the `.vsix` yourself, see [CONTRIBUTING
   focuses itself. You can drag it elsewhere; it adapts to its size.
 - **This window's sessions.** The view lists the sessions of the folders the window has open. A session is listed
   by the folder it was started in (a session that moved into a git worktree stays with its window), and always when
-  the window can open it, when its folder is not known, or when the card is a closed one. While other windows have
-  sessions, one line under the cards counts them and those that need you; **Show** lists every window's sessions
+  the window can open it, when its folder is not known, or when the card is a closed one; a session once seen in the
+  window's folders stays until those folders change. While other windows have sessions, one line at the foot of the
+  panel counts them and those that need you; **Show** lists every window's sessions
   until you press **This window only**. A window with no folder lists everything, and
   `agentRollcall.sessionsFrom` set to `allWindows` lists everything in every window. Two windows on the same folder
   list each other's sessions, a window on a parent folder lists those of the folders below it, and a session in a

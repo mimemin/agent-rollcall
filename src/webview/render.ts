@@ -25,6 +25,8 @@ class AppView {
   private readonly othersText = el('span', 'others-text');
   private readonly othersToggle = el('button', 'others-toggle');
   private othersShown = false;
+  /** Pinned to the bottom edge, so the line about other windows stays in view however many cards there are. */
+  private readonly foot = el('div', 'foot');
   private readonly idle: IdleStrip;
 
   constructor(post: (m: WebviewMessage) => void, ui: UiStateStore | undefined) {
@@ -35,7 +37,8 @@ class AppView {
     this.othersToggle.type = 'button';
     this.othersToggle.addEventListener('click', () => this.post({ type: 'showOthers', value: !this.othersShown }));
     this.others.append(this.othersText, this.othersToggle);
-    this.element.append(this.notice, this.empty, this.cardList, this.others, this.idle.element);
+    this.foot.append(this.others, this.idle.element);
+    this.element.append(this.notice, this.empty, this.cardList, this.foot);
   }
 
   render(model: ViewModel): void {
@@ -58,6 +61,7 @@ class AppView {
     syncList(this.cardList, this.cards, active, (r) => new CardView(r.id, handlers), (card, r) => card.update(r, model));
     this.idle.update(idle, model);
     this.drawOthers(model);
+    this.foot.hidden = this.others.hidden && this.idle.element.hidden;
     // A new card was updated before it was in the page, where its message could not be measured.
     for (const card of this.cards.values()) card.fitMessage();
   }
