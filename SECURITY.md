@@ -3,7 +3,7 @@
 Agent Rollcall shows excerpts of your private Claude Code, Codex and GitHub Copilot conversations, so we take its
 safety promises seriously: it only reads the files of those tools and of VS Code, writes nothing but its own stored
 state, never opens a credentials file, makes no network request and starts no process. A way to break any of these
-is a security issue. What it reads is listed under [Privacy](README.md#privacy).
+is a security issue. What it reads is listed under [docs/privacy.md](docs/privacy.md).
 
 ## Supported versions
 
