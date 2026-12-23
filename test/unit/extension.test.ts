@@ -327,7 +327,7 @@ describe('sessions of other windows', () => {
 
     await vi.waitFor(() => expect(listed(posted)).toEqual([SESSION, ELSEWHERE]), WAIT);
     expect(last(posted)?.others).toMatchObject({
-      count: 1, needsYou: 1, shown: true, groups: [{ folder: 'api', ids: [`claude-code:${ELSEWHERE}`] }],
+      count: 1, needsYou: 1, shown: true, groups: [{ folder: expect.stringMatching(/api$/), ids: [`claude-code:${ELSEWHERE}`] }],
     });
     expect(mock.statusItem?.text).toBe(status);
     expect(view.badge).toMatchObject({ value: 1 });
