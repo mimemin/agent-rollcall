@@ -2,7 +2,6 @@
 
 See your live Claude Code, Codex and GitHub Copilot sessions as cards in VS Code's bottom panel: what each one is doing, and which ones are waiting for you. Each window lists its own.
 
-[![CI](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml/badge.svg)](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/mimemin/agent-rollcall?include_prereleases&sort=semver)](https://github.com/mimemin/agent-rollcall/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -11,11 +10,10 @@ working, waiting for a permission, or done. Agent Rollcall reads the files Claud
 your machine and shows the window's sessions in one view, without opening any of them. Cards stay where you put them; activity never
 reorders them.
 
-![The Sessions panel with sample data: six invented sessions, one in each state, and a collapsed idle line](docs/images/hero.png)
+![The Sessions panel with invented data: cards of Claude Code, Codex and Copilot sessions, and the folded lines for other windows, closed sessions and idle ones](docs/images/hero.png)
 
-*The panel at about 820 × 480 with invented sample data. This image was rendered outside VS Code, in a browser,
-from the extension's own webview code with stand-in Dark Modern theme colours; a capture from a real VS Code window
-will replace it.*
+*The panel at about 820 × 480 with invented sample data, rendered in a browser from the extension's own webview
+code with stand-in Dark Modern theme colours.*
 
 > **Status: pre-release.** No version has been published yet. The current build is 0.8.0
 > ([what changed](CHANGELOG.md)). Its behaviour is covered by automated tests, and its author uses it every day in
@@ -245,6 +243,9 @@ Agent Rollcall reads local files and shows them. Nothing else.
 - **Read only, GitHub Copilot.** From the Copilot folder (`~/.copilot` by default) it lists `session-state/` and the
   session folders in it, and reads `events.jsonl` and `workspace.yaml` of the live sessions. It never writes anything
   in that folder, and never opens Copilot's databases, logs or configuration.
+- **Read only, VS Code.** From VS Code's own storage it reads the saved state of the current window (`state.vscdb`),
+  to know which session a side panel shows, and the record of the Chat view's sessions (`agent-host.db`), to find,
+  name and open a Copilot session. From those it keeps ids and titles, never the unsent text in the chat box.
 - **Read only, repository names.** When you press **Show**, it reads the `.git` folder or file of each other
   window's session folders, or of the folders above them, to name the repository: `config`, and for a worktree
   `commondir`. Only the last part of the `origin` address is kept, in memory; the address is never stored or shown. A folder on
