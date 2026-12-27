@@ -45,4 +45,16 @@ describe('the groups of other windows\' sessions', () => {
     expect(groups).toMatchObject([{ folder: 'pas', repo: 'identity', ids: ['1'] }, { folder: 'webshop', ids: ['2'] }]);
     expect(groups[1]?.repo).toBeUndefined();
   });
+
+  it('marks only the folders a window is known to have open', () => {
+    const groups = groupByFolder(
+      [rec('1', { cwd: '/w/alpha' }), rec('2', { cwd: '/w/beta' })], 'linux', none, (folder) => folder === '/w/beta',
+    );
+    expect(groups.map((g) => [g.folder, g.reachable])).toEqual([['alpha', undefined], ['beta', true]]);
+    expect('reachable' in groups[0]!).toBe(false);
+  });
+
+  it('marks none when nothing says which folders are open', () => {
+    expect(groupByFolder([rec('1', { cwd: '/w/alpha' })], 'linux', none)[0]).not.toHaveProperty('reachable');
+  });
 });

@@ -7,10 +7,12 @@ import { comparable } from './folders';
 /**
  * `records` grouped by the folder each runs in (else started in), the groups in the order of the folders'
  * names, which are known at once: a repository's name arriving later moves nothing. `repoOf` gives the name of a folder's repository where it is known; a repository named like
- * its folder is left out. A record with no folder is in no group.
+ * its folder is left out. A record with no folder is in no group. `reachable` says whether a window that is open
+ * has the folder: its heading can then go there.
  */
 export function groupByFolder(
   records: readonly SessionRecord[], platform: NodeJS.Platform, repoOf: (folder: string) => string | undefined,
+  reachable: (folder: string) => boolean = () => false,
 ): WindowGroup[] {
   const path = platform === 'win32' ? win32 : posix;
   const groups = new Map<string, WindowGroup>();
@@ -24,6 +26,7 @@ export function groupByFolder(
       const repo = repoOf(folder);
       group = { key, folder: name, ids: [] };
       if (repo !== undefined && repo.toLowerCase() !== name.toLowerCase()) group.repo = repo;
+      if (reachable(folder)) group.reachable = true;
       groups.set(key, group);
     }
     group.ids.push(record.id);

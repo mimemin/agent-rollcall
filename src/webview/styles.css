@@ -144,6 +144,36 @@ body {
   white-space: nowrap;
 }
 
+/* A window that is open: the heading goes there. */
+.group.reachable {
+  cursor: pointer;
+}
+
+.group.reachable:hover .group-folder {
+  color: var(--vscode-textLink-activeForeground);
+}
+
+.group-go {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.group-go:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.group-go:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
 .group-icon {
   flex: none;
   width: 14px;

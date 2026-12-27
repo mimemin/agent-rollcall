@@ -25,6 +25,8 @@ export interface WindowGroup {
   repo?: string;
   /** The ids of the records of this group. */
   ids: string[];
+  /** A window that is open has this folder: the heading can go there. Left out otherwise. */
+  reachable?: true;
 }
 
 export interface ViewModel {
@@ -59,11 +61,15 @@ export type WebviewMessage =
   /** Forget a closed session (its card is removed for good), or set a seen, unanswered question aside (the session goes idle). */
   | { type: 'dismiss'; id: string }
   /** List the sessions of other windows too, or this window's only again. */
-  | { type: 'showOthers'; value: boolean };
+  | { type: 'showOthers'; value: boolean }
+  /** Go to the window that has the folder of the group `key` open. */
+  | { type: 'switchWindow'; key: string };
 
 /** Longest record id accepted from the webview; real ones are `<source>:` plus the tool's session id. */
 const MAX_ID = 300;
 const MAX_IDS = 10_000;
+/** Longest group key accepted from the webview: a folder's path as compared. */
+const MAX_KEY = 4_096;
 
 const isId = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= MAX_ID;
@@ -85,6 +91,10 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       return isId(m.id) ? { type: m.type, id: m.id } : undefined;
     case 'showOthers':
       return typeof m.value === 'boolean' ? { type: 'showOthers', value: m.value } : undefined;
+    case 'switchWindow':
+      return typeof m.key === 'string' && m.key.length > 0 && m.key.length <= MAX_KEY
+        ? { type: 'switchWindow', key: m.key }
+        : undefined;
     case 'reorder':
       return Array.isArray(m.ids) && m.ids.length <= MAX_IDS && m.ids.every(isId)
         ? { type: 'reorder', ids: [...m.ids] }

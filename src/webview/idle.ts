@@ -67,7 +67,10 @@ export class IdleStrip {
   private readonly rows = new Map<string, IdleRow | GroupHead>();
   private open: boolean;
 
-  constructor(private readonly ui: UiStateStore | undefined, private readonly openSession: (id: string) => void) {
+  constructor(
+    private readonly ui: UiStateStore | undefined, private readonly openSession: (id: string) => void,
+    private readonly switchWindow?: (key: string) => void,
+  ) {
     this.open = ui?.load()?.idleOpen === true;
     this.toggle.type = 'button';
     const twisty = el('span', 'twisty');
@@ -90,7 +93,7 @@ export class IdleStrip {
     showText(this.count, fillCount(model.strings, 'idle.count', records.length));
     showHere(this.here, this.toggle, { here: records.some((r) => r.here === true) ? true : undefined }, model.strings);
     syncList(this.list, this.rows, listed(records, model.others?.shown === true ? model.others.groups : undefined),
-      (item) => (item.head === undefined ? new IdleRow(item.id, this.openSession) : new GroupHead(item.id)),
+      (item) => (item.head === undefined ? new IdleRow(item.id, this.openSession) : new GroupHead(item.id, this.switchWindow)),
       (view, item) => {
         if (item.head !== undefined) {
           if (view instanceof GroupHead) view.update(item.head, item.count, model.strings);
