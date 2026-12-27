@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MAX_JOBS, MAX_LAST_TEXT, TASK_TOOL_NAMES, TranscriptReader } from '../../src/sources/claude/transcript';
 import {
-  aiTitle, apiRequest, assistantText, assistantToolUse, backgroundEnded, backgroundStarted, taskNotification, toolResult, userPrompt,
+  aiTitle, apiRequest, assistantText, assistantToolUse, backgroundEnded, backgroundOrphaned, backgroundStarted, compactBoundary,
+  taskNotification, taskStatus, toolResult, userPrompt,
   modelSwitch, userStopped, worktreeState, AGENT_DONE_NOTE, AGENT_STILL_WORKING_NOTE, agentNotification, agentResumed, agentStopped,
 } from '../helpers/claudeHome';
 import { failNext, restoreFs } from '../helpers/failingFs';
@@ -820,6 +821,76 @@ describe('background commands', () => {
     const s = await reader.refresh();
 
     expect(s.jobs).toEqual([{ status: 'running', label: 'Build the shop', startedAt: at(3) }]);
+  });
+
+  it('ends the commands a new process reports as left without an end by the one before it', async () => {
+    const { reader } = await readerFor([
+      userPrompt('Build and test.', at(1)), ...build(1, 2), ...build(2, 4, 'Run the tests'), ...build(3, 6, 'Lint'),
+      backgroundOrphaned(SESSION, ['b1', 'b3'], at(60)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([
+      { status: 'stopped', label: 'Build the shop', startedAt: at(3), endedAt: at(60) },
+      { status: 'running', label: 'Run the tests', startedAt: at(5) },
+      { status: 'stopped', label: 'Lint', startedAt: at(7), endedAt: at(60) },
+    ]);
+  });
+
+  it('ends a command that the list written after a compaction leaves out', async () => {
+    const { reader } = await readerFor([
+      userPrompt('Build and test.', at(1)), ...build(1, 2), ...build(2, 4, 'Run the tests'),
+      compactBoundary(at(30)),
+      userPrompt('This session is being continued from a previous conversation.', at(31)),
+      taskStatus('b2', 'running', at(31)),
+      assistantText('m9', 'The tests still run.', at(33)),
+      ...build(3, 34, 'Lint'),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([
+      { status: 'running', label: 'Run the tests', startedAt: at(5) },
+      { status: 'running', label: 'Lint', startedAt: at(35) },
+    ]);
+  });
+
+  it('keeps every command running while the list after a compaction is still being written', async () => {
+    const { reader } = await readerFor([
+      userPrompt('Build it.', at(1)), ...build(1, 2),
+      compactBoundary(at(30)),
+      userPrompt('This session is being continued from a previous conversation.', at(31)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([{ status: 'running', label: 'Build the shop', startedAt: at(3) }]);
+  });
+
+  it('reads the end of a command from the list written after a compaction', async () => {
+    const { reader } = await readerFor([
+      userPrompt('Build it.', at(1)), ...build(1, 2),
+      compactBoundary(at(30)),
+      taskStatus('b1', 'completed', at(31)),
+      assistantText('m9', 'The build is done.', at(33)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs).toEqual([{ status: 'done', label: 'Build the shop', startedAt: at(3), endedAt: at(31) }]);
+  });
+
+  it('ends nothing from a task list that follows no compaction', async () => {
+    const { reader } = await readerFor([
+      userPrompt('Build and test.', at(1)), ...build(1, 2), ...build(2, 4, 'Run the tests'),
+      taskStatus('b2', 'running', at(31)),
+      assistantText('m9', 'The tests still run.', at(33)),
+    ]);
+
+    const s = await reader.refresh();
+
+    expect(s.jobs?.map((job) => job.status)).toEqual(['running', 'running']);
   });
 
   it('ends a command once: a later notification for it changes nothing', async () => {

@@ -220,6 +220,36 @@ export function backgroundEnded(sessionId: string, toolUseId: string, status: st
   return { type: 'queue-operation', operation: 'enqueue', timestamp: iso(at), sessionId, content: taskNotification(toolUseId, status, taskId) };
 }
 
+/**
+ * The `queue-operation` entry a new process writes for the commands the one before it left without an end
+ * (2.1.333): every task id, then a marker that is not a task, and no `tool-use-id`.
+ */
+export function backgroundOrphaned(sessionId: string, taskIds: string[], at: number): object {
+  const content = [
+    '<task-notification>',
+    ...taskIds.map((id) => `<task-id>${id}</task-id>`),
+    '<task-id>__orphan_summary__:shell</task-id>',
+    '<status>stopped</status>',
+    `<summary>${taskIds.length} background shell command tasks didn't finish before the previous session ended. Task ids: ${taskIds.join(', ')}.</summary>`,
+    '<note>No completion record was found for them in the previous session. They have been marked stopped.</note>',
+    '</task-notification>',
+  ].join('\n');
+  return { type: 'queue-operation', operation: 'enqueue', timestamp: iso(at), sessionId, content };
+}
+
+/** The entry that marks a compaction: what follows it, up to the next answer, restates what the session knows. */
+export function compactBoundary(at: number): object {
+  return { type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', ...envelope(at) };
+}
+
+/** One line of the list of background work written after a compaction (2.1.333): a task and its status. */
+export function taskStatus(taskId: string, status: string, at: number, taskType = 'local_bash'): object {
+  return {
+    type: 'attachment', ...envelope(at),
+    attachment: { type: 'task_status', taskId, taskType, description: 'Build the shop', status, deltaSummary: null },
+  };
+}
+
 /** What Claude Code writes when it sends a request, before the answer: the model and the effort it asked with. */
 export function apiRequest(sessionId: string, model: string, effort: string | undefined, at: number): object {
   return {
