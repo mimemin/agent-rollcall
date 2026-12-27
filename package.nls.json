@@ -20,5 +20,5 @@
   "command.previousWindow.title": "Previous Window",
   "command.switchWindow.title": "Go to Window",
   "command.switchWindowAt.title": "Go to Window by Number",
-  "config.windowTabs.enabled.description": "Show the open VS Code windows as tabs in the status bar, with Alt+1 to Alt+9 and Ctrl+Alt+PageDown/PageUp to go to one. A card of another window goes to its window either way."
+  "config.windowTabs.enabled.description": "Show the open VS Code windows as tabs in the status bar, with keys to go to one: Alt+1 to Alt+9 (not on macOS) and Ctrl+Alt+PageDown/PageUp. The keys are taken only while there are two or more windows. A card of another window goes to its window either way."
 }

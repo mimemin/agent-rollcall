@@ -116,7 +116,8 @@ describe('going to another window, in the manifest', () => {
       configurationDefaults?: Record<string, unknown>;
     };
   };
-  const WHEN = 'config.agentRollcall.windowTabs.enabled';
+  /** Set by the extension while it shows tabs: the setting is on and there are two or more windows. */
+  const SHOWN = 'agentRollcall.windowTabs.shown';
   const titled = ['agentRollcall.switchWindow', 'agentRollcall.switchWindowAt', 'agentRollcall.nextWindow', 'agentRollcall.previousWindow'];
 
   it('names its four commands in both languages', () => {
@@ -134,7 +135,7 @@ describe('going to another window, in the manifest', () => {
     expect(hidden).not.toContain('agentRollcall.nextWindow');
   });
 
-  it('binds Alt+1 to Alt+9 and next and previous, only while the tabs are on', () => {
+  it('binds Alt+1 to Alt+9 and next and previous, only while tabs are shown', () => {
     const keys = manifest.contributes.keybindings ?? [];
     expect(keys.filter((k) => k.command === 'agentRollcall.switchWindowAt').map((k) => [k.key, k.args])).toEqual(
       Array.from({ length: 9 }, (_, i) => [`alt+${i + 1}`, i + 1]),
@@ -142,17 +143,27 @@ describe('going to another window, in the manifest', () => {
     expect(keys.find((k) => k.command === 'agentRollcall.nextWindow')?.key).toBe('ctrl+alt+pagedown');
     expect(keys.find((k) => k.command === 'agentRollcall.previousWindow')?.key).toBe('ctrl+alt+pageup');
     expect(keys).toHaveLength(11);
-    for (const key of keys) expect(key.when, key.key).toBe(WHEN);
+    for (const key of keys) expect(key.when?.split(' && ')[0], key.key).toBe(SHOWN);
+  });
+
+  it('leaves Option and a digit alone on macOS, where it types a character', () => {
+    for (const key of (manifest.contributes.keybindings ?? []).filter((k) => k.key.startsWith('alt+'))) {
+      expect(key.when, key.key).toBe(`${SHOWN} && !isMac`);
+    }
+  });
+
+  it('leaves next and previous to the terminal while it has the focus: they scroll it there', () => {
+    for (const command of ['agentRollcall.nextWindow', 'agentRollcall.previousWindow']) {
+      expect((manifest.contributes.keybindings ?? []).find((k) => k.command === command)?.when).toBe(`${SHOWN} && !terminalFocus`);
+    }
   });
 
   it('never binds Ctrl+Alt and a digit, which types a character on a Turkish keyboard', () => {
     for (const key of manifest.contributes.keybindings ?? []) expect(key.key).not.toMatch(/ctrl\+alt\+\d/);
   });
 
-  it('lets the keys through while a terminal has the focus', () => {
-    expect(manifest.contributes.configurationDefaults?.['terminal.integrated.commandsToSkipShell']).toEqual([
-      'agentRollcall.switchWindowAt', 'agentRollcall.nextWindow', 'agentRollcall.previousWindow',
-    ]);
+  it('lets Alt and a digit through while a terminal has the focus, and nothing else', () => {
+    expect(manifest.contributes.configurationDefaults?.['terminal.integrated.commandsToSkipShell']).toEqual(['agentRollcall.switchWindowAt']);
   });
 
   it('offers a setting for the tabs, on by default, described in both languages', () => {

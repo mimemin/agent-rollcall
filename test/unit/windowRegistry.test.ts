@@ -2,7 +2,7 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { REFRESH_MS, REQUEST_MS, STALE_MS, WindowRegistry, type WindowSelf } from '../../src/state/windowRegistry';
+import { isFresh, REFRESH_MS, REQUEST_MS, STALE_MS, WindowRegistry, type WindowSelf } from '../../src/state/windowRegistry';
 
 const SHOP: WindowSelf = { target: 'C:\\work\\webshop', folders: ['C:\\work\\webshop'], name: 'webshop' };
 const API: WindowSelf = { target: 'C:\\work\\webshop-api', folders: ['C:\\work\\webshop-api'], name: 'webshop-api' };
@@ -67,6 +67,22 @@ describe('WindowRegistry', () => {
     clock.now += 1;
     await api.refresh();
     expect(names(api)).toEqual(['webshop-api']);
+  });
+
+  it('counts an entry as fresh for 15 s, and never one from the future', () => {
+    expect(isFresh({ at: 1_000 }, 1_000)).toBe(true);
+    expect(isFresh({ at: 1_000 }, 1_000 + STALE_MS - 1)).toBe(true);
+    expect(isFresh({ at: 1_000 }, 1_000 + STALE_MS)).toBe(false);
+    expect(isFresh({ at: 1_000 + STALE_MS }, 1_000)).toBe(false);
+  });
+
+  it('takes a file written with a time far ahead for no window', async () => {
+    const dir = await folder();
+    const { open } = world(dir);
+    await writeFile(join(dir, 'ahead.json'), JSON.stringify({
+      target: 'C:\\work\\other', folders: ['C:\\work\\other'], name: 'other', since: 1, at: 1_000_000 + STALE_MS,
+    }));
+    expect(names(await open(SHOP))).toEqual(['webshop']);
   });
 
   it('keeps since across refreshes while at moves', async () => {

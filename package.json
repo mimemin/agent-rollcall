@@ -239,72 +239,70 @@
         "command": "agentRollcall.switchWindowAt",
         "key": "alt+1",
         "args": 1,
-        "when": "config.agentRollcall.windowTabs.enabled"
+        "when": "agentRollcall.windowTabs.shown && !isMac"
       },
       {
         "command": "agentRollcall.switchWindowAt",
         "key": "alt+2",
         "args": 2,
-        "when": "config.agentRollcall.windowTabs.enabled"
+        "when": "agentRollcall.windowTabs.shown && !isMac"
       },
       {
         "command": "agentRollcall.switchWindowAt",
         "key": "alt+3",
         "args": 3,
-        "when": "config.agentRollcall.windowTabs.enabled"
+        "when": "agentRollcall.windowTabs.shown && !isMac"
       },
       {
         "command": "agentRollcall.switchWindowAt",
         "key": "alt+4",
         "args": 4,
-        "when": "config.agentRollcall.windowTabs.enabled"
+        "when": "agentRollcall.windowTabs.shown && !isMac"
       },
       {
         "command": "agentRollcall.switchWindowAt",
         "key": "alt+5",
         "args": 5,
-        "when": "config.agentRollcall.windowTabs.enabled"
+        "when": "agentRollcall.windowTabs.shown && !isMac"
       },
       {
         "command": "agentRollcall.switchWindowAt",
         "key": "alt+6",
         "args": 6,
-        "when": "config.agentRollcall.windowTabs.enabled"
+        "when": "agentRollcall.windowTabs.shown && !isMac"
       },
       {
         "command": "agentRollcall.switchWindowAt",
         "key": "alt+7",
         "args": 7,
-        "when": "config.agentRollcall.windowTabs.enabled"
+        "when": "agentRollcall.windowTabs.shown && !isMac"
       },
       {
         "command": "agentRollcall.switchWindowAt",
         "key": "alt+8",
         "args": 8,
-        "when": "config.agentRollcall.windowTabs.enabled"
+        "when": "agentRollcall.windowTabs.shown && !isMac"
       },
       {
         "command": "agentRollcall.switchWindowAt",
         "key": "alt+9",
         "args": 9,
-        "when": "config.agentRollcall.windowTabs.enabled"
+        "when": "agentRollcall.windowTabs.shown && !isMac"
       },
       {
         "command": "agentRollcall.nextWindow",
         "key": "ctrl+alt+pagedown",
-        "when": "config.agentRollcall.windowTabs.enabled"
+        "when": "agentRollcall.windowTabs.shown && !terminalFocus"
       },
       {
         "command": "agentRollcall.previousWindow",
         "key": "ctrl+alt+pageup",
-        "when": "config.agentRollcall.windowTabs.enabled"
+        "when": "agentRollcall.windowTabs.shown && !terminalFocus"
       }
     ],
     "configurationDefaults": {
       "terminal.integrated.commandsToSkipShell": [
-        "agentRollcall.switchWindowAt",
-        "agentRollcall.nextWindow",
-        "agentRollcall.previousWindow"
+        "agentRollcall.switchWindowAt"
       ]
     }
   },

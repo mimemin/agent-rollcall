@@ -51,6 +51,12 @@ export interface RegistryOptions {
   platform?: NodeJS.Platform;
 }
 
+/**
+ * Whether a window that last said it is there at `entry.at` still counts at `now`. A time ahead of the
+ * clock by as much is no sign of life either: such a file would otherwise never go stale.
+ */
+export const isFresh = (entry: { at: number }, now: number): boolean => Math.abs(now - entry.at) < STALE_MS;
+
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isText = (v: unknown): v is string => typeof v === 'string' && v !== '';
 
@@ -218,7 +224,7 @@ export class WindowRegistry {
     for (const name of names) {
       if (!name.endsWith(ENTRY_SUFFIX) || name.endsWith(REQUEST_SUFFIX)) continue;
       const entry = await this.readEntry(join(this.dir, name));
-      if (entry !== undefined && this.now() - entry.at < STALE_MS) found.set(entry.key, entry);
+      if (entry !== undefined && isFresh(entry, this.now())) found.set(entry.key, entry);
     }
     if (this.disposed) return;
     this.list = [...found.values()].sort((a, b) => a.since - b.since || a.key.localeCompare(b.key));

@@ -394,6 +394,9 @@ describe('going to another window', () => {
   const last = (posted: unknown[]): HostMessage['model'] | undefined => models(posted).at(-1);
   const elsewhere = (posted: unknown[]) => last(posted)?.records.find((r) => r.sessionId === ELSEWHERE);
   const opened = () => mock.executed.filter((e) => e.command === 'vscode.openFolder');
+  /** Every value the extension gave the context key the key bindings go by, in order. */
+  const shownContext = (): unknown[] => mock.executed
+    .filter((e) => e.command === 'setContext' && e.args[0] === 'agentRollcall.windowTabs.shown').map((e) => e.args[1]);
 
   /** This window on the webshop folder with the other window's session listed; `registered` says whether that window is open. */
   async function twoWindows(registered: boolean, settings: Record<string, unknown> = {}) {
@@ -493,6 +496,16 @@ describe('going to another window', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
 
     expect(mock.tabItems).toEqual([]);
+    expect(shownContext()).not.toContain(true);
+  });
+
+  it('tells VS Code while tabs are shown, so the keys are taken only then', async () => {
+    await twoWindows(true);
+    await vi.waitFor(() => expect(shownContext().at(-1)).toBe(true), WAIT);
+
+    changeSetting('agentRollcall.windowTabs.enabled', false);
+
+    expect(shownContext().at(-1)).toBe(false);
   });
 
   it('goes to a window by its tab, its number and next or previous, and nowhere for this window\'s own', async () => {

@@ -16,8 +16,9 @@ used.
   window opens the session. The heading over another window's folder goes to that window too. No window is reloaded
   and no window's folder changes, so what runs in them goes on.
 - With two or more windows open, the status bar lists them as tabs, with the number of sessions that wait for you
-  in each. `Alt+1` to `Alt+9` go to a window, **Next Window** and **Previous Window** (`Ctrl+Alt+PageDown`,
-  `Ctrl+Alt+PageUp`) step through them, also from a terminal. Setting `agentRollcall.windowTabs.enabled`.
+  in each. `Alt+1` to `Alt+9` go to a window, also from a terminal (not on macOS); **Next Window** and
+  **Previous Window** (`Ctrl+Alt+PageDown`, `Ctrl+Alt+PageUp`) step through them. The keys are taken only while
+  tabs are shown. Setting `agentRollcall.windowTabs.enabled`.
 
 ### Changed
 

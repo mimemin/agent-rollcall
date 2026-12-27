@@ -9,8 +9,9 @@ import type { WindowEntry } from '../state/windowRegistry';
 import { comparable, isInside } from './folders';
 
 /**
- * The window with the deepest folder that holds `folder`, never the one with `selfKey`. Windows with
- * folders of one depth keep the order given.
+ * The window with the deepest folder that holds `folder`; windows with folders of one depth keep the order
+ * given. Undefined when that window is the one with `selfKey`: what this window holds most deeply is its
+ * own, and a window above it is no closer to it.
  */
 export function windowOfFolder(
   folder: string, windows: readonly WindowEntry[], selfKey: string | undefined, platform: NodeJS.Platform,
@@ -18,14 +19,15 @@ export function windowOfFolder(
   if (folder === '') return undefined;
   let best: { window: WindowEntry; depth: number } | undefined;
   for (const window of windows) {
-    if (window.key === selfKey) continue;
+    const own = window.key === selfKey;
     for (const held of window.folders) {
       if (held === '' || !isInside(folder, held, platform)) continue;
       const depth = comparable(held, platform).length;
-      if (best === undefined || depth > best.depth) best = { window, depth };
+      // At one depth this window wins: the session is as much its own as the other's.
+      if (best === undefined || depth > best.depth || (own && depth === best.depth)) best = { window, depth };
     }
   }
-  return best?.window;
+  return best === undefined || best.window.key === selfKey ? undefined : best.window;
 }
 
 /**

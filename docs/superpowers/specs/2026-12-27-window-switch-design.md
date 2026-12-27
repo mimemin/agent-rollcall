@@ -65,7 +65,8 @@ one folder are one window. The folder is watched, with the 5 s refresh as the fa
 
 ### Which window a session is in
 
-The other registered window with a folder that holds the session's folder, the deepest such folder winning; the
+The registered window with a folder that holds the session's folder, the deepest such folder winning, unless that
+window is this one (then there is nowhere to go); the
 folder the session started in is tried before the one it runs in now (as `windowScope` does). None: the card
 behaves as it does today.
 
@@ -91,10 +92,13 @@ sessions that need the user when there are any. Windows do not reorder; a new on
 | Go to Window 1…9 | `Alt+1` … `Alt+9` |
 | Next Window / Previous Window | `Ctrl+Alt+PageDown` / `Ctrl+Alt+PageUp` |
 
-`Alt+digit` rather than `Ctrl+Alt+digit`: on a Turkish keyboard the latter is AltGr and types `# $ { [ ] }`. The
-commands are added to the default of `terminal.integrated.commandsToSkipShell`, so the keys work while a terminal
-has the focus (verified by hand). `agentRollcall.windowTabs.enabled` (on by default) removes the items and the
-keys; the card and heading clicks stay.
+`Alt+digit` rather than `Ctrl+Alt+digit`: on a Turkish keyboard the latter is AltGr and types `# $ { [ ] }`. On
+macOS `Alt+digit` types characters itself, so it is not bound there. The keys are bound only while tabs are shown
+(two or more windows, setting on), so a single window keeps VS Code's own keys. "Go to Window by Number" is added
+to the default of `terminal.integrated.commandsToSkipShell`, so `Alt+digit` works while a terminal has the focus
+(verified by hand); next and previous are not bound in the terminal, where the same keys scroll.
+`agentRollcall.windowTabs.enabled` (on by default) removes the items and the keys; the card and heading clicks
+stay.
 
 ## Rules kept
 

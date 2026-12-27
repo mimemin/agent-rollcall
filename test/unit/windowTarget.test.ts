@@ -40,8 +40,17 @@ describe('windowOf', () => {
   });
 
   it('never gives this window', () => {
-    expect(windowOf({ cwd: 'C:\\work\\webshop\\api' }, ALL, API.key, 'win32')).toBe(SHOP);
     expect(windowOf({ cwd: 'C:\\work\\docs' }, ALL, DOCS.key, 'win32')).toBeUndefined();
+  });
+
+  it('gives no window when this one holds the folder most deeply: a window above it is not the session\'s', () => {
+    expect(windowOf({ cwd: 'C:\\work\\webshop\\api\\src' }, ALL, API.key, 'win32')).toBeUndefined();
+    expect(windowOf({ cwd: 'C:\\work\\webshop\\api' }, ALL, API.key, 'win32')).toBeUndefined();
+  });
+
+  it('gives the window below this one that holds the folder, and the one above for a folder this one does not hold', () => {
+    expect(windowOf({ cwd: 'C:\\work\\webshop\\api\\src' }, ALL, SHOP.key, 'win32')).toBe(API);
+    expect(windowOf({ cwd: 'C:\\work\\webshop\\web' }, ALL, API.key, 'win32')).toBe(SHOP);
   });
 
   it('gives nothing for a session with no folder, an empty one, or one in no window', () => {
@@ -60,7 +69,8 @@ describe('windowOf', () => {
 describe('windowOfFolder', () => {
   it('gives the window that holds the folder, deepest first, never this one', () => {
     expect(windowOfFolder('c:/work/webshop/api', ALL, undefined, 'win32')).toBe(API);
-    expect(windowOfFolder('c:/work/webshop/api', ALL, API.key, 'win32')).toBe(SHOP);
+    expect(windowOfFolder('c:/work/webshop/api', ALL, API.key, 'win32')).toBeUndefined();
+    expect(windowOfFolder('c:/work/webshop/api', ALL, SHOP.key, 'win32')).toBe(API);
     expect(windowOfFolder('', ALL, undefined, 'win32')).toBeUndefined();
   });
 });

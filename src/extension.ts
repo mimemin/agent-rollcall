@@ -4,7 +4,7 @@ import * as vscode from 'vscode';
 import { isCard, keepUnshownSources, mergeCardOrder, sortRecords } from './model/order';
 import type { SessionRecord } from './model/sessionRecord';
 import { UserStateStore } from './state/userState';
-import { WindowRegistry, type WindowEntry, type WindowSelf } from './state/windowRegistry';
+import { isFresh, WindowRegistry, type WindowEntry, type WindowSelf } from './state/windowRegistry';
 import { TOOL_FACTORIES } from './tools';
 import type { Disposable } from './sources/sessionSource';
 import { SidePanels } from './tools/sidePanels';
@@ -176,6 +176,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
    * `forceNewWindow` keeps from replacing this one.
    */
   async function goTo(window: WindowEntry): Promise<void> {
+    // The list is as old as its last read: a window gone since then is not opened anew.
+    if (!isFresh(window, Date.now())) return;
     try {
       await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(window.target), { forceNewWindow: true });
     } catch {
@@ -191,6 +193,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const windows = registry.windows();
     return buildWindowTabs(windows, registry.selfKey, needsYouByWindow(set.records(), windows, process.platform),
       getStrings(vscode.env.language));
+  };
+
+  /** What VS Code was last told about the tabs; the key bindings go by it. */
+  let tabsShown: boolean | undefined;
+
+  /**
+   * Draws the window tabs and tells VS Code whether there are any: the keys are taken from the editor only
+   * while there is a window to go to.
+   */
+  const showTabs = (): void => {
+    const tabs = windowTabs();
+    tabsBar.update(tabs);
+    const shown = tabs.length > 0;
+    if (shown === tabsShown) return;
+    tabsShown = shown;
+    void vscode.commands.executeCommand('setContext', `${SECTION}.windowTabs.shown`, shown);
   };
 
   /** Goes to the window of `tab`, unless it is this one or there is none. */
@@ -305,7 +323,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const redraw = (): void => {
     provider.update();
     updateStatus();
-    tabsBar.update(windowTabs());
+    showTabs();
     logFormatIssues();
   };
 
@@ -459,7 +477,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       // A tool just created read its settings when it started.
       const restarted = set.tools.filter((tool) => !created.includes(tool) && safely(() => tool.affectedBy(affects), false));
       startTools(restarted);
-      if (affects('windowTabs.enabled')) tabsBar.update(windowTabs());
+      if (affects('windowTabs.enabled')) showTabs();
       if (switched || affects('sessionsFrom')) {
         redraw();
       } else if (restarted.length === 0 && (affects('viewMode') || affects('previewDelayMs'))) {

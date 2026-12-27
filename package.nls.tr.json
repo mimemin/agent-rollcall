@@ -20,5 +20,5 @@
   "command.previousWindow.title": "Önceki Pencere",
   "command.switchWindow.title": "Pencereye Git",
   "command.switchWindowAt.title": "Numarasıyla Pencereye Git",
-  "config.windowTabs.enabled.description": "Açık VS Code pencerelerini durum çubuğunda sekme olarak göster; Alt+1 … Alt+9 ve Ctrl+Alt+PageDown/PageUp ile birine git. Başka pencerenin kartı her durumda penceresine gider."
+  "config.windowTabs.enabled.description": "Açık VS Code pencerelerini durum çubuğunda sekme olarak göster; birine gitmek için Alt+1 … Alt+9 (macOS dışında) ve Ctrl+Alt+PageDown/PageUp. Tuşlar yalnız iki ya da daha çok pencere açıkken devreye girer. Başka pencerenin kartı her durumda penceresine gider."
 }

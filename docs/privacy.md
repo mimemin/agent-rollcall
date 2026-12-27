@@ -38,8 +38,9 @@ Agent Rollcall reads local files and shows them. Nothing else.
     by a SHA-256 hash of the file's path. No path, title or text is stored.
   - `windows/`: one file per open VS Code window, so that the windows can go to each other. It holds the window's
     folder or workspace file, its folders, its name and two times, and it is deleted when the window closes; a
-    window that crashed leaves its file, which counts for 15 seconds. For a moment a second file may sit beside
-    it: a session id and a time, left by the window you clicked in for the window you are going to.
+    window that crashed leaves its file behind, which counts as a window for 15 seconds and then stays unused. A
+    second file may sit beside it: a session id and a time, left by the window you clicked in for the window you
+    are going to, which deletes it when it reads it.
 
   In VS Code's storage for the workspace, the extension keeps the list of sessions that were open in this window,
   so their cards can come back after a reload: a session id, when it started and when it last ran. No path, title
