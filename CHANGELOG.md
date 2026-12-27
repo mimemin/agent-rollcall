@@ -10,6 +10,20 @@ used.
 
 ## [Unreleased]
 
+### Added
+
+- A card of another window's session reads **Go to its window**: a click brings that window to the front and the
+  window opens the session. The heading over another window's folder goes to that window too. No window is reloaded
+  and no window's folder changes, so what runs in them goes on.
+- With two or more windows open, the status bar lists them as tabs, with the number of sessions that wait for you
+  in each. `Alt+1` to `Alt+9` go to a window, **Next Window** and **Previous Window** (`Ctrl+Alt+PageDown`,
+  `Ctrl+Alt+PageUp`) step through them, also from a terminal. Setting `agentRollcall.windowTabs.enabled`.
+
+### Changed
+
+- Each open window writes a small file about itself (its folder, its name and two times) into the extension's own
+  storage, and deletes it when it closes: that is how one window finds another.
+
 ## [0.8.1] - 2026-12-23
 
 No change to the extension itself.

@@ -102,7 +102,8 @@ keys; the card and heading clicks stay.
 - Nothing is written outside the extension's own storage.
 - Shared code names no tool; the registry and the switch know nothing about tools.
 - Both languages for every string and setting.
-- The extension works in Restricted Mode windows too, or such a window would be missing from the tabs.
+- Restricted Mode is left as it is: the extension does not run there, so such a window is not among the tabs.
+  Running there is a separate decision.
 
 ## Left to the builder
 

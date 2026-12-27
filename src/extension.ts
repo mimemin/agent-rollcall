@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { isCard, keepUnshownSources, mergeCardOrder, sortRecords } from './model/order';
 import type { SessionRecord } from './model/sessionRecord';
 import { UserStateStore } from './state/userState';
+import { WindowRegistry, type WindowEntry, type WindowSelf } from './state/windowRegistry';
 import { TOOL_FACTORIES } from './tools';
 import type { Disposable } from './sources/sessionSource';
 import { SidePanels } from './tools/sidePanels';
@@ -13,10 +14,13 @@ import { RepoNames } from './tools/repoName';
 import { groupByFolder } from './tools/windowGroups';
 import { readSessionsFrom, splitByWindow } from './tools/windowScope';
 import { windowStateDb } from './tools/windowState';
+import { needsYouByWindow, windowOf, windowOfFolder } from './tools/windowTarget';
 import { SessionsViewProvider } from './view/sessionsViewProvider';
 import { buildStatus, OPEN_PANEL_COMMAND, toTooltip } from './view/statusBar';
 import { getStrings, type Strings } from './view/strings';
 import { buildViewModel, needsYouCount, readViewMode } from './view/viewModel';
+import { buildWindowTabs, nextIndex, type WindowTab } from './view/windowTabs';
+import { SWITCH_COMMAND, WindowTabsBar } from './view/windowTabsBar';
 import { VIEW_MODES, type ViewMode, type WebviewMessage } from './webview/protocol';
 
 const SECTION = 'agentRollcall';
@@ -29,6 +33,23 @@ const enabledKey = (factory: ToolFactory): string => `${factory.settingsKey}.ena
 /** The folders on disk this window has open. */
 const windowFolders = (): string[] =>
   (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath);
+
+/**
+ * What this window registers as: the saved workspace file it has open, else its one folder on disk. A window
+ * with no folder, with folders that are not on disk only, or with an unsaved workspace of several folders
+ * cannot be reached by opening anything, so it registers nothing.
+ */
+function windowSelf(): WindowSelf | undefined {
+  const file = vscode.workspace.workspaceFile;
+  const all = vscode.workspace.workspaceFolders ?? [];
+  const folders = windowFolders();
+  const target = file !== undefined ? (file.scheme === 'file' ? file.fsPath : undefined)
+    : all.length === 1 && folders.length === 1 ? folders[0] : undefined;
+  if (target === undefined) return undefined;
+  // The last segment by either separator: a path is named the same on every platform.
+  const name = vscode.workspace.name ?? target.split(/[\\/]/).filter((part) => part !== '').pop() ?? target;
+  return { target, folders, name };
+}
 
 /** A tool is on unless its setting is exactly false. */
 const isEnabled = (factory: ToolFactory): boolean => settings().get(enabledKey(factory)) !== false;
@@ -137,6 +158,47 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     },
   };
 
+  // Which windows are open, and on what: no tool says it, so every window says it about itself.
+  const registry = new WindowRegistry(join(storage, 'windows'));
+  const tabsBar = new WindowTabsBar();
+
+  /** The other open window `record` is in, when this window cannot open it. */
+  const windowOfRecord = (record: SessionRecord, strings: Strings): WindowEntry | undefined =>
+    set.checkCanOpen(record, strings).canOpen ? undefined : windowOf(record, registry.windows(), registry.selfKey, process.platform);
+
+  /** The other open window that has `folder`. */
+  const windowOfPath = (folder: string): WindowEntry | undefined =>
+    windowOfFolder(folder, registry.windows(), registry.selfKey, process.platform);
+
+  /**
+   * Brings `window` to the front. Only ever a window that registered: VS Code then shows the window that has
+   * the target open, and no window's folder changes. A target no window has would open a new window, which
+   * `forceNewWindow` keeps from replacing this one.
+   */
+  async function goTo(window: WindowEntry): Promise<void> {
+    try {
+      await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(window.target), { forceNewWindow: true });
+    } catch {
+      void vscode.window.showWarningMessage(getStrings(vscode.env.language)['switch.failed']);
+    }
+  }
+
+  const tabsEnabled = (): boolean => settings().get('windowTabs.enabled') !== false;
+
+  /** The window tabs to show; none while they are switched off. */
+  const windowTabs = (): WindowTab[] => {
+    if (!tabsEnabled()) return [];
+    const windows = registry.windows();
+    return buildWindowTabs(windows, registry.selfKey, needsYouByWindow(set.records(), windows, process.platform),
+      getStrings(vscode.env.language));
+  };
+
+  /** Goes to the window of `tab`, unless it is this one or there is none. */
+  const goToTab = async (tab: WindowTab | undefined): Promise<void> => {
+    const window = tab === undefined || tab.current ? undefined : registry.windows().find((w) => w.key === tab.key);
+    if (window !== undefined) await goTo(window);
+  };
+
   /** Whether the panel lists the other windows' sessions too, at the user's request. Not saved. */
   let showingOthers = false;
 
@@ -173,7 +235,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         records: shown ? all : mine,
         others: others.length === 0 ? undefined : {
           count: others.length, needsYou: needsYouCount(others), shown,
-          ...(shown ? { groups: groupByFolder(others, process.platform, (folder) => repoNames.get(folder)) } : {}),
+          ...(shown ? {
+            groups: groupByFolder(others, process.platform, (folder) => repoNames.get(folder),
+              (folder) => windowOfPath(folder) !== undefined),
+          } : {}),
         },
         order: store.order(),
         viewMode: settings().get('viewMode'),
@@ -185,7 +250,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         // Another window's record is no sign that this window's sessions have been read.
         loaded: shown || mine.length > 0 || set.settled(),
         formatIssues: set.formatIssues(),
-        check: (record) => set.checkCanOpen(record, strings),
+        // A session this window cannot open, in a window that is open: the card goes to that window.
+        check: (record) => (windowOfRecord(record, strings) === undefined ? set.checkCanOpen(record, strings)
+          : { canOpen: true, label: strings['action.switchWindow'] }),
         here: (record) => set.isOpenHere(record),
       });
     },
@@ -238,6 +305,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const redraw = (): void => {
     provider.update();
     updateStatus();
+    tabsBar.update(windowTabs());
     logFormatIssues();
   };
 
@@ -315,7 +383,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       case 'open': {
         // Marks the session seen, then opens it when this window can, or says why it cannot. Never starts a process.
         const found = set.find(message.id);
-        if (found !== undefined) void safely(() => found.tool.open(found.record), Promise.resolve());
+        if (found === undefined) return;
+        const there = windowOfRecord(found.record, getStrings(vscode.env.language));
+        if (there === undefined) {
+          void safely(() => found.tool.open(found.record), Promise.resolve());
+          return;
+        }
+        // The session is another window's: that window is asked to show it, then brought to the front.
+        void registry.request(there.key, found.record.id).then(() => goTo(there));
+        return;
+      }
+      case 'switchWindow': {
+        const there = windowOfPath(message.key);
+        if (there !== undefined) void goTo(there);
         return;
       }
       case 'markSeen': {
@@ -348,6 +428,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.window.registerWebviewViewProvider(SessionsViewProvider.viewId, provider),
     provider,
     statusDisposable,
+    tabsBar,
+    registry,
+    // The windows that are open decide the tabs, and which cards and headings go to a window.
+    registry.onDidChange(() => redraw()),
+    // Another window asked for one of this window's sessions: shown as its own click would, never passed on.
+    registry.onDidRequest((id) => {
+      const found = set.find(id);
+      if (found === undefined || !set.checkCanOpen(found.record, getStrings(vscode.env.language)).canOpen) return;
+      void safely(() => found.tool.open(found.record), Promise.resolve());
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => void registry.start(windowSelf())),
     log,
     store,
     panels,
@@ -368,6 +459,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       // A tool just created read its settings when it started.
       const restarted = set.tools.filter((tool) => !created.includes(tool) && safely(() => tool.affectedBy(affects), false));
       startTools(restarted);
+      if (affects('windowTabs.enabled')) tabsBar.update(windowTabs());
       if (switched || affects('sessionsFrom')) {
         redraw();
       } else if (restarted.length === 0 && (affects('viewMode') || affects('previewDelayMs'))) {
@@ -381,10 +473,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await Promise.all(set.tools.map((tool) => safely(() => tool.refresh(), Promise.resolve())));
     }),
     vscode.commands.registerCommand('agentRollcall.setViewMode', pickViewMode),
+    // The tabs' commands do nothing while the tabs are off: `windowTabs` is empty then.
+    vscode.commands.registerCommand(SWITCH_COMMAND, (key: unknown) => goToTab(windowTabs().find((tab) => tab.key === key))),
+    vscode.commands.registerCommand('agentRollcall.switchWindowAt', (position: unknown) =>
+      goToTab(typeof position === 'number' ? windowTabs()[position - 1] : undefined)),
+    ...([['nextWindow', 1], ['previousWindow', -1]] as const).map(([name, delta]) =>
+      vscode.commands.registerCommand(`agentRollcall.${name}`, () => {
+        const tabs = windowTabs();
+        return goToTab(tabs[nextIndex(tabs.length, tabs.findIndex((tab) => tab.current), delta)]);
+      })),
     ...['fromAuto', 'fromCards', 'fromRows'].map((from) =>
       vscode.commands.registerCommand(`agentRollcall.toggleViewMode.${from}`, toggleViewMode)),
   );
   publishViewMode();
+  // Never rejects: a registry that cannot write or read costs the tabs and the way to other windows only.
+  void registry.start(windowSelf());
 
   // Seen marks first, so the first records already use them (never rejects).
   await store.load();

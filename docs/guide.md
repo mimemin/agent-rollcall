@@ -121,8 +121,21 @@ The UI is in English, or in Turkish when VS Code's display language is Turkish.
 
 **Go to session** works only for a session that the official Claude Code extension (`anthropic.claude-code`) runs
 and whose folder is open in the current VS Code window. A session that has moved into a git worktree counts by the
-folder it was started in, so it still opens from the window that started it. Sessions of another VS Code window
-(listed after **Show**), or started from a terminal, are not opened; clicking one tells you why.
+folder it was started in, so it still opens from the window that started it. A session started from a terminal is
+not opened; clicking it tells you why.
+
+**Another window's session.** After **Show**, a card of a session whose folder is open in another VS Code window
+reads **Go to its window**: a click brings that window to the front, and the window opens the session when it can.
+The heading over that window's folder does the same without opening a session. The window is the one that has the
+session's folder open, the deepest folder when windows are nested. No window is reloaded and no window's folder
+changes, so sessions, terminals and background work go on. When no open window has the folder, the click tells you
+why the session cannot be opened, as before.
+
+**Window tabs.** With two or more windows open, the status bar lists them on the left in the order they were
+opened: `●` for this window, `○` for another, with the number of its sessions that wait for you. Click a tab, press
+`Alt+1` to `Alt+9`, or use **Next Window** and **Previous Window** (`Ctrl+Alt+PageDown` and `Ctrl+Alt+PageUp`);
+the keys also work while a terminal has the focus. `agentRollcall.windowTabs.enabled` switches the tabs and the
+keys off.
 
 **Codex.** A session of the `codex` terminal UI opens its terminal when that terminal is in this window and
 Agent Rollcall saw `codex` start there: VS Code's shell integration reports which terminal ran `codex`, in which

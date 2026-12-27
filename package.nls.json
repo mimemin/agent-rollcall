@@ -15,5 +15,10 @@
   "config.codex.enabled.description": "Show Codex sessions.",
   "config.copilotHome.description": "Folder that holds GitHub Copilot's data. Leave empty to use COPILOT_HOME, or .copilot in your home folder.",
   "config.copilot.enabled.description": "Show GitHub Copilot sessions.",
-  "config.previewDelayMs.description": "Milliseconds a pointer rests on a card's message before the preview opens."
+  "config.previewDelayMs.description": "Milliseconds a pointer rests on a card's message before the preview opens.",
+  "command.nextWindow.title": "Next Window",
+  "command.previousWindow.title": "Previous Window",
+  "command.switchWindow.title": "Go to Window",
+  "command.switchWindowAt.title": "Go to Window by Number",
+  "config.windowTabs.enabled.description": "Show the open VS Code windows as tabs in the status bar, with Alt+1 to Alt+9 and Ctrl+Alt+PageDown/PageUp to go to one. A card of another window goes to its window either way."
 }

@@ -82,6 +82,7 @@ export class WindowRegistry {
   private interval: ReturnType<typeof setInterval> | undefined;
   private debounce: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
+  private started = false;
 
   /** `dir` is `<globalStorage>/windows`; it is created when the registry starts. */
   constructor(private readonly dir: string, options: RegistryOptions = {}) {
@@ -95,11 +96,20 @@ export class WindowRegistry {
     return this.key;
   }
 
-  /** Registers `self` (undefined: read only), reads, and keeps both fresh. Never rejects. */
+  /**
+   * Registers `self` (undefined: read only), reads, and keeps both fresh. A later call describes the window
+   * anew (its folders changed): its entry is rewritten, and one under another target is deleted. Never rejects.
+   */
   async start(self: WindowSelf | undefined): Promise<void> {
     if (this.disposed) return;
+    const before = this.key;
     this.self = self;
     this.key = self === undefined ? undefined : comparable(self.target, this.platform);
+    if (before !== undefined && before !== this.key) {
+      await unlink(join(this.dir, fileOf(before) + ENTRY_SUFFIX)).catch(() => undefined);
+    }
+    if (this.started) return this.refresh();
+    this.started = true;
     this.since = this.now();
     await mkdir(this.dir, { recursive: true }).catch(() => undefined);
     await this.refresh();
@@ -195,6 +205,8 @@ export class WindowRegistry {
     try {
       await writeFile(temp, JSON.stringify(value), 'utf8');
       await rename(temp, file);
+      // Disposed while the disk was busy: `dispose` has already deleted the entry, so this one goes too.
+      if (this.disposed) await unlink(file).catch(() => undefined);
     } catch {
       await unlink(temp).catch(() => undefined);
     }

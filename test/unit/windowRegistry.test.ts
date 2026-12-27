@@ -201,6 +201,36 @@ describe('WindowRegistry', () => {
     expect(shop.windows()).toEqual([]);
   });
 
+  it('takes a new description of the window without registering it twice', async () => {
+    const dir = await folder();
+    const { clock, open } = world(dir);
+    const shop = await open(SHOP);
+    const api = await open(API);
+    clock.now += 100;
+    await shop.start({ ...SHOP, folders: [...SHOP.folders, 'C:\\work\\docs'] });
+    await api.refresh();
+    expect(api.windows()[0]).toMatchObject({ name: 'webshop', since: 1_000_000, folders: ['C:\\work\\webshop', 'C:\\work\\docs'] });
+    await shop.start({ target: 'C:\\work\\all.code-workspace', folders: SHOP.folders, name: 'all' });
+    await api.refresh();
+    expect(names(api)).toEqual(['all', 'webshop-api']);
+    await shop.start(undefined);
+    await api.refresh();
+    expect(names(api)).toEqual(['webshop-api']);
+  });
+
+  it('leaves no file behind when it is disposed in the middle of a refresh', async () => {
+    const dir = await folder();
+    const { open } = world(dir);
+    const shop = await open(SHOP);
+    const refreshing = shop.refresh();
+    // Two turns later the refresh has begun to write and waits for the disk.
+    await Promise.resolve();
+    await Promise.resolve();
+    shop.dispose();
+    await refreshing;
+    expect(await readdir(dir)).toEqual([]);
+  });
+
   it('does nothing after dispose', async () => {
     const dir = await folder();
     const { open } = world(dir);

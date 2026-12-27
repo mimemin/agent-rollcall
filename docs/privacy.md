@@ -29,12 +29,17 @@ Agent Rollcall reads local files and shows them. Nothing else.
 - **No network.** It makes no network request: no telemetry, no update check, no remote fonts or scripts. The
   panel's webview runs under a strict Content Security Policy and loads only the extension's own files.
 - **No processes.** It starts no shell and no other process, and reads no process list.
-- **What it stores.** Two small files in VS Code's global storage folder for this extension:
+- **What it stores.** Two small files, and one more per open window, in VS Code's global storage folder for this
+  extension:
   - `state.json`: the seen marks (a session id and a timestamp each), the time the extension first ran (sessions
     you never marked count as seen at that time), and the card order (a list of session ids);
   - `token-cache.json`: token totals of finished subagent transcripts, so a restart does not read them again. Each
     entry holds four token counts, the file's size and modification time and when the entry was last used, keyed
     by a SHA-256 hash of the file's path. No path, title or text is stored.
+  - `windows/`: one file per open VS Code window, so that the windows can go to each other. It holds the window's
+    folder or workspace file, its folders, its name and two times, and it is deleted when the window closes; a
+    window that crashed leaves its file, which counts for 15 seconds. For a moment a second file may sit beside
+    it: a session id and a time, left by the window you clicked in for the window you are going to.
 
   In VS Code's storage for the workspace, the extension keeps the list of sessions that were open in this window,
   so their cards can come back after a reload: a session id, when it started and when it last ran. No path, title
