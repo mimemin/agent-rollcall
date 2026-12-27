@@ -51,5 +51,10 @@ describe('the show-others message', () => {
     expect(parseWebviewMessage({ type: 'showOthers', value: false })).toEqual({ type: 'showOthers', value: false });
     expect(parseWebviewMessage({ type: 'showOthers' })).toBeUndefined();
     expect(parseWebviewMessage({ type: 'showOthers', value: 'yes' })).toBeUndefined();
+    expect(parseWebviewMessage({ type: 'switchWindow', key: 'c:/work/webshop', extra: 1 })).toEqual({ type: 'switchWindow', key: 'c:/work/webshop' });
+    expect(parseWebviewMessage({ type: 'switchWindow' })).toBeUndefined();
+    expect(parseWebviewMessage({ type: 'switchWindow', key: '' })).toBeUndefined();
+    expect(parseWebviewMessage({ type: 'switchWindow', key: 7 })).toBeUndefined();
+    expect(parseWebviewMessage({ type: 'switchWindow', key: 'x'.repeat(4097) })).toBeUndefined();
   });
 });

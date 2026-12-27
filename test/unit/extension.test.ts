@@ -7,6 +7,8 @@ import pkg from '../../package.json';
 import { activate } from '../../src/extension';
 import { TranscriptReader, type TranscriptSummary } from '../../src/sources/claude/transcript';
 import { UserStateStore } from '../../src/state/userState';
+import { WindowRegistry } from '../../src/state/windowRegistry';
+import { comparable } from '../../src/tools/folders';
 import { CLAUDE_FACTORY } from '../../src/tools/claude/claudeTool';
 import type { Tool } from '../../src/tools/tool';
 import { buildStatus } from '../../src/view/statusBar';
@@ -39,14 +41,15 @@ async function activated(
     /** Settings besides the Claude home and the preview delay. */
     settings?: Record<string, unknown>;
   } = {},
-): Promise<{ posted: unknown[]; send(message: unknown): void; workspace: Map<string, unknown>; view: { badge?: unknown }; home: string }> {
+): Promise<{ posted: unknown[]; send(message: unknown): void; workspace: Map<string, unknown>; view: { badge?: unknown }; home: string; storage: string }> {
   const made = await makeClaudeHome([...(name === null ? [] : [{
     pid: options.pid ?? process.pid, sessionId: SESSION, name, status: 'idle' as const,
     transcript: [userPrompt('Fix the cart total.', at(1)), assistantText('m1', options.lastText ?? 'The cart total is fixed.', at(2))],
   }]), ...(options.more ?? [])]);
   onTestFinished(made.cleanup);
   const storage = await mkdtemp(join(tmpdir(), 'rollcall-storage-'));
-  onTestFinished(() => rm(storage, { recursive: true, force: true }));
+  // The window registry may still be finishing a write as the test ends.
+  onTestFinished(() => rm(storage, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   if (options.order !== undefined) {
     await writeFile(join(storage, 'state.json'), JSON.stringify({ version: 1, baselineAt: at(0), seen: {}, order: options.order }), 'utf8');
   }
@@ -75,7 +78,7 @@ async function activated(
 
   const { view, posted, send } = fakeWebviewView();
   mock.providers.get('agentRollcall.sessions')?.resolveWebviewView(view);
-  return { posted, send, workspace, view: view as { badge?: unknown }, home: made.home };
+  return { posted, send, workspace, view: view as { badge?: unknown }, home: made.home, storage };
 }
 
 const models = (posted: unknown[]): HostMessage['model'][] =>
@@ -376,6 +379,188 @@ describe('sessions of other windows', () => {
     send({ type: 'reorder', ids: [id(SESSION)] });
 
     await vi.waitFor(() => expect(setOrder).toHaveBeenCalledWith([id(ELSEWHERE), id(SESSION)]), WAIT);
+  });
+});
+
+describe('going to another window', () => {
+  const windowsPath = (...parts: string[]): string => ['C:', ...parts].join(String.fromCharCode(92));
+  const HERE = windowsPath('work', 'webshop');
+  const THERE = windowsPath('work', 'api');
+  const ELSEWHERE = '00000000-0000-4000-8000-000000000002';
+  const other: FakeSession = {
+    pid: process.ppid, sessionId: ELSEWHERE, name: 'api-01', status: 'idle', cwd: THERE,
+    transcript: [userPrompt('Add the endpoint.', at(1)), assistantText('m1', 'It is added.', at(2))],
+  };
+  const last = (posted: unknown[]): HostMessage['model'] | undefined => models(posted).at(-1);
+  const elsewhere = (posted: unknown[]) => last(posted)?.records.find((r) => r.sessionId === ELSEWHERE);
+  const opened = () => mock.executed.filter((e) => e.command === 'vscode.openFolder');
+  /** Every value the extension gave the context key the key bindings go by, in order. */
+  const shownContext = (): unknown[] => mock.executed
+    .filter((e) => e.command === 'setContext' && e.args[0] === 'agentRollcall.windowTabs.shown').map((e) => e.args[1]);
+
+  /** This window on the webshop folder with the other window's session listed; `registered` says whether that window is open. */
+  async function twoWindows(registered: boolean, settings: Record<string, unknown> = {}) {
+    const made = await activated('webshop-01', { folders: [HERE], more: [other], order: [], settings });
+    await vi.waitFor(() => expect(last(made.posted)).toMatchObject({ loaded: true, others: { count: 1 } }), WAIT);
+    const api = new WindowRegistry(join(made.storage, 'windows'), { refreshMs: 0 });
+    onTestFinished(() => api.dispose());
+    const requests: string[] = [];
+    api.onDidRequest((id) => requests.push(id));
+    if (registered) await api.start({ target: THERE, folders: [THERE], name: 'api' });
+    made.send({ type: 'showOthers', value: true });
+    await vi.waitFor(() => expect(elsewhere(made.posted)).toBeDefined(), WAIT);
+    return { ...made, api, requests };
+  }
+
+  it('says on a card of a window that is open that it goes to its window, and on its heading too', async () => {
+    const { posted } = await twoWindows(true);
+
+    await vi.waitFor(() => expect(elsewhere(posted)).toMatchObject({ canOpen: true, openLabel: 'Go to its window' }), WAIT);
+    expect(last(posted)?.others?.groups).toMatchObject([{ reachable: true }]);
+  });
+
+  it('leaves a request for that window and brings it to the front, in a window of its own', async () => {
+    const { posted, send, api, requests } = await twoWindows(true);
+    await vi.waitFor(() => expect(elsewhere(posted)?.canOpen).toBe(true), WAIT);
+
+    send({ type: 'open', id: `claude-code:${ELSEWHERE}` });
+
+    await vi.waitFor(() => expect(opened()).toHaveLength(1), WAIT);
+    expect(opened()[0]!.args).toEqual([vscode.Uri.file(THERE), { forceNewWindow: true }]);
+    await api.refresh();
+    expect(requests).toEqual([`claude-code:${ELSEWHERE}`]);
+    expect(mock.infos).toEqual([]);
+  });
+
+  it('says why it cannot open the session, as before, when no open window has its folder', async () => {
+    const { posted, send } = await twoWindows(false);
+    expect(elsewhere(posted)).toMatchObject({ canOpen: false });
+    expect(last(posted)?.others?.groups?.[0]).not.toHaveProperty('reachable');
+
+    send({ type: 'open', id: `claude-code:${ELSEWHERE}` });
+
+    await vi.waitFor(() => expect(mock.infos).toEqual(['This session belongs to another VS Code window.']), WAIT);
+    expect(opened()).toEqual([]);
+  });
+
+  it('opens the session another window asked for, through its tool and without switching', async () => {
+    const { api } = await twoWindows(true);
+
+    await api.request(comparable(HERE, process.platform), `claude-code:${SESSION}`);
+
+    await vi.waitFor(() => expect(mock.executed.some((e) => e.command === 'claude-vscode.editor.open' && e.args[0] === SESSION)).toBe(true), WAIT);
+    expect(opened()).toEqual([]);
+  });
+
+  it('drops a request for a session it does not hold or cannot open', async () => {
+    const { api } = await twoWindows(true);
+
+    await api.request(comparable(HERE, process.platform), 'claude-code:no-such-session');
+    await api.request(comparable(HERE, process.platform), `claude-code:${ELSEWHERE}`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(mock.executed.filter((e) => e.command === 'claude-vscode.editor.open')).toEqual([]);
+    expect(opened()).toEqual([]);
+    expect(mock.infos).toEqual([]);
+  });
+
+  it('goes to the window of a heading', async () => {
+    const { posted, send } = await twoWindows(true);
+    await vi.waitFor(() => expect(last(posted)?.others?.groups?.[0]?.reachable).toBe(true), WAIT);
+
+    send({ type: 'switchWindow', key: last(posted)!.others!.groups![0]!.key });
+
+    await vi.waitFor(() => expect(opened()).toHaveLength(1), WAIT);
+    expect(opened()[0]!.args).toEqual([vscode.Uri.file(THERE), { forceNewWindow: true }]);
+  });
+
+  it('goes nowhere for a heading whose folder no open window has', async () => {
+    const { send } = await twoWindows(true);
+
+    send({ type: 'switchWindow', key: comparable(windowsPath('work', 'docs'), process.platform) });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(opened()).toEqual([]);
+  });
+
+  it('shows the open windows as tabs, this one marked and the other with its waiting sessions', async () => {
+    await twoWindows(true);
+
+    await vi.waitFor(() => expect(mock.tabItems.map((t) => t.text)).toEqual(['$(circle-filled) webshop', '$(circle-outline) api 1']), WAIT);
+    expect(mock.tabItems[0]!.command).toBeUndefined();
+    expect(mock.tabItems[1]!.command).toMatchObject({ command: 'agentRollcall.switchWindow', arguments: [comparable(THERE, process.platform)] });
+  });
+
+  it('shows no tab while this is the only window', async () => {
+    await twoWindows(false);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(mock.tabItems).toEqual([]);
+    expect(shownContext()).not.toContain(true);
+  });
+
+  it('tells VS Code while tabs are shown, so the keys are taken only then', async () => {
+    await twoWindows(true);
+    await vi.waitFor(() => expect(shownContext().at(-1)).toBe(true), WAIT);
+
+    changeSetting('agentRollcall.windowTabs.enabled', false);
+
+    expect(shownContext().at(-1)).toBe(false);
+  });
+
+  it('goes to a window by its tab, its number and next or previous, and nowhere for this window\'s own', async () => {
+    await twoWindows(true);
+    await vi.waitFor(() => expect(mock.tabItems).toHaveLength(2), WAIT);
+    const run = async (command: string, ...args: unknown[]): Promise<number> => {
+      mock.executed = [];
+      await mock.commands.get(command)?.(...args);
+      return opened().length;
+    };
+
+    expect(await run('agentRollcall.switchWindow', comparable(THERE, process.platform))).toBe(1);
+    expect(opened()[0]!.args).toEqual([vscode.Uri.file(THERE), { forceNewWindow: true }]);
+    expect(await run('agentRollcall.switchWindowAt', 2)).toBe(1);
+    expect(await run('agentRollcall.nextWindow')).toBe(1);
+    expect(await run('agentRollcall.previousWindow')).toBe(1);
+    expect(await run('agentRollcall.switchWindowAt', 1)).toBe(0);
+    expect(await run('agentRollcall.switchWindowAt', 3)).toBe(0);
+    expect(await run('agentRollcall.switchWindowAt', 'two')).toBe(0);
+    expect(await run('agentRollcall.switchWindow', comparable(HERE, process.platform))).toBe(0);
+    expect(await run('agentRollcall.switchWindow', 'c:/work/unknown')).toBe(0);
+  });
+
+  it('has no tabs and no keys while the setting is off, and a card still goes to its window', async () => {
+    const { posted, send } = await twoWindows(true, { 'agentRollcall.windowTabs.enabled': false });
+    await vi.waitFor(() => expect(elsewhere(posted)?.canOpen).toBe(true), WAIT);
+
+    expect(mock.tabItems).toEqual([]);
+    await mock.commands.get('agentRollcall.nextWindow')?.();
+    await mock.commands.get('agentRollcall.switchWindowAt')?.(2);
+    expect(opened()).toEqual([]);
+
+    send({ type: 'open', id: `claude-code:${ELSEWHERE}` });
+    await vi.waitFor(() => expect(opened()).toHaveLength(1), WAIT);
+  });
+
+  it('takes the tabs away and brings them back as the setting changes, without a reload', async () => {
+    await twoWindows(true);
+    await vi.waitFor(() => expect(mock.tabItems).toHaveLength(2), WAIT);
+
+    changeSetting('agentRollcall.windowTabs.enabled', false);
+    expect(mock.tabItems).toEqual([]);
+
+    changeSetting('agentRollcall.windowTabs.enabled', true);
+    expect(mock.tabItems).toHaveLength(2);
+  });
+
+  it('says so when the window could not be brought to the front', async () => {
+    const { posted, send } = await twoWindows(true);
+    await vi.waitFor(() => expect(elsewhere(posted)?.canOpen).toBe(true), WAIT);
+    mock.onExecute = (command) => { if (command === 'vscode.openFolder') throw new Error('no'); };
+
+    send({ type: 'open', id: `claude-code:${ELSEWHERE}` });
+
+    await vi.waitFor(() => expect(mock.warnings).toEqual(['That window could not be brought to the front.']), WAIT);
   });
 });
 

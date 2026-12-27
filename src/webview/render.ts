@@ -36,7 +36,7 @@ class AppView {
     this.post = post;
     this.empty.setAttribute('role', 'status');
     this.notice.setAttribute('role', 'status');
-    this.idle = new IdleStrip(ui, (id) => this.post({ type: 'open', id }));
+    this.idle = new IdleStrip(ui, (id) => this.post({ type: 'open', id }), (key) => this.post({ type: 'switchWindow', key }));
     this.closed = new ClosedStrip(ui, {
       open: (id) => this.post({ type: 'open', id }),
       dismiss: (id) => this.post({ type: 'dismiss', id }),
@@ -67,7 +67,8 @@ class AppView {
     };
     const groups = model.others?.shown === true ? model.others.groups : undefined;
     syncList(this.cardList, this.cards, listed(active, groups),
-      (item) => (item.head === undefined ? new CardView(item.id, handlers) : new GroupHead(item.id)),
+      (item) => (item.head === undefined ? new CardView(item.id, handlers)
+        : new GroupHead(item.id, (key) => this.post({ type: 'switchWindow', key }))),
       (view, item) => {
         if (item.head !== undefined) {
           if (view instanceof GroupHead) view.update(item.head, item.count, model.strings);

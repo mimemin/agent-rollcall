@@ -121,8 +121,26 @@ The UI is in English, or in Turkish when VS Code's display language is Turkish.
 
 **Go to session** works only for a session that the official Claude Code extension (`anthropic.claude-code`) runs
 and whose folder is open in the current VS Code window. A session that has moved into a git worktree counts by the
-folder it was started in, so it still opens from the window that started it. Sessions of another VS Code window
-(listed after **Show**), or started from a terminal, are not opened; clicking one tells you why.
+folder it was started in, so it still opens from the window that started it. A session started from a terminal is
+not opened; clicking it tells you why.
+
+**Another window's session.** After **Show**, a card of a session whose folder is open in another VS Code window
+reads **Go to its window**: a click brings that window to the front, and the window opens the session when it can.
+The heading over that window's folder does the same without opening a session. The window is the one that has the
+session's folder open, the deepest folder when windows are nested; when that is this window, the card stays as
+it was. No window is reloaded and no window's folder
+changes, so sessions, terminals and background work go on. When no open window has the folder, the click tells you
+why the session cannot be opened, as before.
+
+**Window tabs.** With two or more windows open, the status bar lists them on the left: `●` for this window, `○`
+for another, with the number of its sessions that wait for you. They stand in the order the windows joined the
+list; a window that is reloaded joins again at the end. Click a tab, press `Alt+1` to `Alt+9`, or use **Next
+Window** and **Previous Window** (`Ctrl+Alt+PageDown` and `Ctrl+Alt+PageUp`). The keys are taken only while tabs
+are shown. `Alt+1` to `Alt+9` also work while a terminal has the focus, unless you have set
+`terminal.integrated.commandsToSkipShell` yourself (then add `agentRollcall.switchWindowAt` to it); next and
+previous are left to the terminal there, where the same keys scroll. On macOS `Alt` and a digit type characters,
+so only next and previous are bound. Windows of another VS Code profile are not listed.
+`agentRollcall.windowTabs.enabled` switches the tabs and the keys off.
 
 **Codex.** A session of the `codex` terminal UI opens its terminal when that terminal is in this window and
 Agent Rollcall saw `codex` start there: VS Code's shell integration reports which terminal ran `codex`, in which

@@ -1007,6 +1007,61 @@ describe('other windows\' sessions, grouped', () => {
   });
 });
 
+describe('a heading of a window that is open', () => {
+  const groups = [
+    { key: '/w/shop', folder: 'shop', ids: ['claude-code:b', 'claude-code:j'], reachable: true as const },
+    { key: '/w/docs', folder: 'docs', ids: ['claude-code:c'] },
+  ];
+  const draw = (over = groups): void => renderApp(root, model(
+    [rec('a'), rec('b'), rec('c'), rec('j', { state: 'idle' })], { others: { count: 3, needsYou: 0, shown: true, groups: over } },
+  ), post);
+  const head = (container: string, index = 0): HTMLElement => root.querySelectorAll<HTMLElement>(`${container} .group`)[index]!;
+
+  it('has a button that goes to the window, and stays a heading', () => {
+    draw();
+    const button = head('.cards').querySelector<HTMLButtonElement>('button.group-go')!;
+    expect(head('.cards').getAttribute('role')).toBe('heading');
+    expect(button.hidden).toBe(false);
+    expect(button.title).toBe('Go to this window');
+    expect(button.getAttribute('aria-label')).toBe('Go to this window');
+    button.click();
+    expect(posted).toEqual([{ type: 'switchWindow', key: '/w/shop' }]);
+  });
+
+  it('goes there on a click anywhere on the heading, once', () => {
+    draw();
+    head('.cards').querySelector<HTMLElement>('.group-name')!.click();
+    expect(posted).toEqual([{ type: 'switchWindow', key: '/w/shop' }]);
+    expect(head('.cards').classList.contains('reachable')).toBe(true);
+  });
+
+  it('does the same in the idle list', () => {
+    draw();
+    head('.idle-list').querySelector<HTMLButtonElement>('button.group-go')!.click();
+    expect(posted).toEqual([{ type: 'switchWindow', key: '/w/shop' }]);
+  });
+
+  it('offers nothing on a heading whose window is not known to be open', () => {
+    draw();
+    const plain = head('.cards', 1);
+    expect(plain.querySelector<HTMLElement>('.group-go')?.hidden).toBe(true);
+    expect(plain.classList.contains('reachable')).toBe(false);
+    plain.click();
+    expect(posted).toEqual([]);
+  });
+
+  it('follows the window as it closes and opens again', () => {
+    draw();
+    draw([{ ...groups[0]!, reachable: undefined as never }, groups[1]!].map(({ reachable, ...g }) => (reachable ? { ...g, reachable } : g)) as typeof groups);
+    head('.cards').click();
+    expect(posted).toEqual([]);
+    expect(head('.cards').querySelector<HTMLElement>('.group-go')?.hidden).toBe(true);
+    draw();
+    head('.cards').click();
+    expect(posted).toEqual([{ type: 'switchWindow', key: '/w/shop' }]);
+  });
+});
+
 describe('closed sessions', () => {
   const closed = (id: string, over: Partial<ViewRecord> = {}): ViewRecord =>
     rec(id, { state: 'closed', stateSince: NOW - 2 * 3_600_000, ...over });

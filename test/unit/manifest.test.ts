@@ -86,7 +86,7 @@ describe('extension manifest', () => {
     it('keeps the three out of the command palette, where Choose View Mode stays', () => {
       const palette = menus.commandPalette ?? [];
 
-      expect(palette.filter((m) => m.when === 'false').map((m) => m.command)).toEqual(TOGGLE);
+      expect(palette.filter((m) => m.when === 'false' && m.command.includes('toggleViewMode')).map((m) => m.command)).toEqual(TOGGLE);
       expect(palette.some((m) => m.command === 'agentRollcall.setViewMode')).toBe(false);
       expect(commands.some((c) => c.command === 'agentRollcall.setViewMode')).toBe(true);
     });
@@ -102,5 +102,75 @@ describe('extension manifest', () => {
     expect(logo?.description.startsWith('%')).toBe(true);
     // TrueType outlines: the sfnt version of a .ttf file.
     expect(font.readUInt32BE(0)).toBe(0x00010000);
+  });
+});
+
+describe('going to another window, in the manifest', () => {
+  const manifest = pkg as unknown as {
+    capabilities?: unknown;
+    contributes: {
+      commands: { command: string; title: string }[];
+      keybindings?: { command: string; key: string; when?: string; args?: unknown }[];
+      menus: { commandPalette: { command: string; when: string }[] };
+      configuration: { properties: Record<string, { type?: string; default?: unknown; description?: string }> };
+      configurationDefaults?: Record<string, unknown>;
+    };
+  };
+  /** Set by the extension while it shows tabs: the setting is on and there are two or more windows. */
+  const SHOWN = 'agentRollcall.windowTabs.shown';
+  const titled = ['agentRollcall.switchWindow', 'agentRollcall.switchWindowAt', 'agentRollcall.nextWindow', 'agentRollcall.previousWindow'];
+
+  it('names its four commands in both languages', () => {
+    for (const id of titled) {
+      const command = manifest.contributes.commands.find((c) => c.command === id);
+      const key = /^%(.+)%$/.exec(command?.title ?? '')?.[1];
+      expect(key, id).toBeDefined();
+      for (const file of ['package.nls.json', 'package.nls.tr.json']) expect(nls(file)[key!], `${id} in ${file}`).toBeTruthy();
+    }
+  });
+
+  it('keeps the two commands that need an argument out of the command palette', () => {
+    const hidden = manifest.contributes.menus.commandPalette.filter((m) => m.when === 'false').map((m) => m.command);
+    expect(hidden).toEqual(expect.arrayContaining(['agentRollcall.switchWindow', 'agentRollcall.switchWindowAt']));
+    expect(hidden).not.toContain('agentRollcall.nextWindow');
+  });
+
+  it('binds Alt+1 to Alt+9 and next and previous, only while tabs are shown', () => {
+    const keys = manifest.contributes.keybindings ?? [];
+    expect(keys.filter((k) => k.command === 'agentRollcall.switchWindowAt').map((k) => [k.key, k.args])).toEqual(
+      Array.from({ length: 9 }, (_, i) => [`alt+${i + 1}`, i + 1]),
+    );
+    expect(keys.find((k) => k.command === 'agentRollcall.nextWindow')?.key).toBe('ctrl+alt+pagedown');
+    expect(keys.find((k) => k.command === 'agentRollcall.previousWindow')?.key).toBe('ctrl+alt+pageup');
+    expect(keys).toHaveLength(11);
+    for (const key of keys) expect(key.when?.split(' && ')[0], key.key).toBe(SHOWN);
+  });
+
+  it('leaves Option and a digit alone on macOS, where it types a character', () => {
+    for (const key of (manifest.contributes.keybindings ?? []).filter((k) => k.key.startsWith('alt+'))) {
+      expect(key.when, key.key).toBe(`${SHOWN} && !isMac`);
+    }
+  });
+
+  it('leaves next and previous to the terminal while it has the focus: they scroll it there', () => {
+    for (const command of ['agentRollcall.nextWindow', 'agentRollcall.previousWindow']) {
+      expect((manifest.contributes.keybindings ?? []).find((k) => k.command === command)?.when).toBe(`${SHOWN} && !terminalFocus`);
+    }
+  });
+
+  it('never binds Ctrl+Alt and a digit, which types a character on a Turkish keyboard', () => {
+    for (const key of manifest.contributes.keybindings ?? []) expect(key.key).not.toMatch(/ctrl\+alt\+\d/);
+  });
+
+  it('lets Alt and a digit through while a terminal has the focus, and nothing else', () => {
+    expect(manifest.contributes.configurationDefaults?.['terminal.integrated.commandsToSkipShell']).toEqual(['agentRollcall.switchWindowAt']);
+  });
+
+  it('offers a setting for the tabs, on by default, described in both languages', () => {
+    const setting = manifest.contributes.configuration.properties['agentRollcall.windowTabs.enabled'];
+    expect(setting).toMatchObject({ type: 'boolean', default: true });
+    const key = /^%(.+)%$/.exec(setting?.description ?? '')?.[1];
+    expect(key).toBeDefined();
+    for (const file of ['package.nls.json', 'package.nls.tr.json']) expect(nls(file)[key!], file).toBeTruthy();
   });
 });

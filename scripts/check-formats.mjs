@@ -246,7 +246,7 @@ async function hostRecordLine(report, sessions, database) {
 
 async function checkCopilot(home, hostDatabase) {
   const { CopilotAccumulator, KNOWN_EVENT_TYPES } = await load('src/sources/copilot/events.ts');
-  const { parseWorkspace, CHAT_CLIENT, TERMINAL_CLIENT } = await load('src/sources/copilot/paths.ts');
+  const { parseWorkspace, CHAT_CLIENT } = await load('src/sources/copilot/paths.ts');
   const report = { tool: 'GitHub Copilot', home, unknown: new Map(), versions: new Set(), lines: [] };
   if (!existsSync(home)) {
     report.lines.push('folder not found');
@@ -277,7 +277,6 @@ async function checkCopilot(home, hostDatabase) {
     const client = existsSync(workspace) ? parseWorkspace(readFileSync(workspace, 'utf8')).client : undefined;
     if (client !== undefined) {
       count(clients, client);
-      if (client !== CHAT_CLIENT && client !== TERMINAL_CLIENT) count(report.unknown, 'client-name');
       if (client === CHAT_CLIENT) chatSessions.push(basename(dirname(file)));
     }
   }

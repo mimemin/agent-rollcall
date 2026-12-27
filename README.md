@@ -24,6 +24,9 @@ and shows them in one view, without opening any of them.
 - **One window, its own sessions.** Each VS Code window lists the sessions of its folders. One line counts the
   others; **Show** lists them, grouped by repository and folder.
 - **Jump to a session.** Click a card to go to its tab, terminal or side bar.
+- **Go to its window.** A card or a folder heading of another window brings that window to the front, and the
+  status bar lists the open windows as tabs (`Alt+1` to `Alt+9`, not on macOS). No window is reloaded, so nothing that runs
+  in one is interrupted.
 - **Peek without switching.** Rest the pointer on a card's message for the longer text, tokens and tasks.
 - **Keeps its place.** Cards stay where you put them; activity never reorders them.
 - **Picks up where you left off.** After a reload, ended sessions wait under one folded line, and a session cut off in
@@ -84,6 +87,7 @@ Every state has an icon and a word, never colour alone. The full rules are in
 | `agentRollcall.copilotHome` | empty | Folder that holds GitHub Copilot's data. Empty means `COPILOT_HOME` when it is set, else `~/.copilot`. User settings only. |
 | `agentRollcall.copilot.enabled` | `true` | Show GitHub Copilot sessions. When it is off, Copilot's files are not read. |
 | `agentRollcall.previewDelayMs` | `350` | Milliseconds the pointer rests on a card's message before the preview opens. |
+| `agentRollcall.windowTabs.enabled` | `true` | Show the open windows as tabs in the status bar, with their keys. When it is off, a card of another window still goes to its window. |
 
 ## Commands
 
@@ -92,6 +96,7 @@ Every state has an icon and a word, never colour alone. The full rules are in
 | **Agent Rollcall: Show Sessions** | Shows and focuses the Sessions view. |
 | **Agent Rollcall: Refresh Sessions** | Reads the tools' files again now, instead of at the next two-second check. |
 | **Agent Rollcall: Choose View Mode** | Picks Auto, Cards or Rows from a list. |
+| **Agent Rollcall: Next Window** / **Previous Window** | Goes to the next or previous open window, `Ctrl+Alt+PageDown` / `Ctrl+Alt+PageUp` (outside the terminal, where these keys scroll). `Alt+1` to `Alt+9` go to a window by its tab. |
 
 ## Privacy
 
@@ -101,7 +106,8 @@ Agent Rollcall reads local files and shows them. Nothing else.
   never opens a credentials file.
 - **No network.** No requests and no telemetry.
 - **No processes.** It starts none and reads no process list.
-- **Little stored.** Session ids, times, card order and token counts. Never conversation text.
+- **Little stored.** Session ids, times, card order and token counts, and while a window is open its folders and
+  name, so the other windows can go to it. Never conversation text.
 - **On screen.** Titles and parts of your messages are visible in the panel: keep that in mind when you share your
   screen.
 
@@ -114,6 +120,11 @@ Every file it reads and writes is listed in [docs/privacy.md](docs/privacy.md).
 - A session belongs to a window by its folder. Two windows on the same folder list each other's sessions.
 - **Go to session** works for sessions of this window that run in VS Code, under
   [these rules](docs/guide.md#which-sessions-can-be-opened).
+- Going to another window works for windows on a folder or a saved workspace on this machine. A window with no
+  folder, an unsaved workspace of several folders, a remote window, and a window in Restricted Mode are not
+  listed. While two or more windows are listed, `Alt+1` to `Alt+9` take the place of VS Code's own keys for the first
+  nine editors of a group, and no longer reach a program in the terminal. On macOS these keys type characters, so
+  they are not bound there.
 - Progress shows only when the session keeps a task list, which is often switched off
   ([how to switch it on](docs/guide.md#progress)).
 - The panel shows and jumps. You approve, answer and write prompts in the session itself.

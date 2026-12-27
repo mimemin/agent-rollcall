@@ -114,6 +114,12 @@ describe('CopilotAccumulator', () => {
     expect(fold([sessionStart(), permissionDone(1, 'r1', 'something-new')]).formatNotes).toEqual(['permission-result']);
     expect(fold([sessionStart(), { type: 'brand.new', data: {} }]).formatNotes).toBeUndefined();
   });
+
+  it('knows the refusal of a run that cannot ask the user', () => {
+    const refused = [...running(), permissionAsked(2, 'r1'), permissionDone(3, 'r1', 'denied-no-approval-rule-and-could-not-request-from-user')];
+    expect(fold(refused).formatNotes).toBeUndefined();
+    expect(fold(refused).waiting).toBe(false);
+  });
 });
 
 describe('Copilot paths', () => {

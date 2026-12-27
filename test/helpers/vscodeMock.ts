@@ -34,8 +34,10 @@ export const mock = {
   tabListeners: new Set<Listener>(),
   /** Listeners of `workspace.onDidChangeConfiguration`. */
   configListeners: new Set<Listener>(),
-  /** The last status bar item created, with what the extension set on it. */
+  /** The extension's own status bar item, with what the extension set on it. */
   statusItem: undefined as { text?: string } | undefined,
+  /** The window tabs in the status bar that exist now, in the order they were created. */
+  tabItems: [] as { id: string; text?: string; tooltip?: unknown; command?: unknown }[],
   /** The lines the extension wrote to its output channel. */
   logLines: [] as string[],
 };
@@ -58,6 +60,7 @@ export function resetMock(settings: Record<string, unknown> = {}): void {
   mock.tabListeners.clear();
   mock.configListeners.clear();
   mock.statusItem = undefined;
+  mock.tabItems = [];
   mock.logLines = [];
 }
 
@@ -149,7 +152,12 @@ export const vscode = {
   },
   extensions: { getExtension: () => (mock.officialInstalled ? {} : undefined), onDidChange: event() },
   window: {
-    createStatusBarItem: () => {
+    createStatusBarItem: (id?: string) => {
+      if (id !== undefined && id.startsWith('agentRollcall.window.')) {
+        const tab = { id, show: () => undefined, dispose: () => { mock.tabItems = mock.tabItems.filter((t) => t !== tab); } };
+        mock.tabItems.push(tab);
+        return tab;
+      }
       const item: { text?: string; show(): void; dispose(): void } = { show: () => undefined, dispose: () => undefined };
       mock.statusItem = item;
       return item;

@@ -275,10 +275,17 @@ describe('CopilotSource', () => {
   });
 
   it('notes what it does not know, and the version', async () => {
-    await session([sessionStart(), permissionDone(1, 'r1', 'new-kind')], { client: 'some-other-client' });
+    await session([sessionStart(), permissionDone(1, 'r1', 'new-kind')]);
     const src = source();
     await src.refresh();
-    expect(src.formatNotes()).toEqual({ version: '1.0.114', unknown: ['permission-result', 'client-name'] });
+    expect(src.formatNotes()).toEqual({ version: '1.0.114', unknown: ['permission-result'] });
+  });
+
+  it('leaves out the session of another program, which is no unknown shape', async () => {
+    await session(open(), { client: 'some-other-client' });
+    const src = source(ms(2));
+    expect(await read(src)).toEqual([]);
+    expect(src.formatNotes()).toBeUndefined();
   });
 
   it('tells listeners of a change only', async () => {

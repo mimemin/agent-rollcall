@@ -15,5 +15,10 @@
   "config.codex.enabled.description": "Codex oturumlarını göster.",
   "config.copilotHome.description": "GitHub Copilot verilerinin bulunduğu klasör. COPILOT_HOME ya da ev klasörünüzdeki .copilot için boş bırakın.",
   "config.copilot.enabled.description": "GitHub Copilot oturumlarını göster.",
-  "config.previewDelayMs.description": "Önizlemenin açılması için imlecin bir kartın mesajı üzerinde beklemesi gereken süre (milisaniye)."
+  "config.previewDelayMs.description": "Önizlemenin açılması için imlecin bir kartın mesajı üzerinde beklemesi gereken süre (milisaniye).",
+  "command.nextWindow.title": "Sonraki Pencere",
+  "command.previousWindow.title": "Önceki Pencere",
+  "command.switchWindow.title": "Pencereye Git",
+  "command.switchWindowAt.title": "Numarasıyla Pencereye Git",
+  "config.windowTabs.enabled.description": "Açık VS Code pencerelerini durum çubuğunda sekme olarak göster; birine gitmek için Alt+1 … Alt+9 (macOS dışında) ve Ctrl+Alt+PageDown/PageUp. Tuşlar yalnız iki ya da daha çok pencere açıkken devreye girer. Başka pencerenin kartı her durumda penceresine gider."
 }

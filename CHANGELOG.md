@@ -10,6 +10,27 @@ used.
 
 ## [Unreleased]
 
+### Added
+
+- A card of another window's session reads **Go to its window**: a click brings that window to the front and the
+  window opens the session. The heading over another window's folder goes to that window too. No window is reloaded
+  and no window's folder changes, so what runs in them goes on.
+- With two or more windows open, the status bar lists them as tabs, with the number of sessions that wait for you
+  in each. `Alt+1` to `Alt+9` go to a window, also from a terminal (not on macOS); **Next Window** and
+  **Previous Window** (`Ctrl+Alt+PageDown`, `Ctrl+Alt+PageUp`) step through them. The keys are taken only while
+  tabs are shown. Setting `agentRollcall.windowTabs.enabled`.
+
+### Changed
+
+- Each open window writes a small file about itself (its folder, its name and two times) into the extension's own
+  storage, and deletes it when it closes: that is how one window finds another.
+
+### Fixed
+
+- GitHub Copilot: the notice that Copilot "writes something this build does not know" no longer appears for a command
+  Copilot refused because it had no rule for it and nobody to ask, nor for the sessions of another program that runs
+  the Copilot agent. Such sessions are not listed, as before.
+
 ## [0.8.1] - 2026-12-23
 
 No change to the extension itself.
