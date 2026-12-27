@@ -19,6 +19,7 @@ a real session.
 | Copilot CLI as a separate install (Windows) | not installed (`copilot` on PATH is VS Code's shim, which says so) | — |
 | Live, VS Code Chat view (macOS) | VS Code 1.146.0, Copilot Chat 0.74.0, session `copilotVersion` `1.0.108-0` | watched under a read-only file watcher |
 | Live, terminal (macOS) | Copilot CLI 1.0.114 | watched under the same watcher |
+| Session files of Copilot CLI (Windows) | `copilotVersion` 1.0.121 to 1.0.125 | counted `result.kind` and `client_name` values with `npm run check:formats` and a script of the same kind on 2026-12-27 |
 | Old CLI (macOS, 2025) | 0.0.362 left a flat `session-state/<sessionId>.jsonl` | seen by name and size only; a shape to ignore |
 
 ## Home folder: `~/.copilot`
@@ -89,7 +90,8 @@ What the states would rest on (`data` fields):
   (`fullCommandText`, `workingDirectory`, …), `permissionMode`, `agentMode`,
   `ownerSessionId`, `assistedApprovalAssessment` (`status` `not-run`);
   **`permission.completed`**: `requestId`, `toolCallId`, `result.kind`
-  (`approved`, `denied-interactively-by-user`, `cancelled` seen),
+  (`approved`, `denied-interactively-by-user`, `cancelled`,
+  `denied-no-approval-rule-and-could-not-request-from-user` seen),
   `decisionSource` (`human_response`; absent on `cancelled`). The request is
   written before the answer, so unlike Codex, *Waiting for you* needs no hook.
 - **`session.task_complete`**: `success`, `summary`.
@@ -129,6 +131,14 @@ request at all; `touch` and `rm` asked. A refusal differs by client:
 | --- | --- |
 | Chat view | `permission.completed` `denied-interactively-by-user`, then `tool.execution_complete` with `success: false`; the agent goes on |
 | Terminal | `permission.completed` `cancelled`, `assistant.turn_end`, `abort`; the tool **never gets** a `tool.execution_complete` |
+| Terminal, with nobody to ask | `permission.completed` `denied-no-approval-rule-and-could-not-request-from-user`, then `tool.execution_complete` with `success: false`; the agent goes on |
+
+The last row is from files, not watched live: 315 such lines of Copilot 1.0.121
+to 1.0.125 on Windows, read on 2026-12-27, all in `github/cli` sessions, all
+after a `permission.requested` of kind `shell` with the same `requestId`, all
+but one followed by the tool's `tool.execution_complete`. The line also carries
+`decisionSource`, which is not read. That these are runs started without a
+terminal to answer in is inferred from the word itself.
 
 **Waiting on a question.** In the Chat view the agent called the tool `ask_user`:
 `tool.execution_start` stayed open for 2 min 20 s with no permission lines, until
@@ -294,9 +304,17 @@ value, which also holds the user's unsent text (`docs/design/open-here.md`).
 
 As shapes it does not know (`src/sources/formatNotes.ts`): a file with known lines
 but no `session.start` (`session-start`), three or more lines none of which is a
-known type (`no-known-lines`), a `permission.completed` with a result word not
-listed above (`permission-result`), and a `client_name` other than
-`vscode-agent-host` and `github/cli` (`client-name`).
+known type (`no-known-lines`), and a `permission.completed` with a result word
+not listed above (`permission-result`).
+
+A `client_name` other than `vscode-agent-host` and `github/cli` is not one of
+them. Up to 0.8.1 it was reported as `client-name`. Seen on Windows on 2026-12-27
+(Copilot 1.0.121 to 1.0.125): a program that runs the agent through its SDK writes
+a name of its own there, with `producer` `copilot-agent` and the same lines as
+the other two. Its sessions are not listed, as before: nothing is known about
+where such a session can be opened. That any program may choose the name is
+inferred from one such program; the name is not a closed list in any case.
+`npm run check:formats` still counts the names under "client values".
 
 `usage.inputTokens` includes `cacheReadTokens` and `cacheWriteTokens`. The sum of
 the `session.usage_record` lines matched the totals in `session.shutdown` exactly.

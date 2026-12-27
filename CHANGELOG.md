@@ -25,6 +25,12 @@ used.
 - Each open window writes a small file about itself (its folder, its name and two times) into the extension's own
   storage, and deletes it when it closes: that is how one window finds another.
 
+### Fixed
+
+- GitHub Copilot: the notice that Copilot "writes something this build does not know" no longer appears for a command
+  Copilot refused because it had no rule for it and nobody to ask, nor for the sessions of another program that runs
+  the Copilot agent. Such sessions are not listed, as before.
+
 ## [0.8.1] - 2026-12-23
 
 No change to the extension itself.
