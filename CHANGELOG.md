@@ -10,6 +10,8 @@ used.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-27
+
 ### Added
 
 - A card of another window's session reads **Go to its window**: a click brings that window to the front and the
@@ -380,7 +382,8 @@ Not published. The first build.
 - Settings `agentRollcall.viewMode`, `agentRollcall.claudeHome` and `agentRollcall.previewDelayMs`.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
-[Unreleased]: https://github.com/mimemin/agent-rollcall/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/mimemin/agent-rollcall/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.9.0
 [0.8.1]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.8.1
 [0.8.0]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.8.0
 [0.6.2]: https://github.com/mimemin/agent-rollcall/blob/HEAD/CHANGELOG.md#062---2026-11-19
