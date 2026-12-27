@@ -365,10 +365,8 @@ export class CopilotSource implements SessionSource {
     // An ended session is listed only for an answer of a Chat view session that VS Code still shows as unread.
     const ended = s.shutDown || !held;
     if (!closed && ended && !(chat && unread && !s.turnOpen && !s.waiting && s.lastTextAt !== undefined)) return undefined;
-    if (!chat && w.client !== TERMINAL_CLIENT) {
-      this.format.add('client-name');
-      return undefined;
-    }
+    // A program that embeds the agent writes a name of its own: its sessions are not listed, and are no unknown shape.
+    if (!chat && w.client !== TERMINAL_CLIENT) return undefined;
     // Only a turn the window or the computer cut off brings a closed session back: one still open when its process
     // went, or ended by a shutdown, not by its answer or the user. A Chat view turn that had already gone quiet does not.
     if (closed && !this.cutOff(s, chat, closedAt)) return undefined;

@@ -98,7 +98,8 @@ describe('scripts/check-formats.mjs', () => {
 
     expect(code).toBe(1);
     expect(out).toContain('permission-result 1');
-    expect(out).toContain('client-name 1');
+    expect(out).not.toContain('client-name');
+    expect(out).toContain('some-other-client 1');
     expect(out).toContain('event types not read: brand.new');
     expect(out).toContain('versions seen: 1.0.114');
     expect(out).not.toContain('Secret');

@@ -54,7 +54,10 @@ export const KNOWN_EVENT_TYPES: readonly string[] = [
   'user.message', 'assistant.turn_start', 'assistant.turn_end', 'assistant.message',
   'tool.execution_start', 'tool.execution_complete', 'permission.requested', 'permission.completed',
 ];
-export const KNOWN_PERMISSION_RESULTS: readonly string[] = ['approved', 'denied-interactively-by-user', 'cancelled'];
+/** The last is the refusal of a run with no rule for the command and nobody to ask. */
+export const KNOWN_PERMISSION_RESULTS: readonly string[] = [
+  'approved', 'denied-interactively-by-user', 'cancelled', 'denied-no-approval-rule-and-could-not-request-from-user',
+];
 /** A file of this many lines and none of a known type is reported: Copilot may have renamed them all. */
 const UNKNOWN_LINES_REPORTED = 3;
 

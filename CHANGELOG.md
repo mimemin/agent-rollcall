@@ -10,6 +10,12 @@ used.
 
 ## [Unreleased]
 
+### Fixed
+
+- GitHub Copilot: the notice that Copilot "writes something this build does not know" no longer appears for a command
+  Copilot refused because it had no rule for it and nobody to ask, nor for the sessions of another program that runs
+  the Copilot agent. Such sessions are not listed, as before.
+
 ## [0.8.1] - 2026-12-23
 
 No change to the extension itself.
