@@ -196,6 +196,31 @@ Read in 2.1.322 transcripts on 2026-11-12, over about 230 background commands:
   call has `toolUseResult: { message, task_id, task_type, command }`; a stop of
   a task that no longer runs is answered with an error instead.
 
+**Ends without a notification** (read on 2026-12-28 in 2.1.322 to 2.1.358
+transcripts, over about 1,310 background commands, 25 of which never got the
+notification above). A command stopped from the task list, a monitor that timed
+out and a command cut off with its process leave no entry when they end. Two
+later entries say so:
+
+- A new process that finds such commands writes one notification for all of
+  them: a `<task-id>` tag for each, then `<task-id>__orphan_summary__:shell</task-id>`,
+  `<status>stopped</status>`, a summary and a note (*"No completion record was
+  found for them in the previous session. …"*), and **no `tool-use-id`**. Agent
+  Rollcall ends the commands whose task ids it lists as stopped.
+- After a compaction (a `system` entry with `subtype: "compact_boundary"`), and
+  before the next answer, one `attachment` entry of type `task_status` is
+  written per piece of background work: `taskId`, `taskType` (`local_bash`,
+  `local_agent`), `description`, `status` (`running`; `completed` was seen for
+  subagents) and, for a command, `shell.toolUseId`. All 182 such entries
+  followed a compaction. Of the commands that ran across a compaction and ended
+  with a notification later, all 129 were on the list; of those that never got
+  one, 31 were not on it and 10 were (still running). So Agent Rollcall drops a
+  command that ran when a compaction began and is not listed by the next
+  answer, and reads a listed status other than `running` as the end.
+
+A command that ends this way in a session that neither compacts nor restarts
+afterwards stays "running": nothing in the transcript says otherwise.
+
 *Inferred*, not verified: that a `backgroundTaskId` on a call without
 `run_in_background` means a foreground command moved to the background while it
 ran; and that a command does not outlive the process that started it (no

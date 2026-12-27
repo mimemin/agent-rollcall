@@ -45,6 +45,11 @@ const SUMMARY_CLOSE = '</summary>';
 const ENDED_STATUS: ReadonlyMap<string, JobStatus> = new Map([
   ['completed', 'done'], ['failed', 'failed'], ['stopped', 'stopped'], ['killed', 'stopped'],
 ]);
+/** The `system` entry that marks a compaction, and the attachment that then lists each piece of background work. */
+const COMPACT_BOUNDARY = 'compact_boundary';
+const TASK_STATUS = 'task_status';
+/** The status word of listed work that still runs. */
+const RUNNING_STATUS = 'running';
 /** Every other free-text field that leaves the reader is cut to this many characters. */
 const MAX_FIELD = 200;
 /** A folder path that is compared with other paths, so not cut at `MAX_FIELD`. */
@@ -122,6 +127,14 @@ function tagText(text: string, name: string): string | undefined {
   const start = text.indexOf(open);
   const end = start === -1 ? -1 : text.indexOf(`</${name}>`, start + open.length);
   return end === -1 ? undefined : text.slice(start + open.length, end).trim();
+}
+
+/** The text of every `<task-id>` tag in `text`. */
+function taskIdsOf(text: string): string[] {
+  return text.split('<task-id>').slice(1).flatMap((part) => {
+    const end = part.indexOf('</task-id>');
+    return end === -1 ? [] : [part.slice(0, end).trim()];
+  });
 }
 
 /**
@@ -204,6 +217,10 @@ export class TranscriptAccumulator {
   private readonly unknownShapes = new Set<string>();
   /** Calls made with `run_in_background`, whose answer must carry a task id. */
   private readonly backgroundAsked = new Set<string>();
+  /** The task ids listed since the last compaction, while that list is still open (until the next answer). */
+  private restated?: Set<string>;
+  /** The commands, by `tool_use` id, that ran when that compaction began. */
+  private heldAtCompaction: string[] = [];
   /** Subagents at work (`TranscriptSummary.agentsAtWork`) by id, oldest first, with when that became known. */
   private readonly agentsAtWork = new Map<string, number | undefined>();
 
@@ -230,9 +247,17 @@ export class TranscriptAccumulator {
         this.setModel(str(params, 'model'), isObject(config) ? str(config, 'effort') : undefined);
         return;
       }
+      case 'system':
+        // A compaction: the entries up to the next answer restate what the session knows, its running work included.
+        if (entry.subtype === COMPACT_BOUNDARY) {
+          this.restated = new Set();
+          this.heldAtCompaction = [...this.jobs].flatMap(([id, held]) => (held.job.status === 'running' ? [id] : []));
+        }
+        return;
       case 'attachment': {
         // `/model` leaves the model it switched to, with the next prompt.
         const attachment = entry.attachment;
+        if (isObject(attachment) && attachment.type === TASK_STATUS) this.readTaskStatus(attachment, at);
         if (isObject(attachment) && attachment.type === 'model' && isObject(attachment.identity)) {
           this.setModel(str(attachment.identity, 'modelId'), undefined);
         }
@@ -278,6 +303,7 @@ export class TranscriptAccumulator {
     const message = entry.message;
     if (!isObject(message)) return;
     if (at !== undefined) this.lastAssistantAt = at;
+    this.dropUnrestatedJobs();
 
     this.setModel(str(message, 'model'), str(entry, 'effort'));
     this.branch = bounded(str(entry, 'gitBranch')) ?? this.branch;
@@ -417,12 +443,50 @@ export class TranscriptAccumulator {
       const head = part.split('<summary>')[0] ?? '';
       const id = tagText(head, 'tool-use-id');
       const word = tagText(head, 'status');
-      const job = id === undefined ? undefined : this.jobs.get(id)?.job;
       // No status: an event of something that still runs (a monitor line), not its end.
-      if (job === undefined || job.status !== 'running' || word === undefined || word === '') continue;
+      if (word === undefined || word === '') continue;
+      // A notification that names no call is the one a new process writes for the commands the process before it
+      // left without an end: it lists their task ids, one tag each.
+      const ended = id !== undefined ? [this.jobs.get(id)?.job] : this.jobsOfTasks(taskIdsOf(head));
+      for (const job of ended) {
+        if (job === undefined || job.status !== 'running') continue;
+        job.status = ENDED_STATUS.get(word) ?? 'stopped';
+        if (at !== undefined) job.endedAt = at;
+      }
+    }
+  }
+
+  private jobsOfTasks(taskIds: string[]): BackgroundJob[] {
+    return [...this.jobs.values()].flatMap((held) => (taskIds.includes(held.taskId) ? [held.job] : []));
+  }
+
+  /** One line of the list of background work written after a compaction: a task that still runs, or how it ended. */
+  private readTaskStatus(attachment: Json, at: number | undefined): void {
+    const taskId = str(attachment, 'taskId');
+    const word = str(attachment, 'status');
+    if (this.restated === undefined || taskId === undefined || word === undefined) return;
+    this.restated.add(taskId);
+    if (word === RUNNING_STATUS) return;
+    for (const job of this.jobsOfTasks([taskId])) {
+      if (job.status !== 'running') continue;
       job.status = ENDED_STATUS.get(word) ?? 'stopped';
       if (at !== undefined) job.endedAt = at;
     }
+  }
+
+  /**
+   * The first answer after a compaction closes the list. A command that ran when the compaction began and is not
+   * on it ended without a record (stopped from the task list, a monitor that timed out): it is dropped, because
+   * neither how nor when it ended is known.
+   */
+  private dropUnrestatedJobs(): void {
+    if (this.restated === undefined) return;
+    for (const id of this.heldAtCompaction) {
+      const held = this.jobs.get(id);
+      if (held !== undefined && held.job.status === 'running' && !this.restated.has(held.taskId)) this.jobs.delete(id);
+    }
+    this.restated = undefined;
+    this.heldAtCompaction = [];
   }
 
   private setAgentAtWork(id: string, at: number | undefined): void {
