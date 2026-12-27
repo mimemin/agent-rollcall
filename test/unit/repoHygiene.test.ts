@@ -173,7 +173,7 @@ describe('repository hygiene', () => {
   });
 
   it('points every relative link and image of the Markdown files at a file that exists', () => {
-    const docs = ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md',
+    const docs = ['README.md', 'README.tr.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CODE_OF_CONDUCT.md',
       '.github/PULL_REQUEST_TEMPLATE.md', 'docs/design/mockups/README.md', 'docs/guide.md', 'docs/privacy.md'];
     const broken = docs.flatMap((doc) =>
       [...read(doc).matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)]

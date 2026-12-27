@@ -1,5 +1,7 @@
 # Agent Rollcall
 
+**English** · [Türkçe](README.tr.md)
+
 See your live Claude Code, Codex and GitHub Copilot sessions as cards in VS Code's bottom panel: what each one is doing, and which ones are waiting for you. Each window lists its own.
 
 [![CI](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml/badge.svg)](https://github.com/mimemin/agent-rollcall/actions/workflows/ci.yml)
@@ -8,7 +10,11 @@ See your live Claude Code, Codex and GitHub Copilot sessions as cards in VS Code
 
 ![The Sessions panel with invented data: this window's cards of Claude Code and Codex sessions, those of other windows under a heading for each folder, and the folded lines for closed and idle sessions](docs/images/hero.png)
 
-*Invented sample data, rendered outside VS Code with stand-in dark theme colours. Here **Show** is on, so the other windows' sessions follow this window's.*
+*Invented sample data, rendered outside VS Code with stand-in dark theme colours. Here **Show** is on, so the other windows' sessions follow this window's. The arrow beside a folder's name goes to that folder's window.*
+
+![The status bar with three windows as tabs: webshop, which is this window, docs-site, and webshop-api with one session that waits](docs/images/window-tabs.png)
+
+*The open windows as tabs in the status bar, drawn the same way. The filled dot is this window; the number counts the sessions that wait for you in another.*
 
 ## Why
 
@@ -131,7 +137,7 @@ Every file it reads and writes is listed in [docs/privacy.md](docs/privacy.md).
 
 ## Status
 
-**Early version.** This is 0.9.0 ([what changed](CHANGELOG.md)). It is covered by automated tests, and its
+**Early version.** This is 0.9.1 ([what changed](CHANGELOG.md)). It is covered by automated tests, and its
 author uses it every day in VS Code on Windows.
 
 - **Checked on Windows:** Claude Code, and GitHub Copilot's Chat view sessions.

@@ -10,6 +10,15 @@ used.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-27
+
+No change to the extension itself.
+
+### Changed
+
+- The README shows the panel as it is now, with the arrow that goes to another window, and the window tabs of the
+  status bar. It has a Turkish copy, `README.tr.md`, linked from its first line.
+
 ## [0.9.0] - 2026-12-27
 
 ### Added
@@ -382,7 +391,8 @@ Not published. The first build.
 - Settings `agentRollcall.viewMode`, `agentRollcall.claudeHome` and `agentRollcall.previewDelayMs`.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
-[Unreleased]: https://github.com/mimemin/agent-rollcall/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/mimemin/agent-rollcall/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.9.1
 [0.9.0]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.9.0
 [0.8.1]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.8.1
 [0.8.0]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.8.0

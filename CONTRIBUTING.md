@@ -126,6 +126,7 @@ Some of these are enforced by tests (`test/unit/sourceGuards.test.ts`, `test/uni
   roll-call glyph in one colour, for the panel, and `media/agent-rollcall.ttf` holds it once more as a font glyph for
   the status bar, written by `node scripts/make-icon-font.mjs`. Change the three together.
 - `docs/design/mockups/` holds the early layout references; see the README there.
+- `README.tr.md` is the Turkish copy of `README.md`, and the one document not in English. Change the two together.
 
 ## Releasing
 
