@@ -10,6 +10,16 @@ used.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-28
+
+### Fixed
+
+- Claude Code: a card no longer lists a background command as running long after it was over. Claude Code writes no
+  end for a command stopped from its task list, a monitor that timed out or a command cut off with its process, so
+  the card kept it, and the session read **Waiting on background work** because of it. Such a command now leaves the
+  card when Claude Code next lists what still runs (after it compacts the conversation), or reads as stopped when a
+  restarted session reports it. Until one of the two happens it still reads as running.
+
 ## [0.9.1] - 2026-12-27
 
 No change to the extension itself.
@@ -391,7 +401,8 @@ Not published. The first build.
 - Settings `agentRollcall.viewMode`, `agentRollcall.claudeHome` and `agentRollcall.previewDelayMs`.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
-[Unreleased]: https://github.com/mimemin/agent-rollcall/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/mimemin/agent-rollcall/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.9.2
 [0.9.1]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.9.1
 [0.9.0]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.9.0
 [0.8.1]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.8.1

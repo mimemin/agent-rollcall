@@ -139,7 +139,7 @@ Okuduğu ve yazdığı her dosya [docs/privacy.md](docs/privacy.md) içinde list
 
 ## Durum
 
-**Erken sürüm.** Bu sürüm 0.9.1 ([neler değişti](CHANGELOG.md)). Otomatik testlerle kapsanmıştır ve yazarı onu
+**Erken sürüm.** Bu sürüm 0.9.2 ([neler değişti](CHANGELOG.md)). Otomatik testlerle kapsanmıştır ve yazarı onu
 her gün Windows'ta VS Code içinde kullanır.
 
 - **Windows'ta denendi:** Claude Code ve GitHub Copilot'un Chat görünümü oturumları.
