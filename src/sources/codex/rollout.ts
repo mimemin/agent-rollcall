@@ -23,6 +23,14 @@ export interface RolloutSummary {
   threadId?: string;
   /** `codex-tui` (terminal), `codex_vscode` (the VS Code extension), …: how the session was started. */
   originator?: string;
+  /**
+   * Set on a thread Codex started itself and the user did not: `agent` for one the model of another thread
+   * started to do part of its work, `helper` for any other (the review of a command, say). It has a lock and a
+   * session file like a thread the user started.
+   */
+  child?: 'agent' | 'helper';
+  /** The thread that started this one, where the file names it. */
+  parentThreadId?: string;
   cwd?: string;
   /** The folder of the newest turn: a thread continued from elsewhere runs there, not in `cwd`. */
   latestCwd?: string;
@@ -210,10 +218,20 @@ export class RolloutAccumulator implements LineAccumulator<RolloutSummary> {
   }
 
   private meta(p: Record<string, unknown>): void {
+    // `id` is the thread's own; `session_id` is, on a thread Codex started, that of the thread the user started.
+    const threadId = clean(str(p.id) ?? str(p.session_id), MAX_FIELD);
+    // The first one names the file's thread. A thread started as a copy of another goes on with that one's lines,
+    // its `session_meta` among them: those say nothing about this thread. One of the same thread is read again.
+    if (this.metaSeen && threadId !== this.s.threadId) return;
     this.metaSeen = true;
     this.s.version = clean(str(p.cli_version), MAX_FIELD);
-    this.s.threadId = clean(str(p.id) ?? str(p.session_id), MAX_FIELD);
+    this.s.threadId = threadId;
     this.s.originator = clean(str(p.originator), MAX_FIELD);
+    // `source` is a word on a thread the user started and an object on one Codex started; `originator` is the same on both.
+    const sub = isRecord(p.source) ? p.source.subagent ?? undefined : undefined;
+    const spawn = isRecord(sub) && isRecord(sub.thread_spawn) ? sub.thread_spawn : undefined;
+    this.s.parentThreadId = clean(str(p.parent_thread_id) ?? str(spawn?.parent_thread_id), MAX_FIELD);
+    this.s.child = spawn !== undefined ? 'agent' : sub !== undefined || this.s.parentThreadId !== undefined ? 'helper' : undefined;
     const cwd = str(p.cwd);
     this.s.cwd = cwd === undefined ? undefined : clampStart(stripControl(cwd), MAX_PATH);
     this.s.branch = isRecord(p.git) ? clean(str(p.git.branch), MAX_FIELD) : undefined;

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MAX_LAST_TEXT, RolloutAccumulator, RolloutReader } from '../../src/sources/codex/rollout';
 import {
-  agentText, callOutput, CWD, environment, execCall, finishedTurn, meta, ms, patchCall, planCall, taskComplete,
+  agentText, callOutput, childMeta, CWD, environment, execCall, finishedTurn, meta, ms, patchCall, planCall, taskComplete,
   taskStarted, THREAD, toJsonl, turnAborted, turnContext, userText,
 } from '../helpers/codexLines';
 
@@ -30,6 +30,35 @@ describe('RolloutAccumulator', () => {
     const s = summarise(finishedTurn());
     expect(s.version).toBe('0.169.0');
     expect(s.formatNotes).toBeUndefined();
+  });
+
+  it('tells a thread Codex started itself from one the user started', () => {
+    const agent = '01a1ea66-0000-7000-8000-000000000002';
+    expect(summarise([meta('codex_vscode')])).not.toHaveProperty('child');
+    expect(summarise([childMeta(agent, THREAD)])).toMatchObject({ threadId: agent, child: 'agent', parentThreadId: THREAD });
+    expect(summarise([childMeta(agent, THREAD, 'guardian')])).toMatchObject({ threadId: agent, child: 'helper', parentThreadId: THREAD });
+  });
+
+  it('keeps an agent\'s own first line over the lines copied from the thread it was started from', () => {
+    const agent = '01a1ea66-0000-7000-8000-000000000002';
+    // An agent starts as a copy of its parent: the parent's lines follow its own first one, `session_meta` included.
+    const s = summarise([childMeta(agent, THREAD, 'agent', 9), ...finishedTurn(), taskStarted(10)]);
+    expect(s).toMatchObject({ threadId: agent, child: 'agent', parentThreadId: THREAD, originator: 'codex_vscode', startedAt: ms(9), turnRunning: true });
+  });
+
+  it('reads a later first line of the same thread, written when it is taken up again', () => {
+    const first = meta('codex_vscode');
+    const again = { ...first, payload: { ...first.payload, cli_version: '0.170.0', git: { branch: 'tax-fix' } } };
+    expect(summarise([first, taskStarted(1), again])).toMatchObject({ threadId: THREAD, version: '0.170.0', branch: 'tax-fix' });
+  });
+
+  it('takes a thread for Codex\'s own by either mark alone', () => {
+    const first = meta('codex_vscode');
+    const withPayload = (more: Record<string, unknown>) => ({ ...first, payload: { ...first.payload, ...more } });
+    expect(summarise([withPayload({ source: { subagent: 'review' } })]).child).toBe('helper');
+    expect(summarise([withPayload({ parent_thread_id: THREAD })])).toMatchObject({ child: 'helper', parentThreadId: THREAD });
+    // A copy the user made of a thread is the user's.
+    expect(summarise([withPayload({ forked_from_id: THREAD })]).child).toBeUndefined();
   });
 
   it('notes a file of known lines that never names its session', () => {

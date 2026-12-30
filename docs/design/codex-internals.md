@@ -90,7 +90,7 @@ thread started. JSON lines; every line has `timestamp` (ISO, UTC), `type` and
 
 | Field | Observed | Use |
 | --- | --- | --- |
-| `id`, `session_id` | thread id | record id |
+| `id`, `session_id` | thread id (`session_id` differs on a thread Codex starts itself, below) | record id |
 | `cwd` | working folder | card folder; "this window" check |
 | `git.branch`, `git.commit_hash`, `git.repository_url` | as named | branch |
 | `source` | `vscode` **for both** the terminal UI run inside VS Code's terminal and the extension | **not** usable to tell them apart |
@@ -102,6 +102,47 @@ thread started. JSON lines; every line has `timestamp` (ISO, UTC), `type` and
 The design (§5.1) filters on `source`. That does not work: filter on
 `originator` instead. Headless runs (`codex exec`) were not observed; expect a
 third originator value and hide anything that is not a known interactive one.
+
+### Threads Codex starts itself (observed 2026-12-30, `0.180.0-alpha.5.1`, extension)
+
+Codex starts threads of its own under a thread the user started. Each has **its
+own lock file and its own session file**, with the **same `originator`** as the
+thread above it, so neither the lock nor the originator tells them apart. Two
+kinds were seen:
+
+- **An agent** the thread's model started to do part of its work.
+- **The review of a command** (`guardian`): with automatic approval on, a second
+  model (`codex-auto-review`) decides on each command that asks to leave the
+  sandbox. An agent gets reviews of its own.
+
+One user thread with three agents held ten locks at once. Their `session_meta`:
+
+| Field | User thread | Agent | Review |
+| --- | --- | --- | --- |
+| `id` | thread id | its own id | its own id |
+| `session_id` | same as `id` | id of the user thread at the top | id of the user thread at the top |
+| `parent_thread_id` | absent | the thread that started it | the thread that asked (a user thread or an agent) |
+| `forked_from_id` | absent | the thread it was copied from | absent |
+| `source` | `"vscode"` | `{"subagent":{"thread_spawn":{"parent_thread_id","depth","agent_path","agent_nickname","agent_role"}}}` | `{"subagent":{"other":"guardian"}}` |
+| `thread_source` | `user` | `subagent` | `guardian_review` |
+| `agent_nickname`, `agent_path` | absent | e.g. `Ada`, `/root/price_checks` | absent |
+
+The reader takes a thread for Codex's own when `source` is an object with
+`subagent`, or `parent_thread_id` is there, and lists no card for it. An agent
+(`thread_spawn`) whose turn runs is counted on the user thread at the top of its
+line of parents; a review is counted nowhere. `forked_from_id` alone marks
+nothing: a copy the user makes of a thread is the user's. `thread_source` is not
+used: its values are not all known, and older files have only `user`.
+
+**An agent's file starts as a copy of its parent.** Line 1 is the agent's own
+`session_meta`; the parent's lines follow, its `session_meta` lines among them
+(a file has one for each time its thread was taken up: ten in the thread
+observed). Only the first `session_meta` names the file's thread: a later one
+is read when it carries the same `id` and skipped otherwise. Read as the last
+one wins, an agent's file says it is its parent.
+
+Not known: whether an agent left working wakes a thread whose turn has ended.
+The count is shown only inside a running turn and changes no state.
 
 ### Turns
 

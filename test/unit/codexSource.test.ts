@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CodexSource, STALE_MS } from '../../src/sources/codex/codexSource';
 import { dayFolder, resolveCodexHome, threadTime } from '../../src/sources/codex/paths';
 import {
-  execCall, finishedTurn, meta, ms, taskStarted, THREAD, toJsonl, turnAborted, userText,
+  childMeta, execCall, finishedTurn, meta, ms, taskComplete, taskStarted, THREAD, toJsonl, turnAborted, userText,
 } from '../helpers/codexLines';
 
 let home: string | undefined;
@@ -97,6 +97,42 @@ describe('CodexSource', () => {
     const src = source(root);
     await src.refresh();
     expect(src.getRecords().map((r) => [r.sessionId, r.entrypoint])).toEqual([[THREAD, 'codex_vscode']]);
+  });
+
+  it('lists the user\'s thread only, and counts on it the agents it started that still work', async () => {
+    const root = await codexHome();
+    const [agent, nested, done, review, nestedReview] = [2, 3, 4, 5, 6].map((n) => `01a1ea66-0000-7000-8000-00000000000${n}`) as [string, string, string, string, string];
+    await session(root, [meta('codex_vscode'), taskStarted(1), userText(1, 'Check the prices')]);
+    // An agent's file goes on with a copy of its parent's lines.
+    await session(root, [childMeta(agent, THREAD), meta('codex_vscode'), taskStarted(1), userText(1, 'Check the prices'), taskStarted(2)], { thread: agent });
+    // An agent of an agent counts on the thread the user started.
+    await session(root, [childMeta(nested, agent), taskStarted(3)], { thread: nested });
+    await session(root, [childMeta(done, THREAD), taskStarted(2), taskComplete(4, 'Prices checked.')], { thread: done });
+    // The review of a command is Codex's own work, not an agent.
+    await session(root, [childMeta(review, THREAD, 'guardian'), taskStarted(2)], { thread: review });
+    await session(root, [childMeta(nestedReview, agent, 'guardian'), taskStarted(3)], { thread: nestedReview });
+    const src = source(root);
+    await src.refresh();
+    expect(src.getRecords().map((r) => [r.sessionId, r.state, r.activeSubagents])).toEqual([[THREAD, 'working', 2]]);
+  });
+
+  it('counts no agent on a thread whose turn has ended, and leaves its state alone', async () => {
+    const root = await codexHome();
+    const agent = '01a1ea66-0000-7000-8000-000000000002';
+    await session(root, finishedTurn());
+    await session(root, [childMeta(agent, THREAD), taskStarted(2)], { thread: agent });
+    const src = source(root);
+    await src.refresh();
+    expect(src.getRecords().map((r) => [r.sessionId, r.state, r.activeSubagents])).toEqual([[THREAD, 'yourTurn', 0]]);
+  });
+
+  it('does not bring back a thread of Codex\'s own as interrupted', async () => {
+    const root = await codexHome();
+    const agent = '01a1ea66-0000-7000-8000-000000000002';
+    await session(root, [childMeta(agent, THREAD), taskStarted(2)], { thread: agent, lock: false });
+    const src = source(root, {}, ms(60), () => [{ sessionId: agent, startedAt: ms(0), lastLiveAt: ms(30) }]);
+    await src.refresh();
+    expect(src.getRecords()).toEqual([]);
   });
 
   it('drops a session once its lock is gone, and lists nothing without a lock', async () => {
