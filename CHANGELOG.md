@@ -10,6 +10,14 @@ used.
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-30
+
+### Fixed
+
+- Codex: a session that starts agents, or has its commands reviewed automatically, is one card again. Each agent and
+  each **Guardian review** was listed as a session of its own: two sessions, one of them with three agents, were ten
+  cards. The session's card now says how many of its agents work, as a Claude Code card does.
+
 ## [0.9.2] - 2026-12-28
 
 ### Fixed
@@ -401,7 +409,8 @@ Not published. The first build.
 - Settings `agentRollcall.viewMode`, `agentRollcall.claudeHome` and `agentRollcall.previewDelayMs`.
 - Read-only access to Claude Code's files, no network requests, no telemetry and no processes started.
 
-[Unreleased]: https://github.com/mimemin/agent-rollcall/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/mimemin/agent-rollcall/compare/v0.9.3...HEAD
+[0.9.3]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.9.3
 [0.9.2]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.9.2
 [0.9.1]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.9.1
 [0.9.0]: https://github.com/mimemin/agent-rollcall/releases/tag/v0.9.0
