@@ -14,7 +14,22 @@ export const meta = (originator = 'codex-tui', second = 0, thread = THREAD) => l
   git: { commit_hash: 'abc123', branch: 'cart-fix' }, base_instructions: { text: 'You are Codex…' },
 });
 
-export const turnContext = (second: number, effort: string | null = 'medium') =>
+/**
+ * The first line of a thread Codex started itself under `parent`, in the extension: an agent the parent's model
+ * started, or the review of a command the parent asked to run (`guardian`).
+ */
+export const childMeta = (thread: string, parent: string, kind: 'agent' | 'guardian' = 'agent', second = 0) => {
+  const first = meta('codex_vscode', second, thread);
+  const own = kind === 'agent'
+    ? {
+        forked_from_id: parent, thread_source: 'subagent', agent_nickname: 'Ada', agent_path: '/root/price_checks', multi_agent_version: 'v2',
+        source: { subagent: { thread_spawn: { parent_thread_id: parent, depth: 1, agent_path: '/root/price_checks', agent_nickname: 'Ada', agent_role: null } } },
+      }
+    : { thread_source: 'guardian_review', multi_agent_version: 'disabled', source: { subagent: { other: 'guardian' } } };
+  return { ...first, payload: { ...first.payload, parent_thread_id: parent, ...own } };
+};
+
+export const turnContext =(second: number, effort: string | null = 'medium') =>
   line(second, 'turn_context', { turn_id: `t${second}`, cwd: CWD, model: 'gpt-6-luna', effort, approval_policy: 'on-request' });
 
 export const taskStarted = (second: number) => line(second, 'event_msg', { type: 'task_started', turn_id: `t${second}`, started_at: second });

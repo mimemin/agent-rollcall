@@ -26,6 +26,8 @@ const SEARCH_MS = 30_000;
 /** How many of the most recent day folders that search looks in. */
 const SEARCH_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** How far up an agent's line of parents is followed to the thread the user started. */
+const MAX_AGENT_DEPTH = 16;
 const MAX_TITLE = 120;
 
 export interface CodexSourceOptions {
@@ -281,11 +283,12 @@ export class CodexSource implements SessionSource {
 
   private publish(now: number): void {
     const ids = [...this.order, ...this.closedAt.keys()];
+    const agents = this.workingAgents();
     const records = ids.flatMap((id) => {
       const summary = this.threads.get(id)?.summary;
       this.format.sawVersion(summary?.version);
       for (const kind of summary?.formatNotes ?? []) this.format.add(kind);
-      return summary === undefined ? [] : this.assemble(id, summary, now, this.closedAt.get(id)) ?? [];
+      return summary === undefined ? [] : this.assemble(id, summary, now, agents.get(id) ?? 0, this.closedAt.get(id)) ?? [];
     });
     // A new note fires the listeners too, with the records unchanged.
     const serialised = JSON.stringify(records) + this.format.key();
@@ -302,11 +305,34 @@ export class CodexSource implements SessionSource {
   }
 
   /**
-   * The record for one thread; undefined for a session not listed (headless, unknown, a lock left behind, or a closed
-   * one whose turn had ended). `closedAt`: a remembered thread with no lock now, last live then.
+   * How many live agents work under each thread the user started, by that thread's id. An agent of an agent counts
+   * on the thread at the top; a thread of Codex's own that is not an agent (the review of a command) counts nowhere.
    */
-  private assemble(threadId: string, s: RolloutSummary, now: number, closedAt?: number): SessionRecord | undefined {
+  private workingAgents(): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const id of this.order) {
+      const summary = this.threads.get(id)?.summary;
+      if (summary?.child !== 'agent' || !summary.turnRunning) continue;
+      let top: string | undefined = summary.parentThreadId;
+      for (let hops = 0; top !== undefined && hops < MAX_AGENT_DEPTH; hops++) {
+        const parent = this.threads.get(top)?.summary?.parentThreadId;
+        if (parent === undefined) break;
+        top = parent;
+      }
+      if (top !== undefined) counts.set(top, (counts.get(top) ?? 0) + 1);
+    }
+    return counts;
+  }
+
+  /**
+   * The record for one thread; undefined for a session not listed (headless, unknown, one Codex started itself, a
+   * lock left behind, or a closed one whose turn had ended). `agents`: the agents working under it. `closedAt`: a
+   * remembered thread with no lock now, last live then.
+   */
+  private assemble(threadId: string, s: RolloutSummary, now: number, agents: number, closedAt?: number): SessionRecord | undefined {
     if (s.originator === undefined || !INTERACTIVE_ORIGINATORS.includes(s.originator)) return undefined;
+    // An agent, or the review of a command: part of the thread that started it, with that thread's originator.
+    if (s.child !== undefined) return undefined;
     const closed = closedAt !== undefined;
     // Only a turn the window or the computer cut off brings a closed thread back; a stopped turn has ended.
     if (closed && !s.turnRunning) return undefined;
@@ -318,11 +344,13 @@ export class CodexSource implements SessionSource {
     const dismissedAt = safeMark(this.options.dismissedAt === undefined ? undefined : () => this.options.dismissedAt?.(id));
     const asksUser = endsWithQuestion(s.lastText);
     const waiting = s.turnRunning && s.pending?.escalated === true;
+    // Counted only inside a running turn: whether an agent left working wakes a thread whose turn ended is not known.
+    const activeSubagents = s.turnRunning && !closed ? agents : 0;
     const state = deriveState({
       closed,
       registryStatus: !s.turnRunning ? 'idle' : waiting ? 'waiting' : 'busy',
       turnEnded: !s.turnRunning,
-      activeSubagents: 0,
+      activeSubagents,
       activeBackground: 0,
       subagentsBlocking: false,
       lastAssistantAt: s.turnRunning ? undefined : s.lastTextAt,
@@ -352,7 +380,7 @@ export class CodexSource implements SessionSource {
       lastOutputAt: s.lastTextAt,
       activity: s.turnRunning && !closed ? s.pending?.label : undefined,
       progress: s.progress,
-      activeSubagents: 0,
+      activeSubagents,
       entrypoint: s.originator,
     };
     if (record.tokens?.contextSize === undefined) delete record.tokens?.contextSize;
